@@ -73,6 +73,7 @@ void    loadState(const uint8_t* regs, const uint8_t* colours);   // at a mode s
 // there), 0xFFFF = the write's own offset.
 void    writeVram(uint16_t off, uint8_t v, bool wasRead = true, uint16_t src = 0xFFFF);
 void    writeVramRun(uint16_t off, const uint8_t* p, uint32_t n);   // plain bytes in a row (FastDMA)
+void    writeVramRows(uint16_t off, uint32_t stride, const uint8_t* p, uint32_t rowLen, uint32_t nr);   // FastDMA: nr rows packed at p, one queue entry
 void    copyRun(uint16_t off, uint16_t src, uint32_t n);   // n COPY writes in a row, each read at src + i
 void    writeReg(uint8_t reg, uint8_t v);
 void    writeRegFast(uint8_t reg, uint8_t v);   // writeReg minus CMD's side effects, in .elmovl (the eLeMeNt loop's store only)

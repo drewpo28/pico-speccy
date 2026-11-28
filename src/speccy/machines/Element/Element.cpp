@@ -775,10 +775,9 @@ static __attribute__((noinline)) bool fdmaVramRows(uint32_t& s, uint32_t& d, uin
 #if PERF_TRACE
     const uint32_t tv_ = time_us_32();
 #endif
-    for (uint32_t k = 0, da = d; k < nr; k++, da += step, sp += dbatch) {
-        Hgfx::writeVramRun((uint16_t)(da - vbase), sp, dbatch);
-        wrBytes((uint16_t)da, sp, dbatch);
-    }
+    // The source is one run, so the rows are packed already: one queue entry for all of them.
+    Hgfx::writeVramRows((uint16_t)(d - vbase), step, sp, dbatch, nr);
+    for (uint32_t k = 0, da = d; k < nr; k++, da += step, sp += dbatch) wrBytes((uint16_t)da, sp, dbatch);
 #if PERF_TRACE
     g_elm_io_us[3] += time_us_32() - tv_;
     g_elm_io_cnt[3] += len; g_elm_fd_src[3] += nr; g_elm_fd_kind[W_VRAM] += nr;

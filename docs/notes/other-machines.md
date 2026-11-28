@@ -2349,7 +2349,18 @@ page-0 window + `hobbit_*` hooks in MemESP): nothing of it was kept.
     hw (log `...11_28.19.45.13.308`, rows2-perf): worst cpu 32-45 -> 20.0-20.6 ms, worst idle -14..-19 ->
     -1.2..-1.9 ms, c1 engine 5.0 -> 1.8-2.1 ms/fr, draw 8 -> 4.6 ms, runs 3 -> ~1000/fr, qdepth max ~1.2 K,
     queue full 0, PERF cpu max 38 -> 20.5 ms, realFPS 48.6-48.9. neg stays 7-8/60, but each work frame is now
-    only ~1.5 ms over the 20 ms period (el ~21.8 ms = cpu 20.3 + mix ~1.1).
+    only ~1.5 ms over the 20 ms period (el ~21.8 ms = cpu 20.3 + mix ~1.1). Committed a3a3be06.
+  - Round 5 (2026-11-28, host-checked, NOT hw-tested, `debug/DVp2w-elm-rows3-1.1.4` 20:04:06 + `-perf-` 20:04:34):
+    one queue entry per FastDMA transfer. `Hgfx::writeVramRows` (flash) pushes Q_BYTES | Q_BROWS (bit 25) | off |
+    (rowLen - 1) << 16, then nr | stride << 16, then the rows packed (<= #400 bytes; else row by row through
+    writeVramRun); core1 `execRowsQ` (flash) takes each row out of the ring (<= 9 words, wrap-safe, 40 B stack)
+    and runs execBytes. NETHER: ~34 Q_BYTES of 2 words a transfer -> 1 entry of 2 + len/4 words. The bench
+    self-check moved into `execBytesChk` (host only; the device calls execBytes as before). Bench ELMCHK
+    6.0 M runs 0 bad. Cost: .dmaovl +16 B (0x1F88 of 0x2000), .data / .elmovl 0.
+    hw 2026-11-28 (rows3-perf, log `...11_28.20.09.16.418`, DVp2w): q 1000-1200 -> 140-190 entries/fr, c1 engine
+    ~1.7-1.9 ms/fr, wait 0.1-0.8 ms/fr, queue full 0. Two kinds of play in the log: quiet (kbd ~30 us) - NO late
+    frame at all for 10+ windows, PERF cpu max 14.5-18.8 ms; with keys held (kbd 180-380 us, the map scrolling?)
+    neg 6-8/60, worst cpu 21-26 ms, idle -2.3..-7.2 ms. realFPS 48.71-48.76 throughout.
   - Left: the #0C68 busy poll could be skipped to Hgfx::g_busyUntil (~520 x 31 T, small on hw now that it is in the
     loop's nx_ed fast IN).
 

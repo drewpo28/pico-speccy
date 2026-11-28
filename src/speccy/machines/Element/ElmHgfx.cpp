@@ -242,6 +242,7 @@ ELM_INL int16_t e16(uint8_t r) { return (int16_t)(s_e[r] | (s_e[r + 1] << 8)); }
 #endif
 enum : uint32_t { Q_N = 1u << ELM_Q_LOG2, Q_VRAM = 0u << 29, Q_REG = 1u << 29, Q_CMD = 2u << 29, Q_DRAW = 3u << 29, Q_RUN = 4u << 29,
                  Q_BYTES = 5u << 29, Q_SNAP = 6u << 29,
+                 Q_BROWS = 1u << 25,    // with Q_BYTES: FastDMA rows (writeVramRows / execRowsQ)
                  Q_REG2 = 7u << 29 };   // two register writes: r1 << 8 | v1 in bits 0-12, r2 << 8 | v2 in bits 13-25 (writeRegFast)
 static uint32_t* s_q;
 static volatile uint32_t s_qw, s_qr, s_drawPosted, s_drawDone;
@@ -1187,6 +1188,39 @@ void writeVramRun(uint16_t off, const uint8_t* p, uint32_t n) {
     }
     else if (s_buf) ELM_DIRECT("bytes", off, n, execBytes(off, p, n, false),
                                for (uint32_t i = 0; i < n; i++) execVram((uint16_t)(off + i), p[i], false, 0xFFFF));
+}
+
+// core0: nr rows of rowLen plain bytes packed at p, row k at off + k * stride (FastDMA,
+// fdmaVramRows): ONE queue entry - Q_BYTES | Q_BROWS | off | (rowLen - 1) << 16, then
+// nr | stride << 16, then the bytes - instead of a Q_BYTES of 2 words per row. NETHER:
+// ~190 transfers of 18-40 rows a work frame (2026-11-28). Anything else row by row.
+void writeVramRows(uint16_t off, uint32_t stride, const uint8_t* p, uint32_t rowLen, uint32_t nr) {
+    const uint32_t len = rowLen * nr;
+    if (!queued() || !rowLen || rowLen > BRUN_MAX || len > 0x400 || nr > 0xFFFF || stride > 0xFFFF) {
+        for (uint32_t k = 0; k < nr; k++, off = (uint16_t)(off + stride), p += rowLen) writeVramRun(off, p, rowLen);
+        return;
+    }
+    s_fbDirty = true;
+    runFlush();
+    const uint32_t words = (len + 3) >> 2;
+#if PERF_TRACE
+    s_pPush++;
+    qWait(words + 2);
+#endif
+    while (Q_N - (s_qw - s_qr) < words + 2) { }
+    const uint32_t w0 = s_qw;
+    s_q[w0 & (Q_N - 1)] = Q_BYTES | Q_BROWS | off | (rowLen - 1) << 16;
+    s_q[(w0 + 1) & (Q_N - 1)] = nr | stride << 16;
+    for (uint32_t w = 0; w < words; w++) {
+        uint32_t v = 0;
+        memcpy(&v, p + w * 4, w * 4 + 4 <= len ? 4 : len - w * 4);
+        s_q[(w0 + 2 + w) & (Q_N - 1)] = v;
+    }
+    __sync_synchronize();
+    s_qw = w0 + words + 2;
+#if PERF_TRACE
+    qDepth();
+#endif
 }
 
 // The whole-buffer commands: instant here, busy for their documented time.
@@ -3622,6 +3656,45 @@ ELM_OVL_CODE static void qRegApply(uint32_t e) {
     if ((uint8_t)(e >> 8) == REG_COUNT) s_e20 = (uint8_t)e; else s_e[(e >> 8) & 31] = (uint8_t)e;
     if ((e & (7u << 29)) == Q_REG2) s_e[(e >> 21) & 31] = (uint8_t)(e >> 13);
 }
+#if HOST_BUILD
+// Bench self-check (PICOSPECCY_ELM_CHECK): a byte run against the per-byte path.
+static void execBytesChk(uint16_t off, const uint8_t* p, uint32_t nb, bool rd) {
+    static const bool check = getenv("PICOSPECCY_ELM_CHECK") != nullptr;
+    if (!check) { execBytes(off, p, nb, rd); return; }
+    static uint8_t* snap; static uint32_t s_chk, s_bad;
+    const int cn = dstE(); const size_t rb = (size_t)s_stride;
+    if (!snap) snap = (uint8_t*)malloc(0x20000 * 2);
+    for (int y = 0; y < s_h; y++) memcpy(snap + y * rb, rowOf(cn, y), rb);
+    execBytes(off, p, nb, rd);
+    uint8_t* after = snap + 0x20000;
+    for (int y = 0; y < s_h; y++) { memcpy(after + y * rb, rowOf(cn, y), rb); memcpy(rowOf(cn, y), snap + y * rb, rb); }
+    for (uint32_t i = 0; i < nb; i++) execVram((uint16_t)(off + i), p[i], rd, 0xFFFF);
+    bool same = true;
+    for (int y = 0; y < s_h && same; y++) same = !memcmp(after + y * rb, rowOf(cn, y), rb);
+    s_chk++;
+    if (!same && s_bad++ < 20) Debug::log("[ELMCHK] MISMATCH off=%04X n=%u mode=%u pm=%u m=%02X bpp=%d w=%d", (unsigned)off, (unsigned)nb, mode, s_e[REG_MODE], s_e[REG_MASK], s_bpp, s_w);
+    if (!(s_chk & 0x3FFF)) Debug::log("[ELMCHK] %u runs checked, %u bad", (unsigned)s_chk, (unsigned)s_bad);
+}
+#else
+#define execBytesChk(off, p, nb, rd) execBytes(off, p, nb, rd)
+#endif
+// core1: a Q_BYTES | Q_BROWS entry (writeVramRows): the header, nr | stride << 16, then the
+// rows packed four bytes to a word. A row is taken out of the ring on its own (<= 9 words,
+// the ring may wrap anywhere), so the stack holds 40 bytes. Returns the words after the
+// header. Flash: .dmaovl is full, and it runs once per transfer.
+static __attribute__((noinline)) uint32_t execRowsQ(uint32_t e) {
+    const uint32_t rl = ((e >> 16) & 31) + 1, w2 = s_q[(s_qr + 1) & (Q_N - 1)];
+    const uint32_t nr = w2 & 0xFFFF, stride = w2 >> 16, words = (rl * nr + 3) >> 2;
+    uint16_t off = (uint16_t)e;
+    for (uint32_t k = 0; k < nr; k++, off = (uint16_t)(off + stride)) {
+        const uint32_t b0 = k * rl, w0 = b0 >> 2, nw = ((b0 & 3) + rl + 3) >> 2;
+        uint32_t t[10];
+        for (uint32_t j = 0; j < nw; j++) t[j] = s_q[(s_qr + 2 + w0 + j) & (Q_N - 1)];
+        execBytesChk(off, (const uint8_t*)t + (b0 & 3), rl, false);
+    }
+    return 1 + words;
+}
+
 ELM_HOT void core1Pump() {
 #if PERF_TRACE
     const uint32_t t0 = time_us_32(); uint32_t draw = 0, cnt = 0;
@@ -3681,30 +3754,10 @@ ELM_HOT void core1Pump() {
         }
         case Q_BYTES: {                     // the bytes follow, four to a word
             const uint32_t nb = ((e >> 16) & 31) + 1, words = (nb + 3) >> 2;
+            if (e & Q_BROWS) { s_qr = s_qr + execRowsQ(e); break; }   // FastDMA rows (flash)
             uint32_t tmp[BRUN_MAX / 4];
             for (uint32_t w = 0; w < words; w++) tmp[w] = s_q[(s_qr + 1 + w) & (Q_N - 1)];
-#if HOST_BUILD
-            // Bench self-check (PICOSPECCY_ELM_CHECK): the run against the per-byte path.
-            static const bool check = getenv("PICOSPECCY_ELM_CHECK") != nullptr;
-            static uint8_t* snap; static uint32_t s_chk, s_bad;
-            const int cn = dstE(); const size_t rb = (size_t)s_stride, all = rb * (size_t)s_h;
-            if (check && !snap) snap = (uint8_t*)malloc(0x20000 * 2);
-            if (check) for (int y = 0; y < s_h; y++) memcpy(snap + y * rb, rowOf(cn, y), rb);
-#endif
-            execBytes((uint16_t)e, (const uint8_t*)tmp, nb, e & (1u << 24));
-#if HOST_BUILD
-            if (check) {
-                uint8_t* after = snap + 0x20000;
-                for (int y = 0; y < s_h; y++) { memcpy(after + y * rb, rowOf(cn, y), rb); memcpy(rowOf(cn, y), snap + y * rb, rb); }
-                for (uint32_t i = 0; i < nb; i++) execVram((uint16_t)((uint16_t)e + i), ((const uint8_t*)tmp)[i], e & (1u << 24), 0xFFFF);
-                bool same = true;
-                for (int y = 0; y < s_h && same; y++) same = !memcmp(after + y * rb, rowOf(cn, y), rb);
-                s_chk++;
-                if (!same && s_bad++ < 20) Debug::log("[ELMCHK] MISMATCH off=%04X n=%u mode=%u pm=%u m=%02X bpp=%d w=%d", (unsigned)(uint16_t)e, (unsigned)nb, mode, s_e[REG_MODE], s_e[REG_MASK], s_bpp, s_w);
-                if (!(s_chk & 0x3FFF)) Debug::log("[ELMCHK] %u runs checked, %u bad", (unsigned)s_chk, (unsigned)s_bad);
-                (void)all;
-            }
-#endif
+            execBytesChk((uint16_t)e, (const uint8_t*)tmp, nb, e & (1u << 24));
             s_qr = s_qr + words;
             break;
         }
