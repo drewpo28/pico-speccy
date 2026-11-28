@@ -2314,6 +2314,15 @@ page-0 window + `hobbit_*` hooks in MemESP): nothing of it was kept.
     HOLYTOW2, HE2025 unchanged (their low code runs under divMMC / ROM or they have none); NETHER, TETRIS same pictures.
   - Cost: SRAM exec_nocheck +108 B, .elmovl content 17 9xx -> 18 472 (AUTO 18 176 -> 18 688, PERF 19 712 -> 20 224,
     out of the pages57 tail); no new flash `bl` from either loop.
+  - hw 2026-11-28 (`debug/DVp2w-elm-low1-prof-1.1.4`, build 17:01:35, log `...11_28.18.19.42.452`, 57 windows in
+    play): `neg=7..14/60`, worst `cpu` 32.5-33.1 ms (was ~35), mix ~0.96 ms. The Z80 is no longer the cost:
+    `exec_nocheck_elm` 5 %, shared `exec_nocheck` 0.2 %. The worst frame's CPU::loop samples (100 us, 64 B buckets):
+    `runFlushHot` +0x94 (0x20000840 = the queue-full spin in pushRaw2/pushBytes: core0 waiting for core1) 26 % - up to
+    26 ms in some windows, absent in others; `MemESP::writebyte` (FLASH, wrBytes' per-byte fallback "under the
+    window") ~14 %; `Hgfx::writeVramRun` (FLASH, byteAppend per byte into 32-byte Q_BYTES runs) ~12 %; `fdmaRun` 4 %;
+    `splitReadCold` / `rdPtr` (flash) ~4 %. So the work frame is an FDMA into the HGFX VRAM window (kind W_VRAM):
+    core1 cannot drain 32-byte runs as fast as they come, and wrRun refuses the RAM copy under the window (why not
+    yet checked: a < #4000, wr_overlay_mask, or a page under 0x11000000). NOT fixed.
   - Left: the #0C68 busy poll could be skipped to Hgfx::g_busyUntil (~520 x 31 T, small on hw now that it is in the
     loop's nx_ed fast IN).
 
