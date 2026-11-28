@@ -2289,6 +2289,33 @@ page-0 window + `hobbit_*` hooks in MemESP): nothing of it was kept.
   (HL)/(BC)/(DE), no stack, no CALL / RET); the pass is walked again on the live mapping before every skip. Bench:
   gen 23 300 -> 2 200 a frame, the play state identical to the run without it (game clock, units). SRAM +33 B.
   PERF builds print `idle N/fr T/fr` at the end of the `[HGFX] 60f` line.
+- Negative IDL left after the fix (owner 2026-11-27, log `...11_27.15.22.40.610`; the same numbers in the 11-22 hw-ok
+  log `...22.23.07.02.272`): in play `neg=7..13/60`, worst `cpu` ~35 ms, avg loop 7-8 ms, PERF `cpu max 33.7 ms`
+  every interval, realFPS 48.0-49.5 (debt pacing makes it up). Cause, bench-checked (`PICOSPECCY_PCLOG` +
+  `PICOSPECCY_PEEK=FD34:1`): #FD34 counts 0..7, the game logic runs ONE frame in 8 (6.25 Hz) and HALTs/idles in the
+  other seven (PERF haltT ~320K of 573K T); that one frame is a full 28 MHz frame of real work (host c0 ~3.8 ms vs
+  ~1 ms) = ~34 ms on hw. Not a regression, not the idle loop. Visible cost: every 8th frame ~14 ms late.
+- Round 2 (2026-11-27, host-checked, NOT hw-tested, `debug/DVp2w-elm-low1-1.1.4`): code below #4000 runs in the
+  eLeMeNt loop. The 11-22 hw PC profile minus the idle wait: shared loop (exec_nocheck + MemESP::writebyte +
+  peek/poke_generic) ~830 samples vs the eLeMeNt loop's 127 - NETHER's ISR (#02xx-#03xx) every frame and the work
+  frame (#06xx, #0Cxx = the HGFX busy poll `IN A,(C)` on #7D3B/g_2F x~520, #1Exx, #3Cxx) all below #4000.
+  - Gate `elmLowOk` (Z80_JLS.cpp): `Elm::g_elm_lowRam` (romWaitUpdate: 1 = URAM Zone 0 layout 2, 2 = legacy map with
+    MemESP::page0ram read live), low slots on the fast read path, no divMMC page (the 11-17 PF2026 failure), no ZX-DMA,
+    not an automap entry / #1FF8-#1FFF / #3Dxx / #15E1, no Plus D / Opus. nx_ed's "PC < #4000 -> nx_slow" is gone.
+  - The JR idle hook comes along: elm_dispatch.inc's backward JR below #4000 -> `nx_elmidle` (gen_next_dispatch.py).
+    Trap: NETHER runs at e_030 03 (20 MHz stretch); the loop stretches in lumps at its line checks, so the pass period
+    NextIdle saw alternated 44 / 45 T and the skip never fired (frames ended at #1DE2 in the wait). Fixed by stretching
+    up to the hook before NextIdle::note and restarting nx_mark after it.
+  - Stores below #4000 (`elmPlainWrOk`): plain with g_elm_lowRam == 1 and no divMMC page (wrKind has the protect /
+    window / COW pages of slots 0-1 as everywhere).
+  - Bench: shared-loop instructions NETHER 2.2-5K/fr -> 0, TETRIS ~900-1700 -> 0; host c0 by #FD34 phase work frame
+    3636 -> 3027 us, quiet frames -25..-45 % (noisy host; hw is the measure). Sweep A/B (`PICOSPECCY_ELM_NOLOW=1` =
+    the old gate, host only): PF2026, PLANETOS, WOW, HGFXCUBE, FDMATEST, LIMSHOWM, MAGMAGIC, NEXTIPED, SHIPFIX,
+    HOLYTOW2, HE2025 unchanged (their low code runs under divMMC / ROM or they have none); NETHER, TETRIS same pictures.
+  - Cost: SRAM exec_nocheck +108 B, .elmovl content 17 9xx -> 18 472 (AUTO 18 176 -> 18 688, PERF 19 712 -> 20 224,
+    out of the pages57 tail); no new flash `bl` from either loop.
+  - Left: the #0C68 busy poll could be skipped to Hgfx::g_busyUntil (~520 x 31 T, small on hw now that it is in the
+    loop's nx_ed fast IN).
 
 **HGFX line interrupt g_zxi_01C/01D: who uses it (2026-11-23, bench survey; NOT hw-tested, not implemented).**
 We only store the two registers. MB03+ Reference: "HGFX line interrupt Y position", generation enabled by m_zxi_02F

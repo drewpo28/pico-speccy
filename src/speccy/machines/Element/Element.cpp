@@ -184,6 +184,7 @@ volatile uint8_t g_elm_chunkSplit;    // s_chunkSplit for the eLeMeNt loop's LCU
 static uint8_t s_romWaitSlots;        // the ROM wait half (romWaitUpdate)
 static uint8_t s_romWaitMode;         // e_030 05 / 07 asks for the ROM wait (cpuSpeed)
 uint8_t  g_elm_romWait;               // ... AND the ROM is under #0000 now (romWaitUpdate)
+uint8_t  g_elm_lowRam;                // Element.h: RAM under #0000 (romWaitUpdate)
 uint32_t g_elm_stretchK, g_elm_stretchFrac, g_elm_stretchDebt, g_elm_shT;
 static __attribute__((noinline)) uint8_t splitReadCold(uint16_t a) {
     if (!((s_chunkSplit >> (a >> 13)) & 1)) return MemESP::readbyte(a);   // after the wait: BP / divMMC / overlay / accessor
@@ -230,6 +231,9 @@ static void elmMasksUpdate() {
 // Scorpion / P4096, the +2A/+3 all-RAM modes). The divMMC ROM page counts as ROM.
 // HGFXZOOM reads its texture from a URAM page in Zone 0: no wait, the fast read path.
 static void romWaitUpdate(bool masks) {
+    // 1 = URAM Zone 0 as RAM; 2 = the legacy map, RAM only while MemESP::page0ram (read live by
+    // the gate: plus3Remap's #1FFD switch reaches romWaitUpdate a frame late at most).
+    g_elm_lowRam = (s_active & 1) ? ((s_z[0].par >> 4) == LAYOUT_RAM ? 1 : 0) : 2;
     bool rom = s_romWaitMode != 0;
     if (rom) rom = (s_active & 1) ? (s_z[0].par >> 4) == LAYOUT_FLASH : !MemESP::page0ram;
     const uint8_t slots = rom ? 0x03 : 0;
