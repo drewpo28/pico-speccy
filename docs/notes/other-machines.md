@@ -2420,6 +2420,10 @@ function by scratchpad `pf.py` (overlay priority .elmovl > .dmaovl > .gsovl). Lo
   scores instead of weight x extent for every box and axis on every cut. `PICOSPECCY_HAMREF=1`: the old
   histogram and the old pick alongside, 250 calls 0 differ (HAMCHK still 0 bad). Bench stage times
   (`PICOSPECCY_HAMTIME`, host us, proportions only): hist 1200, cut 1040, mse 27, live 31, assign 173, lut 45.
+  hw (hamcut-perf, log `...11_28.22.45.22.963`, forest only): hist 0.7-1.5 ms (median 1.13), cut 1.4-2.0 ms (median
+  1.49 at ~460 bins; was 2.7-4.0); late frames unchanged (7-18/60, worst 23-29 ms, avg el ~16 ms, 48.85 FPS).
+  Committed 5d226617. PF2026 left here (owner): its late frames are the spread load (Z80, chunkyWriteRows,
+  Ports::output, memcpy, fdmaRun, core1 SD reads), no single cause left.
   - Left: the #0C68 busy poll could be skipped to Hgfx::g_busyUntil (~520 x 31 T, small on hw now that it is in the
     loop's nx_ed fast IN).
 
