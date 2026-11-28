@@ -330,7 +330,7 @@ void Config::initHotkeys() {
         { fabgl::VK_NONE,   false, false, true  }, // HK_UNUSED_17
         { fabgl::VK_F10,    true,  false, false }, // HK_NMI
         { fabgl::VK_F11,    true,  false, false }, // HK_RESET_TO
-        { fabgl::VK_F12,    true,  false, false }, // HK_USB_BOOT
+        { fabgl::VK_F12,    false, true,  false }, // HK_USB_BOOT   — Ctrl+F12 (was Alt+F12 until HK_POWER_CYCLE took it)
         { fabgl::VK_PAGEUP, true,  false, false }, // HK_GIGASCREEN
         { fabgl::VK_F8,     true,  false, false }, // HK_LED_TOGGLE
         { fabgl::VK_F9,     true,  false, false }, // HK_POKE
@@ -339,6 +339,7 @@ void Config::initHotkeys() {
         { fabgl::VK_F3,     true,  false, false }, // HK_QUICK_LOAD
         { fabgl::VK_F4,     true,  false, false }, // HK_QUICK_SAVE
         { fabgl::VK_F7,     true,  false, false }, // HK_FAST_MENU
+        { fabgl::VK_F12,    true,  false, false }, // HK_POWER_CYCLE
     };
     for (int i = 0; i < HK_COUNT; i++)
         hotkeys[i] = defaults[i];
@@ -507,7 +508,7 @@ void Config::requestMachine(ArchIdx newArch, RomsetIdx newRomSet)
         if (!g_snapshot_loading_path.empty())
             ram_file = g_snapshot_loading_path;
         save();
-        OSD::esp_hard_reset();   // never returns; setup() re-lays out memory
+        OSD::esp_settings_reboot();   // never returns; setup() re-lays out memory
     }
     // GMX boundary: Scorpion GMX needs the 128-page (2 MB) strip, which — like
     // the Profi layout — is sized once in setup() and never grows at runtime.
@@ -525,7 +526,7 @@ void Config::requestMachine(ArchIdx newArch, RomsetIdx newRomSet)
         if (!g_snapshot_loading_path.empty())
             ram_file = g_snapshot_loading_path;
         save();
-        OSD::esp_hard_reset();   // never returns; setup() re-lays out memory
+        OSD::esp_settings_reboot();   // never returns; setup() re-lays out memory
     }
     // TS-Conf boundary, same shape: the page-strip length itself changes
     // (256 pages vs 64, or a Murmuzavr pick), MemESP indexes ROM as
@@ -546,7 +547,7 @@ void Config::requestMachine(ArchIdx newArch, RomsetIdx newRomSet)
         if (!g_snapshot_loading_path.empty())
             ram_file = g_snapshot_loading_path;
         save();
-        OSD::esp_hard_reset();   // never returns; setup() reserves the window
+        OSD::esp_settings_reboot();   // never returns; setup() reserves the window
     }
     // eLeMeNt ZX too whatever the count: its hot path is in the Z80 DMA window, loaded at boot.
     if (wantedPages(newArch, newRomSet) != MEM_PG_CNT || (newArch == A_ELM && arch != A_ELM)) {
@@ -555,7 +556,7 @@ void Config::requestMachine(ArchIdx newArch, RomsetIdx newRomSet)
         if (!g_snapshot_loading_path.empty())
             ram_file = g_snapshot_loading_path;
         save();
-        OSD::esp_hard_reset();   // never returns; setup() re-lays out memory
+        OSD::esp_settings_reboot();   // never returns; setup() re-lays out memory
     }
     arch = newArch;
     // Re-bind ROM overlays from scratch for this machine (RomOverlay.h). Each romset
@@ -2011,6 +2012,16 @@ void Config::load() {
         // Same for the retired Ctrl+Alt+Home/End video-mode keys.
         hotkeys[HK_UNUSED_24] = { (uint16_t)fabgl::VK_NONE, false, false, true };
         hotkeys[HK_UNUSED_25] = { (uint16_t)fabgl::VK_NONE, false, false, true };
+        // Alt+F12 moved from USB boot to the light power cycle (2026-11-27). A config
+        // saved before that still carries Alt+F12 on HK_USB_BOOT and, having no hkVK29
+        // yet, the new default Alt+F12 on HK_POWER_CYCLE: the lower index would win
+        // and Alt+F12 would keep asking for USB mode. Move USB boot to its new default instead. A user who rebinds USB
+        // boot to Alt+F12 later must free it first (the capture refuses duplicates),
+        // so this never undoes a deliberate choice.
+        if (hotkeys[HK_USB_BOOT].vk == hotkeys[HK_POWER_CYCLE].vk &&
+            hotkeys[HK_USB_BOOT].alt == hotkeys[HK_POWER_CYCLE].alt &&
+            hotkeys[HK_USB_BOOT].ctrl == hotkeys[HK_POWER_CYCLE].ctrl)
+            hotkeys[HK_USB_BOOT] = { (uint16_t)fabgl::VK_F12, false, true, false };
         // Murmuzavr page count. Lands in Config::mem_pg_cnt (the persisted pick); the
         // live MEM_PG_CNT is derived from it once in ESPectrum::setup(), which also
         // applies the Pentagon-only clamp.
@@ -2584,6 +2595,46 @@ struct LineReader {
 static bool lineIsKey(const string& l, const char* key) {
     const size_t k = strlen(key);
     return l.size() >= k + 1 && l.compare(0, k, key) == 0 && l[k] == '=';
+}
+
+// ── reboot class (Config.h: hwKeysSnapshot / hwKeysChanged) ──────────────────────
+static const char* const kHwKeys[] = {
+    "cpu_mhz", "vreq_voltage", "max_flash_freq", "max_psram_freq", "max_tft_freq",
+    "video_driver", "hdmi_vmode", "vga_vmode", "hdmi_clkdrv", "vga_pwm",
+    "TFT_FLAGS", "TFT_INVERSION",
+};
+static constexpr size_t kHwKeyCount = sizeof(kHwKeys) / sizeof(kHwKeys[0]);
+static string s_hwKeysBoot;     // empty = no snapshot: every settings reboot is a full one
+
+// "key=value" of each kHwKeys line, in kHwKeys order (a profile may order them
+// differently); false when storage.nvs cannot be read.
+static bool hwKeysRead(string& out) {
+    out.clear();
+    if (!FileUtils::fsMount) return false;
+    FIL* in = fopen2(STORAGE_NVS, FA_READ);
+    if (!in) return false;
+    string val[kHwKeyCount];
+    LineReader rd(in);
+    string l;
+    while (rd.line(l))
+        for (size_t k = 0; k < kHwKeyCount; k++)
+            if (lineIsKey(l, kHwKeys[k])) { val[k] = l; break; }
+    fclose2(in);
+    for (size_t k = 0; k < kHwKeyCount; k++) { out += val[k]; out += '\n'; }
+    return true;
+}
+
+void Config::hwKeysSnapshot() {
+    if (!hwKeysRead(s_hwKeysBoot)) s_hwKeysBoot.clear();
+}
+
+bool Config::hwKeysChanged() {
+    if (s_hwKeysBoot.empty()) return true;
+    string now;
+    if (!hwKeysRead(now)) return true;
+    if (now == s_hwKeysBoot) return false;
+    Debug::log("[reboot] video / overclock keys differ from the boot's");
+    return true;
 }
 
 // ── snapshot settings (.pss) ───────────────────────────────────────────────────

@@ -39,6 +39,50 @@ GP9 = 4B, GP15 = 7B; no audio/AY-clock pin of M1/M2/W variants sits on them. Per
 as the plain NVS key `TFT_BRIGHTNESS` next to `TFT_FLAGS`. Modelled on MadedCat's
 Murmulator_rp2040 (`cfg_brightness`, `TFT_MIN_BRIGHTNESS + cfg_brightness*10`).
 
+## Alt+F12 = light power cycle, F12 = RP2350 reboot, Ctrl+F12 = USB boot (2026-11-27, host-checked, NOT hw-tested)
+
+Owner's idea: a reset that does not re-initialise video / CPU clock / VREG / flash and
+PSRAM timing. A watchdog reboot cannot keep those (PSM resets CLOCKS, RESETS and XIP, so
+the PLL, PIO, HSTX, DMA and QMI restart regardless; `ehr_tail` also has to drop to
+150 MHz / 1.10 V for the m1p2, `memory-sram-flash.md`), so the light one does not reboot
+the chip at all. First on F12; the same day the owner moved it to its own key and gave
+F12 back to the full reboot.
+- `HK_POWER_CYCLE` (new slot 29, **Alt+F12**, "Power cycle machine") ->
+  `MachineSwitch::powerCycle()`: clears `ram_file`, `Config::save()`, `powerOnRamFill`
+  (the cold-boot RAM pattern), `Config::requestMachine` (ROMs re-bound), `DivMMC::init()`
+  (esxDOS cold; not on the Next), `NextReg::reset(true)` on the Next (the guest's NR 0x02
+  hard-reset path), `Ep::coldStart()` on the Enterprise, then `ESPectrum::reset()`
+  (`reset(0)` on Profi = Service ROM, as setup() boots it). Video, clocks, VREG,
+  QMI/PSRAM, USB, network and mounted disks/cartridges stay. Confirm dialog, Yes default.
+- Falls back to `esp_hard_reset()` only when the setup()-built layout no longer fits
+  the machine: Next vs `nextRamReady`, Profi forced-SRAM on a non-butter board,
+  `wantedPages != MEM_PG_CNT` (the `commit()` boundaries), eLeMeNt `rebootWanted()`.
+- `HK_REBOOT` (**F12**) is the full RP2350 reboot again, as before.
+- `HK_USB_BOOT` moved from Alt+F12 to **Ctrl+F12**; `Config::load` migrates a saved
+  config where slot 20 and slot 29 end up on the same key (an old hkVK20 = Alt+F12 + the
+  new default of slot 29) back to Ctrl+F12. Host-checked.
+- It does NOT replace the settings reboots (AC_REBOOT items, budget "needs a reboot",
+  machine-layout boundaries, profile load, .pss): those need setup(). They go through
+  the WARM restart instead (`OSD::esp_settings_reboot`, memory-sram-flash.md "Warm
+  restart") unless video / overclock settings changed.
+- **eLeMeNt ZX**: `Elm::powerUpPrep()` runs first in `powerCycle` for A_ELM —
+  `s_powered = false` so `Elm::reset` loads the FRAM (PowerUp counter), the boot-class
+  picks (AA-SRAM, esxDOS, DMA, UART) follow the FRAM, and `Elm::rebootWanted()` joins
+  the layout test. The SetUp's Shift+R / Shift+L (and the menu's personality pick:
+  `takeReset` kind 1) go through `powerCycle` instead of `DivMMC::init + reset`; the
+  EXTRA warm restart (kind 2) is unchanged. **Bug fixed:** F11 (the board's RESET,
+  `EK_RESET`) pressed inside a running SetUp kept the live registers, so what the SetUp
+  had saved (FRAM-only pages, boot-class items, the unsupported-value revert) was never
+  applied. Now F11 with `Elm::setupLive()` = the SetUp's exit = `powerCycle`. Bench
+  (long F11 = SetUp): Machine -> Pentagon 128 + F11 -> `personality 05`, esxDOS cold;
+  Storage -> none + F11 -> `esxDOS (divSD) off` -> full reboot, comes up without
+  DivMMC; Shift+R -> `personality 06`; F12-light on Element -> esxDOS "Detecting
+  Devices".
+- Hw check owed (DVp2w): Alt+F12 on 48K/128K/Pentagon+Gluk, Profi, Scorpion GMX,
+  TS-Conf, Next (TBBLUE chain must boot), Enterprise, +3 with disk, divMMC/esxDOS,
+  NeoGS on; monitor must NOT lose sync. F12 = old reboot, Ctrl+F12 = USB mode.
+  eLeMeNt: SetUp edits + F11 / Shift+R.
+
 ## A machine switch resets the CPU turbo (2026-11-18, hw-confirmed 2026-11-18 by the owner)
 
 Owner: switching machine sets the CPU clock back to that machine's default.
