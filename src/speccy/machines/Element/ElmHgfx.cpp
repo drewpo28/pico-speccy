@@ -2470,6 +2470,39 @@ static bool hrcFlicker() {
 // along its longest axis at the weighted median, 168 boxes, each slot the box's
 // weighted mean. false: no memory (the cube then).
 static bool s_hamWrote;                 // hamProgram: slots were (re)written - a full draw is due
+// hamProgram's new slot colours into the nearest-slot LUT (core0, core1 drained). The LUT
+// used to be cleared on every refresh, and core1 then re-searched every bin it met with
+// hamNearest over all slots - PF2026 refreshes write 1-7 of 168 slots (bench: 230 of 236),
+// and that search was ~20 % of core1's late frames in the car part (hw prof 2026-11-28).
+// A cached bin whose slot kept its colour can only move to a slot that changed, so it is
+// compared with those alone: the same answer as hamNearest (least distance, then least k).
+// A bin on a changed slot is cleared (searched lazily as before); many changes clear all.
+static void hamLutUpdate(const uint32_t* nrgb, int on, int nn) {
+    uint8_t* lut = s_ham->lut;
+    if (!on) { memset(lut, 0xFF, HAM_BINS); return; }   // from the cube or empty: lut is not a slot map
+    uint8_t chg[32]; bool changed[168];
+    int nc = 0;
+    for (int k = 0; k < nn; k++) {
+        changed[k] = k >= on || nrgb[k] != s_ham->rgb[k];
+        if (changed[k]) { if (nc == 32) { memset(lut, 0xFF, HAM_BINS); return; } chg[nc++] = (uint8_t)k; }
+    }
+    if (!nc) return;
+    for (uint32_t b = 0; b < HAM_BINS; b++) {
+        const uint8_t s = lut[b];
+        if (s == 0xFF) continue;
+        const uint8_t k0 = s_hamSlotK[s];
+        if (k0 == 0xFF || k0 >= nn || changed[k0]) { lut[b] = 0xFF; continue; }
+        const uint32_t c = ((b >> 8) * 17) << 16 | (((b >> 4) & 15) * 17) << 8 | ((b & 15) * 17);
+        uint32_t bd = dist(nrgb[k0], c); int best = k0;
+        for (int i = 0; i < nc; i++) {
+            const int k = chg[i];
+            const uint32_t d = dist(nrgb[k], c);
+            if (d < bd || (d == bd && k < best)) { bd = d; best = k; }
+        }
+        if (best != k0) lut[b] = kSlots(best);
+    }
+}
+
 static bool hamProgram(bool force) {
     if (!s_ham && (s_ham = (Ham*)tryMalloc(sizeof(Ham))) != nullptr) s_ham->n = 0;
     // The PSRAM fallback: counts, then the packed bins (4 B each), then the boxes.
@@ -2630,9 +2663,17 @@ static bool hamProgram(bool force) {
 #if HOST_BUILD
     if (getenv("PICOSPECCY_ELMLOG")) Debug::log("[ELM] HAM refresh: %d colours, %d slots written, %d live slots moved, %d in use", nb, written, moved, nn);
 #endif
+    hamLutUpdate(nrgb, on, nn);
     memcpy(s_ham->rgb, nrgb, nn * sizeof(uint32_t));
     s_ham->n = (uint8_t)nn;
-    memset(s_ham->lut, 0xFF, sizeof s_ham->lut);
+#if HOST_BUILD
+    if (getenv("PICOSPECCY_HAMCHK")) {   // bench: every kept bin = the full search on the new palette
+        static uint32_t s_chk, s_bad, s_kept;
+        for (uint32_t b = 0; b < HAM_BINS; b++)
+            if (s_ham->lut[b] != 0xFF) { s_kept++; if (s_ham->lut[b] != hamNearest(b) && s_bad++ < 10) Debug::log("[HAMCHK] bin %03X lut %u full %u", b, s_ham->lut[b], hamNearest(b)); }
+        if (!(++s_chk % 50)) Debug::log("[HAMCHK] %u refreshes, %u bins kept, %u bad", s_chk, s_kept, s_bad);
+    }
+#endif
     s_palAll = true;                     // the slots are HAM's now
     return true;
 }

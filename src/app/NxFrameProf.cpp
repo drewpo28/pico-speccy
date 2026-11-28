@@ -66,6 +66,8 @@ void NxFrameProf::init() {
 // `isr %` the render line already prints.
 uint32_t* g_nxprof1 = nullptr;
 volatile uint32_t g_nxprof1_w = 0;
+uint32_t*         g_nxprof1_worst = nullptr;
+volatile uint32_t g_nxprof1_worst_n = 0;
 static int      s_alarm1 = -1;
 static uint32_t s_target1 = 0;
 
@@ -92,8 +94,9 @@ extern "C" __attribute__((naked)) void __not_in_flash_func(nxprof1_isr)(void) {
 void NxFrameProf::initCore1() {
     if (s_alarm1 >= 0) return;
     if (!g_nxprof1) {
-        g_nxprof1 = (uint32_t*)tryCalloc(NXPROF1_N * 4);
+        g_nxprof1 = (uint32_t*)tryCalloc(2 * NXPROF1_N * 4);
         if (!g_nxprof1) { s_alarm1 = -2; return; }
+        g_nxprof1_worst = g_nxprof1 + NXPROF1_N;
     }
     s_alarm1 = hardware_alarm_claim_unused(false);
     if (s_alarm1 < 0) return;
@@ -117,5 +120,13 @@ void NxFrameProf::keep() {
     const uint32_t n = s_n;
     memcpy(g_nxprof_worst, s_cur, n * 4);
     g_nxprof_worst_n = n;
+}
+void NxFrameProf::keep1(uint32_t n) {
+    if (!g_nxprof1_worst) return;
+    const uint32_t w = g_nxprof1_w;
+    if (n > NXPROF1_N) n = NXPROF1_N;
+    if (n > w) n = w;
+    for (uint32_t i = 0; i < n; i++) g_nxprof1_worst[i] = g_nxprof1[(w - n + i) % NXPROF1_N];
+    g_nxprof1_worst_n = n;
 }
 #endif

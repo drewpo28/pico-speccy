@@ -1157,6 +1157,12 @@ void __not_in_flash_func(render_core)() {
 #if PERF_TRACE && PERF_HIST
         pcprof_core1_poll();          // PCPROF_CORE=1: core1 arms its own SysTick (PcProf.cpp)
 #endif
+#if NXNEG_PROF && !NEXT_TRACE
+        if (g_elm_c1_live) {                          // the core1 PC sampler for [NEG2] pf1 (eLeMeNt)
+            static bool s_prof1e = false;
+            if (!s_prof1e) { s_prof1e = true; NxFrameProf::initCore1(); }
+        }
+#endif
         if (g_elm_c1_live) C1LOOP(2, Hgfx::core1Pump());         // eLeMeNt ZX: HGFX engine + picture (flash body)
         if (g_next_c1_live) {                         // Spectrum Next scanlines (NextVideo.cpp)
 #if NEXT_TRACE

@@ -2385,7 +2385,31 @@ page-0 window + `hobbit_*` hooks in MemESP): nothing of it was kept.
     hw-confirmed 2026-11-28 DVp2w (rows4 normal, log `...11_28.21.16.31.149`, owner: "отлично, стабильно"): in
     play NO late frame - [NEG3] `short 60/60` in 110 of 121 windows, the rest 57-59/60 at load and one FRAM
     save (`[ELM] FRAM -> ... ok`: post 30 ms, cpu 1 ms - the SD write, not the game); period 20 469 us = the
-    target, avg el 4.3-4.6 ms (loop 2.9-3.2 + mix 1.0).
+    target, avg el 4.3-4.6 ms (loop 2.9-3.2 + mix 1.0). Committed 3c67c875.
+
+**PF2026 late frames, per-function profile (2026-11-28, rows4 code, NOT fixed).** Period 20 469 us (48.85 FPS,
+the ceiling) in forest and car, but 7-16 late frames / 60 at 25-32 ms (debt pacing pays them back). The [NEG2]
+prof top-16 covered only 20 % of the samples, so `debug/DVp2w-elm-pf-prof-1.1.4` (21:25:45) prints EVERY bucket of
+the worst frame every 3rd window (`[NEG2] pf seq/n: pc>>6:count ...`, ESPectrum.cpp, NXNEG_PROF only); summed per
+function by scratchpad `pf.py` (overlay priority .elmovl > .dmaovl > .gsovl). Log `...11_28.21.25.14.926`:
+- forest (20 frames, 5 481 samples): exec_nocheck_elm 13.8 %, Hgfx::frameEnd 8.9 % + timer_time_us_64 6.1 % +
+  busy_wait 1.5 % (= waiting), exec_nocheck 5.6 %, chunkyWriteRows 5.5 %, hamProgram 4.7 %, memcpy 3.7 %,
+  Ports::output 3.0 %, fdmaRun 2.3 %.
+- car (8 frames, 2 450 samples): **frameEnd 24.6 % + timer_time_us_64 20.2 % + busy_wait 4.1 % = ~49 % of the
+  worst frame is core0 waiting in frameEnd for core1 to finish the LAST frame's draw** (s_drawDone !=
+  s_drawPosted, the 100 ms wait unless Video > Frame skip); the Z80 ~10 %. Car = core1-bound (the picture draw).
+- Next: `debug/DVp2w-elm-pf2-prof-1.1.4` (21:35:36) also samples core1 (NxFrameProf::initCore1 for the eLeMeNt,
+  keep1 = the core1 ring's last el/100 samples) and prints `[NEG2] pf1` lines; `pf.py syms log first last pf1`
+  (a 64-byte bucket is split between the functions it covers by their bytes).
+- pf2-prof (log `...11_28.21.41.15.785`): core1 in the late frames - forest: SD reads (pio_spi_repeat8_read8_limited
+  + its tail bucket) ~30 %, hamRowFast 14 %, hamNearest + dist 7.7 %, NeoGS ~11 %; car: hamRowFast 24.2 %,
+  **hamNearest 15.5 % + dist 5.2 %**, SD ~27 %, zxLine 6.8 %, clipRect 5.1 % (per execBytes run under VP bit 3).
+- Round 1 (2026-11-28, host-checked, NOT hw-tested, `debug/DVp2w-elm-hamlut-1.1.4` + `-prof-`): hamProgram cleared
+  the whole 4096-bin nearest-slot LUT on every refresh, and core1 re-searched each bin it met over all slots. Bench
+  (`PICOSPECCY_ELMLOG` "HAM refresh"): 230 of 236 refreshes write 1-7 slots. `hamLutUpdate` (core0, after the
+  drain): a kept bin whose slot did not change is compared with the changed slots only (least distance, then
+  least k = hamNearest's answer); a bin on a changed slot is cleared; > 32 changes or no palette before = clear all.
+  `PICOSPECCY_HAMCHK=1`: 250 refreshes, 478 530 kept bins, 0 differ from the full search. hamProgram +272 B flash.
   - Left: the #0C68 busy poll could be skipped to Hgfx::g_busyUntil (~520 x 31 T, small on hw now that it is in the
     loop's nx_ed fast IN).
 
