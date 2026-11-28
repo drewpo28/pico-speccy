@@ -193,9 +193,21 @@ scratch tag is trusted: uptime, the UART console tag, the +3 and SAM disk auto-s
   Owner: it still LOOKED like a full reboot because the boot's "Hold R / Hold S" factory-reset
   window came up. That window is now skipped when `board_warm_boot()` (power-on and F12 keep
   it); `esp_settings_reboot()` logs `settings reboot called from <addr>` (symbolize the caller)
-  and `[powerCycle]` names the layout test that fired. hw-confirmed 2026-11-28 (DVp2w,
-  `debug/DVp2w-warmquiet-1.1.4`): `factory-reset: skipped (warm restart)` on AA-SRAM on/off
-  + Shift+R, eLeMeNt -> 48K, a 48K menu settings commit; the cold boot still shows the window.
+  and `[powerCycle]` names the layout test that fired.
+  **"No signal" after a warm restart (hw 2026-11-28, DVp2w):** the monitor stayed at "no
+  signal" (cable replug did not help, F12 did) while the log showed the HDMI driver running.
+  NOT the skipped R/S window (restoring its wait changed nothing) and NOT the dead-link time
+  (a 1.5 s pin hold in warm_tail changed nothing). A one-shot DIAG found it: clocks measured
+  by FC0 identical warm and cold (sys 504001 kHz), but `hdmi_frame_count` 100 frames/s
+  warm vs 50 cold. Cause: the cold boot runs setup() at the BUILD's boot clock (CPU_MHZ,
+  252 on DVp2w) and main()'s post-setup block switches to Config::cpu_mhz and re-derives
+  every boot-clock divider (`graphics_set_sys_clk_mhz` = the TMDS PIO divider, pcm_setup,
+  sdcard/ay595/ps2kbd/nespad reclock, OPL rates). Warm, the PLL is already at 504, so
+  `clk_changed` was false and none of it ran: TMDS PIO at divider 1 instead of 2. Fix: the
+  block also runs when `board_warm_boot() && running_mhz != CPU_MHZ` (log line `main: warm
+  restart at N MHz: boot-clock (M MHz) dividers re-derived`). Lesson: anything the cold path
+  does "because the clock changed" must also happen on a warm boot. hw-confirmed 2026-11-28
+  (DVp2w, `debug/DVp2w-warmreclock-1.1.4`): 48K -> Next -> Profi -> ATM warm restarts, picture back each time.
 - Step 2 (not done): keep the video running across it — video driver state in a
   section the restart does not touch, the framebuffer outside the heap, core1 in a
   video-only loop meanwhile, the DMA/PIO/IRQ claims re-marked on the warm path.

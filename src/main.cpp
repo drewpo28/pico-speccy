@@ -2428,8 +2428,18 @@ int main() {
             Debug::uartReclock();   // clk_peri moved with clk_sys — the console's baud too
         }
 
-        if (clk_changed && clk_locked) {
+        // A warm restart (app/WarmBoot.h) keeps the PLL, so setup() above already ran at
+        // the final clock and clk_changed is false - but everything setup() derived
+        // from the BUILD's boot clock (CPU_MHZ: the HDMI PIO divider in the mode table,
+        // I2S, SD, AY, PS/2, NESPAD) is still scaled for CPU_MHZ. Re-derive it the same
+        // way. hw 2026-11-28 DVp2w (CPU_MHZ 252, running 504): without this the TMDS
+        // PIO ran at divider 1 instead of 2, 100 frames/s, and the monitor stayed at
+        // "no signal" (a cable replug did not help, F12 did).
+        const bool warm_reclock = board_warm_boot() && running_mhz != CPU_MHZ;
+        if ((clk_changed && clk_locked) || warm_reclock) {
             Debug::log2SD("main: sys_clk -> %d MHz OK", (int)Config::cpu_mhz);
+            if (warm_reclock) Debug::log("main: warm restart at %d MHz: boot-clock (%d MHz) dividers re-derived",
+                                         (int)running_mhz, (int)CPU_MHZ);
 #ifdef VGA_HDMI
             graphics_set_sys_clk_mhz(Config::cpu_mhz);
 #endif
