@@ -1157,6 +1157,12 @@ void __not_in_flash_func(render_core)() {
 #if PERF_TRACE && PERF_HIST
         pcprof_core1_poll();          // PCPROF_CORE=1: core1 arms its own SysTick (PcProf.cpp)
 #endif
+#if NXNEG_PROF && !NEXT_TRACE
+        if (g_elm_c1_live) {                          // the core1 PC sampler for [NEG2] pf1 (eLeMeNt)
+            static bool s_prof1e = false;
+            if (!s_prof1e) { s_prof1e = true; NxFrameProf::initCore1(); }
+        }
+#endif
         if (g_elm_c1_live) C1LOOP(2, Hgfx::core1Pump());         // eLeMeNt ZX: HGFX engine + picture (flash body)
         if (g_next_c1_live) {                         // Spectrum Next scanlines (NextVideo.cpp)
 #if NEXT_TRACE
@@ -1201,6 +1207,11 @@ void __not_in_flash_func(render_core)() {
                 const uint32_t q = nx_w - nx_c;
                 if (GS::idleThrottled)                 run = q == 0;
                 else if (q > 32 || g_nx_c0wait)        run = GS::hostActive();
+            } else if (g_elm_c1_live) {
+                // eLeMeNt: the same rule for an idle-throttled card. NETHER (no GS use) had
+                // the card take ~3.4 ms a frame of core1 between HGFX batches, core1 busy
+                // 18.5 of 20.5 ms, frameEnd waiting up to 7.8 ms for it (hw 2026-11-28).
+                if (GS::idleThrottled)                 run = Hgfx::c1QueueEmpty();
             }
             if (run) C1LOOP(1, GS::pump());
         }

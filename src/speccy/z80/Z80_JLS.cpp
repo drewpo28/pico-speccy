@@ -1716,6 +1716,7 @@ IRAM_ATTR __attribute__((noinline, optimize("O2"))) void Z80::exec_nocheck_ts() 
 // the inline form.
 #define nxCheckTrdos() goto nx_jump
 #define nxIdleNote() goto nx_idle
+#define nxElmIdle() goto nx_elmidle   // exec_nocheck_elm: the JR hook below #4000
 #if NEXT_TRACE
 #define nxCheckTrdosInl() nxSync(check_trdos())
 #else
@@ -1944,8 +1945,12 @@ static inline bool elmRegWrOk(uint32_t t, uint32_t a) {
 // A plain page (wrKind 0) in a slot the loop sends here because another page of the
 // slot is a window: poke8_cold's store for it (no memWrite for kind 0) - +3 T, the ATM
 // ROM window gate, the dirty mark and the byte. PLANETOS: its register page's slot.
+// Below #4000 only URAM Zone 0 as RAM (g_elm_lowRam 1; g_atm_ro bit 0 is clear only with Zone 0
+// on URAM) and no divMMC page on top: its write-protected slots, windows and COW pages are in
+// wrKind like anywhere else (NETHER keeps its game state at #0xxx-#3xxx, 2026-11-27).
 static inline bool elmPlainWrOk(uint32_t t, uint32_t a) {
-    return a >= 0x4000 && Elm::wrKind && Elm::wrKind[a >> 8] == 0 && !((g_atm_ro >> (a >> 14)) & 1)
+    return (a >= 0x4000 || (Elm::g_elm_lowRam == 1 && !MemESP::divmmc_mapped))
+        && Elm::wrKind && Elm::wrKind[a >> 8] == 0 && !((g_atm_ro >> (a >> 14)) & 1)
         && t + 3 < VIDEO::ts_line_t;
 }
 static inline void elmPlainStore(uint32_t a, uint32_t v) {
@@ -2027,8 +2032,8 @@ ELM_OVL_CODE __attribute__((noinline)) void elmPoke16Slow(uint32_t t, uint32_t p
 }
 #define elmPush(w) do { const uint16_t nx_pw_ = (uint16_t)(w); REG_SP -= 2; ElmMemory::poke16_elm(nx_t, nx_pc, REG_SP, nx_pw_); } while (0)
 #define elmPop() ({ const uint16_t nx_pw_ = ElmMemory::peek16_elm(nx_t, REG_SP); REG_SP += 2; nx_pw_; })
-// The first M1: the loop runs at 0x4000+ only (the head leaves below it), so the
-// fetch is the plain slot load - no divSD automap, no ROM, no URAM zone 0 here.
+// The first M1: the plain slot load. The loop runs at 0x4000+, and below it only where
+// elmLowOk says the fetch is plain RAM with no hook behind it.
 #if PERF_TRACE
 uint32_t g_elm_loop_n, g_elm_gen_n;   // ElmHgfx.cpp prints and clears them: loop entries, shared-loop iterations
 uint32_t g_elm_ed_hist[256];          // second byte of every ED the loop sent to the shared handlers
@@ -2038,6 +2043,28 @@ uint32_t g_elm_slow_hist[256];        // every first byte that took nx_slow
 uint32_t g_elm_in_hist[256];          // the C of every IN r,(C) among them
 #endif
 #define elmFetchM1() do { nx_op = MemESP::ramCurrent[nx_pc >> 13][nx_pc & 0x1fff]; nx_r++; nx_pc++; } while (0)
+// Code below #4000 in the eLeMeNt loop (2026-11-27, NETHER: its ISR at #02xx-#03xx every
+// frame and the 1-in-8 logic frame at #06xx / #0Cxx / #1Exx / #3Cxx ran on the shared
+// loop, hw PC profile 2026-11-22: exec_nocheck + writebyte + peek/poke_generic ~6x the
+// eLeMeNt loop's own share). Only where the shared loop's fetch would do nothing more
+// than the plain load: RAM under #0000 (Element.h g_elm_lowRam), both low slots on the
+// fast read path (no split / ROM wait / flash overlay / ZX-DMA), no divMMC page up (the
+// 2026-11-17 try ran PF2026's IM1 handler under the esxDOS hook from the RAM below it),
+// and not a divMMC automap entry point (RSTs + #0066, the #1FF8-#1FFF exit, #3Dxx) nor
+// the 48 ROM key-wait return #15E1 (keyWaitSkip) nor a Plus D / Opus trap page. Data
+// accesses to slots 0-1 stay on the generic accessors (the write mask always has them).
+static inline __attribute__((always_inline)) bool elmLowOk(uint16_t pc) {
+    extern volatile uint8_t g_ngs_zxdma;
+    const uint8_t lr = Elm::g_elm_lowRam;
+#if HOST_BUILD
+    static const bool off = getenv("PICOSPECCY_ELM_NOLOW") != nullptr;   // host A/B: the shared loop below #4000 as before
+    if (off) return false;
+#endif
+    if (!(lr == 1 || (lr == 2 && MemESP::page0ram))) return false;
+    if ((g_z80_rd_fast & 3) != 3 || MemESP::divmmc_mapped || g_ngs_zxdma) return false;
+    if (pc < 0x0068 || (uint16_t)(pc - 0x1FF8) < 8 || (pc & 0xFF00) == 0x3D00 || pc == 0x15E1) return false;
+    return !PlusD::enabled && !Opus::enabled;
+}
 // e_zxi_030 03 / 04 (Element.h): the T run from `from` to `t`, charged 28/20 or 28/22. What would
 // pass the frame end waits for the next frame: a catch-up of the video / AY larger than an
 // instruction's overshoot is not something the frame code expects. 32x32->64 multiply, no calls.
@@ -2068,7 +2095,8 @@ ELM_OVL_CODE __attribute__((optimize("O2"))) void Z80::exec_nocheck_elm(bool div
         // under the esxDOS #38 hook, i.e. with the divMMC page UP, which the loop cannot
         // read (page0_lo/hi are not in ramCurrent on this machine), and the host A/B
         // diverged (15 of 19 PF2026 shots); reverted. Needs the Next's page plug first.
-        if (__builtin_expect(nx_pc < 0x4000, 0)) goto elm_out;
+        // 2026-11-27: plain RAM below it stays here (elmLowOk: no divMMC page, no hooks).
+        if (__builtin_expect(nx_pc < 0x4000, 0) && !elmLowOk(nx_pc)) goto elm_out;
         nx_t += 4;
         if (__builtin_expect(nx_t >= nx_lim, 0)) {
             if (nx_t >= CPU::stFrame + 4) break;
@@ -2107,7 +2135,7 @@ ELM_OVL_CODE __attribute__((optimize("O2"))) void Z80::exec_nocheck_elm(bool div
         // poll): Ports::input's Draw(1) early cycle, the read, Draw(3). Everything else,
         // LDIR / LDDR (nx_slow's batch) included, goes on to nx_slow with nothing consumed.
         nx_ed: {
-            if (__builtin_expect(nx_pc < 0x4000, 0)) goto nx_slow;
+            // (an ED below #4000 got here through elmLowOk: its second byte is plain RAM too)
             const uint8_t op = MemESP::ramCurrent[nx_pc >> 13][nx_pc & 0x1fff];
             switch (op) {
                 case 0x44: case 0x4C: case 0x54: case 0x5C: case 0x64: case 0x6C: case 0x74: case 0x7C: {   // NEG
@@ -2206,6 +2234,21 @@ ELM_OVL_CODE __attribute__((optimize("O2"))) void Z80::exec_nocheck_elm(bool div
         continue;
     nx_jump:
         nxSync(check_trdos());   // the eLeMeNt's key-wait skip lives there (Elm::keyWaitSkip)
+        continue;
+    nx_elmidle:
+        // A backward JR below #4000 (elm_dispatch.inc, nxElmIdle): the shared loop's hook
+        // (decodeOpcode20/28/30/38 -> NextIdle::note), with nx_idle's cheap history rotate.
+        if (__builtin_expect(nx_pc != NextIdle::tgt && nx_pc != NextIdle::tgt2 && nx_pc != NextIdle::tgt3, 1)) {
+            NextIdle::tgt3 = NextIdle::tgt2; NextIdle::tgt2 = NextIdle::tgt; NextIdle::tgt = nx_pc;
+        } else {
+            // 20 / 22 MHz (NETHER runs at e_030 03): the pass T stretched up to here, as the
+            // shared loop charged it per instruction - NextIdle wants two equal pass periods,
+            // and the loop's lump stretch at the line checks made them 44 / 45 at random. The
+            // skipped span is the INT wait in frame T already: not stretched again (nx_mark).
+            if (__builtin_expect(Elm::g_elm_stretchK != 0, 0)) nx_t = elmStretch(nx_t, nx_mark);
+            nxSync(NextIdle::note(nx_pc));
+            nx_mark = nx_t;
+        }
     }
     nx_t -= 4;                       // the fetch that did not happen
 elm_out:
@@ -2250,7 +2293,7 @@ IRAM_ATTR void Z80::exec_nocheck() {
                 static uint32_t s_pollT;
                 if (CPU::tstates - s_pollT >= 4096) { s_pollT = CPU::tstates; Hgfx::c0Poll(); }
             }
-            if (nbp <= 0 && prefixOpcode == 0 && REG_PC >= 0x4000) {
+            if (nbp <= 0 && prefixOpcode == 0 && (REG_PC >= 0x4000 || elmLowOk(REG_PC))) {
 #if PERF_TRACE
                 g_elm_loop_n++;   // entries a frame: the [HGFX] 60f line's `z80 loop`
 #endif

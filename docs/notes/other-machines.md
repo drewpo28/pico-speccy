@@ -2289,6 +2289,143 @@ page-0 window + `hobbit_*` hooks in MemESP): nothing of it was kept.
   (HL)/(BC)/(DE), no stack, no CALL / RET); the pass is walked again on the live mapping before every skip. Bench:
   gen 23 300 -> 2 200 a frame, the play state identical to the run without it (game clock, units). SRAM +33 B.
   PERF builds print `idle N/fr T/fr` at the end of the `[HGFX] 60f` line.
+- Negative IDL left after the fix (owner 2026-11-27, log `...11_27.15.22.40.610`; the same numbers in the 11-22 hw-ok
+  log `...22.23.07.02.272`): in play `neg=7..13/60`, worst `cpu` ~35 ms, avg loop 7-8 ms, PERF `cpu max 33.7 ms`
+  every interval, realFPS 48.0-49.5 (debt pacing makes it up). Cause, bench-checked (`PICOSPECCY_PCLOG` +
+  `PICOSPECCY_PEEK=FD34:1`): #FD34 counts 0..7, the game logic runs ONE frame in 8 (6.25 Hz) and HALTs/idles in the
+  other seven (PERF haltT ~320K of 573K T); that one frame is a full 28 MHz frame of real work (host c0 ~3.8 ms vs
+  ~1 ms) = ~34 ms on hw. Not a regression, not the idle loop. Visible cost: every 8th frame ~14 ms late.
+- Round 2 (2026-11-27, host-checked, NOT hw-tested, `debug/DVp2w-elm-low1-1.1.4`): code below #4000 runs in the
+  eLeMeNt loop. The 11-22 hw PC profile minus the idle wait: shared loop (exec_nocheck + MemESP::writebyte +
+  peek/poke_generic) ~830 samples vs the eLeMeNt loop's 127 - NETHER's ISR (#02xx-#03xx) every frame and the work
+  frame (#06xx, #0Cxx = the HGFX busy poll `IN A,(C)` on #7D3B/g_2F x~520, #1Exx, #3Cxx) all below #4000.
+  - Gate `elmLowOk` (Z80_JLS.cpp): `Elm::g_elm_lowRam` (romWaitUpdate: 1 = URAM Zone 0 layout 2, 2 = legacy map with
+    MemESP::page0ram read live), low slots on the fast read path, no divMMC page (the 11-17 PF2026 failure), no ZX-DMA,
+    not an automap entry / #1FF8-#1FFF / #3Dxx / #15E1, no Plus D / Opus. nx_ed's "PC < #4000 -> nx_slow" is gone.
+  - The JR idle hook comes along: elm_dispatch.inc's backward JR below #4000 -> `nx_elmidle` (gen_next_dispatch.py).
+    Trap: NETHER runs at e_030 03 (20 MHz stretch); the loop stretches in lumps at its line checks, so the pass period
+    NextIdle saw alternated 44 / 45 T and the skip never fired (frames ended at #1DE2 in the wait). Fixed by stretching
+    up to the hook before NextIdle::note and restarting nx_mark after it.
+  - Stores below #4000 (`elmPlainWrOk`): plain with g_elm_lowRam == 1 and no divMMC page (wrKind has the protect /
+    window / COW pages of slots 0-1 as everywhere).
+  - Bench: shared-loop instructions NETHER 2.2-5K/fr -> 0, TETRIS ~900-1700 -> 0; host c0 by #FD34 phase work frame
+    3636 -> 3027 us, quiet frames -25..-45 % (noisy host; hw is the measure). Sweep A/B (`PICOSPECCY_ELM_NOLOW=1` =
+    the old gate, host only): PF2026, PLANETOS, WOW, HGFXCUBE, FDMATEST, LIMSHOWM, MAGMAGIC, NEXTIPED, SHIPFIX,
+    HOLYTOW2, HE2025 unchanged (their low code runs under divMMC / ROM or they have none); NETHER, TETRIS same pictures.
+  - Cost: SRAM exec_nocheck +108 B, .elmovl content 17 9xx -> 18 472 (AUTO 18 176 -> 18 688, PERF 19 712 -> 20 224,
+    out of the pages57 tail); no new flash `bl` from either loop.
+  - hw 2026-11-28 (`debug/DVp2w-elm-low1-prof-1.1.4`, build 17:01:35, log `...11_28.18.19.42.452`, 57 windows in
+    play): `neg=7..14/60`, worst `cpu` 32.5-33.1 ms (was ~35), mix ~0.96 ms. The Z80 is no longer the cost:
+    `exec_nocheck_elm` 5 %, shared `exec_nocheck` 0.2 %. The worst frame's CPU::loop samples (100 us, 64 B buckets):
+    `runFlushHot` +0x94 (0x20000840 = the queue-full spin in pushRaw2/pushBytes: core0 waiting for core1) 26 % - up to
+    26 ms in some windows, absent in others; `MemESP::writebyte` (FLASH, wrBytes' per-byte fallback "under the
+    window") ~14 %; `Hgfx::writeVramRun` (FLASH, byteAppend per byte into 32-byte Q_BYTES runs) ~12 %; `fdmaRun` 4 %;
+    `splitReadCold` / `rdPtr` (flash) ~4 %. So the work frame is an FDMA into the HGFX VRAM window (kind W_VRAM):
+    core1 cannot drain 32-byte runs as fast as they come, and wrRun refuses the RAM copy under the window.
+  - Round 3 (2026-11-28, host-checked, NOT hw-tested, `debug/DVp2w-elm-rows1-1.1.4`, build 18:54:44). Bench
+    (`PICOSPECCY_ELMLOG`): a work frame = ~190 FDMAs `par=00 len=#48/#80/#A0 d=#2000 sb=2/4 ss=0 db=4 ds=#1C`
+    (4-byte rows 32 apart) into the VRAM window at #2000, one pass per plane (HGFX reg 04 = 01,02,04..FF) =
+    ~6 000 rows / ~24 KB. wrRun refused because d < #4000. Changes: (1) wrRun allows #0000-#3FFF unless
+    divMMC / the ALF cart / Next ROM (= writebyte's own low rules); (2) writeVramRun appends spans
+    (memcpy into s_bData) instead of byteAppend per byte; (3) `fdmaVramRows` (flash, one call a transfer):
+    plain source in one run and one slot with no window pages, every dest row inside one 256-byte page of a
+    W_VRAM window, FD_SLOW(4)'s mask / COPY-latch rules, no host overlap -> per row writeVramRun + wrBytes.
+    Host A/B switch `PICOSPECCY_ELM_NOROWS=1`; `[FDROWS]` counts. Bench: 98 K transfers (34 rows avg) take it,
+    ELMCHK 0 bad, play frames 7000-11000 byte-identical to NOROWS (12000: the game clock 1 tick apart =
+    run-to-run noise), host c0 top 1/8 frames -6 % (flash costs nothing on the host). Cost: .elmovl +40 B
+    (fdmaRun +32, a veneer), .data 0.
+    hw rows1 (log `...11_28.18.57.58.932`): NO gain, neg 7..14/60, worst cpu 32-45 ms. rows1-prof (`...19.05.53.412`):
+    flash writebyte gone, the queue-full spin in runFlushHot 26 -> 40 % = core1 is the limit.
+    rows1-perf (`...19.12.16.522`): `c1 engine` 4.8-5.3 ms/fr avg (~37 ms over each work frame), draw ~8 ms,
+    qdepth max 4096 (queue full 22-31 K times / 60 f), `runs 3/fr` = execBytes' fast path almost never ran.
+  - Round 4 (2026-11-28, hw-confirmed 2026-11-28 on DVp2w with `-perf-`, uncommitted;
+    `debug/DVp2w-elm-rows2-1.1.4` 19:21:55 + `-perf-` 19:26:27):
+    the cause is the clip window - NETHER draws its map with VP = #0E (bit 3), and execBytes sent ANY VP bit 3
+    run to per-byte execVram (inWindow + pxPlanar per pixel). Now execBytes takes the window once a run
+    (`clipRect`, flash): rows outside skip (dirtyRow kept), bytes wholly inside put8, a row chunk across an edge
+    `execBytesEdge` (flash: put8 inside, execVram on the edge byte). Bench ELMCHK (execBytes vs per-byte execVram
+    on the same buffer) 6.0 M runs to frame 13000, 0 bad. Cost: .dmaovl +192 B (0x1EB8 -> 0x1F78 of 0x2000; the
+    first in-line version overflowed the window), .data / .elmovl 0.
+    hw (log `...11_28.19.45.13.308`, rows2-perf): worst cpu 32-45 -> 20.0-20.6 ms, worst idle -14..-19 ->
+    -1.2..-1.9 ms, c1 engine 5.0 -> 1.8-2.1 ms/fr, draw 8 -> 4.6 ms, runs 3 -> ~1000/fr, qdepth max ~1.2 K,
+    queue full 0, PERF cpu max 38 -> 20.5 ms, realFPS 48.6-48.9. neg stays 7-8/60, but each work frame is now
+    only ~1.5 ms over the 20 ms period (el ~21.8 ms = cpu 20.3 + mix ~1.1). Committed a3a3be06.
+  - Round 5 (2026-11-28, host-checked, NOT hw-tested, `debug/DVp2w-elm-rows3-1.1.4` 20:04:06 + `-perf-` 20:04:34):
+    one queue entry per FastDMA transfer. `Hgfx::writeVramRows` (flash) pushes Q_BYTES | Q_BROWS (bit 25) | off |
+    (rowLen - 1) << 16, then nr | stride << 16, then the rows packed (<= #400 bytes; else row by row through
+    writeVramRun); core1 `execRowsQ` (flash) takes each row out of the ring (<= 9 words, wrap-safe, 40 B stack)
+    and runs execBytes. NETHER: ~34 Q_BYTES of 2 words a transfer -> 1 entry of 2 + len/4 words. The bench
+    self-check moved into `execBytesChk` (host only; the device calls execBytes as before). Bench ELMCHK
+    6.0 M runs 0 bad. Cost: .dmaovl +16 B (0x1F88 of 0x2000), .data / .elmovl 0.
+    hw 2026-11-28 (rows3-perf, log `...11_28.20.09.16.418`, DVp2w): q 1000-1200 -> 140-190 entries/fr, c1 engine
+    ~1.7-1.9 ms/fr, wait 0.1-0.8 ms/fr, queue full 0. Two kinds of play in the log: quiet (kbd ~30 us) - NO late
+    frame at all for 10+ windows, PERF cpu max 14.5-18.8 ms; with keys held (kbd 180-380 us, the map scrolling?)
+    neg 6-8/60, worst cpu 21-26 ms, idle -2.3..-7.2 ms. realFPS 48.71-48.76 throughout. Committed 043604c6.
+    Correction (owner): the "keys held" windows are NOT scrolling - the end of the log is the game standing
+    still, idle at -6..-7 ms; the work frame depends on the game state (more FastDMA: 3.4-4.8 KB/fr avg).
+  - Round 6 (2026-11-28, hw-run, uncommitted, `debug/DVp2w-elm-gs1-1.1.4` 20:20:14, `-perf-` 20:20:54, `-prof-`
+    20:28:17): core1's loop (main.cpp render_core) gives an idle-throttled NeoGS a slice only when the HGFX
+    queue is empty (`Hgfx::c1QueueEmpty`), the rule TS-Conf and the Next already had. rows3-perf, NeoGS on,
+    standing still: `c1 loop gs` 3.2-3.4 ms/fr between batches, c1 busy 18.5 ms, frameEnd max 7.8 ms, draw 9 ms.
+    gs1-perf (log `...11_28.20.26.05.578`, the same scene, 4.2-4.8 KB FastDMA/fr): NeoGS off worst cpu 24.6-24.9
+    ms, draw 4.9; NeoGS on worst cpu 24.7-25.2 ms, draw 5.3, gs 4.4 ms/fr now only in core1's slack - the card
+    no longer costs the work frame. Cost RAM +24 B (render_core +20, a veneer). The limit is core0: FastDMA
+    1.75-2.0 ms/fr avg = ~14-16 ms over the work frame (vram part ~9-10 ms, rest ~5 ms).
+  - gs1-prof (log `...11_28.20.40.15.696`, NeoGS on, standing still, worst cpu 22.5-23.1 ms, neg 7-8/60):
+    exec_nocheck_elm 13 %, flash `memcpy` 11 %, wrBytes + cpy ~10 %, writeVramRun ~4 % (10x writeVramRows),
+    fdmaRun 3 %. Bench reject counters (`[FDROWS] calls .. rej ..`, host only): 38 % of the transfers missed the
+    rows path - the source not one run: NETHER also draws 3-byte rows `sb 3 ss 1 db 3 ds #1D` (source stride 4).
+  - Round 7 (2026-11-28, host-checked, NOT hw-tested, `debug/DVp2w-elm-rows4-1.1.4` 21:07:46, `-perf-` 21:08:17,
+    `-prof-` 21:10:47): fdmaVramRows takes a source with one row per batch (sbatch == dbatch, sskip > 0):
+    writeVramRows got a source stride and packs the rows into the queue a byte at a time (no memcpy calls);
+    the RAM under the window is a byte loop per row (`__asm__ volatile` keeps GCC from making it memcpy),
+    `wrSlot` checked once per slot (wrRun's rules, split out). Bench: 245 759 of 245 760 transfers take the
+    path, ELMCHK 8.47 M runs 0 bad, A/B vs NOROWS: only timing noise (title colour cycle, scroller, game clock).
+    Cost: .data / .dmaovl / .elmovl unchanged (flash only).
+    hw-confirmed 2026-11-28 DVp2w (rows4 normal, log `...11_28.21.16.31.149`, owner: "отлично, стабильно"): in
+    play NO late frame - [NEG3] `short 60/60` in 110 of 121 windows, the rest 57-59/60 at load and one FRAM
+    save (`[ELM] FRAM -> ... ok`: post 30 ms, cpu 1 ms - the SD write, not the game); period 20 469 us = the
+    target, avg el 4.3-4.6 ms (loop 2.9-3.2 + mix 1.0). Committed 3c67c875.
+
+**PF2026 late frames, per-function profile (2026-11-28, rows4 code, NOT fixed).** Period 20 469 us (48.85 FPS,
+the ceiling) in forest and car, but 7-16 late frames / 60 at 25-32 ms (debt pacing pays them back). The [NEG2]
+prof top-16 covered only 20 % of the samples, so `debug/DVp2w-elm-pf-prof-1.1.4` (21:25:45) prints EVERY bucket of
+the worst frame every 3rd window (`[NEG2] pf seq/n: pc>>6:count ...`, ESPectrum.cpp, NXNEG_PROF only); summed per
+function by scratchpad `pf.py` (overlay priority .elmovl > .dmaovl > .gsovl). Log `...11_28.21.25.14.926`:
+- forest (20 frames, 5 481 samples): exec_nocheck_elm 13.8 %, Hgfx::frameEnd 8.9 % + timer_time_us_64 6.1 % +
+  busy_wait 1.5 % (= waiting), exec_nocheck 5.6 %, chunkyWriteRows 5.5 %, hamProgram 4.7 %, memcpy 3.7 %,
+  Ports::output 3.0 %, fdmaRun 2.3 %.
+- car (8 frames, 2 450 samples): **frameEnd 24.6 % + timer_time_us_64 20.2 % + busy_wait 4.1 % = ~49 % of the
+  worst frame is core0 waiting in frameEnd for core1 to finish the LAST frame's draw** (s_drawDone !=
+  s_drawPosted, the 100 ms wait unless Video > Frame skip); the Z80 ~10 %. Car = core1-bound (the picture draw).
+- Next: `debug/DVp2w-elm-pf2-prof-1.1.4` (21:35:36) also samples core1 (NxFrameProf::initCore1 for the eLeMeNt,
+  keep1 = the core1 ring's last el/100 samples) and prints `[NEG2] pf1` lines; `pf.py syms log first last pf1`
+  (a 64-byte bucket is split between the functions it covers by their bytes).
+- pf2-prof (log `...11_28.21.41.15.785`): core1 in the late frames - forest: SD reads (pio_spi_repeat8_read8_limited
+  + its tail bucket) ~30 %, hamRowFast 14 %, hamNearest + dist 7.7 %, NeoGS ~11 %; car: hamRowFast 24.2 %,
+  **hamNearest 15.5 % + dist 5.2 %**, SD ~27 %, zxLine 6.8 %, clipRect 5.1 % (per execBytes run under VP bit 3).
+- Round 1 (2026-11-28, host-checked, NOT hw-tested, `debug/DVp2w-elm-hamlut-1.1.4` + `-prof-`): hamProgram cleared
+  the whole 4096-bin nearest-slot LUT on every refresh, and core1 re-searched each bin it met over all slots. Bench
+  (`PICOSPECCY_ELMLOG` "HAM refresh"): 230 of 236 refreshes write 1-7 slots. `hamLutUpdate` (core0, after the
+  drain): a kept bin whose slot did not change is compared with the changed slots only (least distance, then
+  least k = hamNearest's answer); a bin on a changed slot is cleared; > 32 changes or no palette before = clear all.
+  `PICOSPECCY_HAMCHK=1`: 250 refreshes, 478 530 kept bins, 0 differ from the full search. hamProgram +272 B flash.
+  hw (hamlut-prof, log `...11_28.22.14.58.365`): car worst cpu 26-32 -> 25.6-26.5 ms, the frameEnd wait left
+  the top of core0, hamNearest left core1; core0 now: Z80 18.5 %, chunkyWriteRows 8 %, hamProgram 5.5-7.7 %.
+  Committed de5ed681.
+- Round 2 (2026-11-28, host-checked, NOT hw-tested, `debug/DVp2w-elm-hamcut-1.1.4` 22:07:06 + `-perf-` 22:33:51):
+  hamProgram's re-check, hw PERF 2026-11-24 on PF2026: hist 1.3-1.4 ms, cut 2.7-4.0 ms (300-600 bins, 168
+  boxes). Histogram: the 64 table colours taken once (tableRgb read 3 bytes of s_col in PSRAM per table pixel),
+  rgbBin inline. Cut: fit() keeps each box's best score/axis (HamBox +score +axis); the pick is a scan of the
+  scores instead of weight x extent for every box and axis on every cut. `PICOSPECCY_HAMREF=1`: the old
+  histogram and the old pick alongside, 250 calls 0 differ (HAMCHK still 0 bad). Bench stage times
+  (`PICOSPECCY_HAMTIME`, host us, proportions only): hist 1200, cut 1040, mse 27, live 31, assign 173, lut 45.
+  hw (hamcut-perf, log `...11_28.22.45.22.963`, forest only): hist 0.7-1.5 ms (median 1.13), cut 1.4-2.0 ms (median
+  1.49 at ~460 bins; was 2.7-4.0); late frames unchanged (7-18/60, worst 23-29 ms, avg el ~16 ms, 48.85 FPS).
+  Committed 5d226617. PF2026 left here (owner): its late frames are the spread load (Z80, chunkyWriteRows,
+  Ports::output, memcpy, fdmaRun, core1 SD reads), no single cause left.
+  - Left: the #0C68 busy poll could be skipped to Hgfx::g_busyUntil (~520 x 31 T, small on hw now that it is in the
+    loop's nx_ed fast IN).
 
 **HGFX line interrupt g_zxi_01C/01D: who uses it (2026-11-23, bench survey; NOT hw-tested, not implemented).**
 We only store the two registers. MB03+ Reference: "HGFX line interrupt Y position", generation enabled by m_zxi_02F

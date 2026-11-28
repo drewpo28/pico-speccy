@@ -211,7 +211,7 @@ static struct Ham {
     uint8_t n;                          // slots in use, 0 = the cube
 }* s_ham;
 static volatile bool s_hamCubeLut;      // lut holds the cube tables (hamCubeLutBuild), n = 0
-struct HamBox { uint16_t lo, hi; uint32_t w; uint8_t mn[3], mx[3]; };
+struct HamBox { uint16_t lo, hi; uint32_t w; uint8_t mn[3], mx[3]; uint8_t axis; uint32_t score; };   // score/axis: fit's best cut
 static uint16_t* s_hamTmp;              // counts + bin order, then the boxes: PSRAM
 static uint8_t s_hamHold;
 static uint8_t s_hamLate;               // frames the due re-check has waited for slack (frameSetup)
@@ -242,6 +242,7 @@ ELM_INL int16_t e16(uint8_t r) { return (int16_t)(s_e[r] | (s_e[r + 1] << 8)); }
 #endif
 enum : uint32_t { Q_N = 1u << ELM_Q_LOG2, Q_VRAM = 0u << 29, Q_REG = 1u << 29, Q_CMD = 2u << 29, Q_DRAW = 3u << 29, Q_RUN = 4u << 29,
                  Q_BYTES = 5u << 29, Q_SNAP = 6u << 29,
+                 Q_BROWS = 1u << 25,    // with Q_BYTES: FastDMA rows (writeVramRows / execRowsQ)
                  Q_REG2 = 7u << 29 };   // two register writes: r1 << 8 | v1 in bits 0-12, r2 << 8 | v2 in bits 13-25 (writeRegFast)
 static uint32_t* s_q;
 static volatile uint32_t s_qw, s_qr, s_drawPosted, s_drawDone;
@@ -971,15 +972,52 @@ ELM_HOT static void execVram(uint16_t off, uint8_t v, bool wasRead, uint16_t src
 static volatile uint32_t s_pRuns, s_pRunBytes;         // core1
 #endif
 
+// execBytes' clip window (VP bit 3) as x0, x1, y0, y1, narrowed from the screen; inWindow's
+// rules. Flash, like execBytesEdge: .dmaovl is full and both run once per run / edge row.
+static __attribute__((noinline)) void clipRect(int* c) {
+    const int wx = e16(REG_WX), wy = e16(REG_WY), ww = e16(REG_WW), wh = e16(REG_WH);
+    if (ww <= 0 || wh <= 0 || wx >= s_w || wy >= s_h || wx + ww <= 0 || wy + wh <= 0) return;   // limits nothing
+    if (wx > c[0]) c[0] = wx;
+    if (wx + ww < c[1]) c[1] = wx + ww;
+    if (wy > c[2]) c[2] = wy;
+    if (wy + wh < c[3]) c[3] = wy + wh;
+}
+// One row chunk of execBytes across a clip edge (y inside the window, 8 bpp, no COPY):
+// a byte wholly inside takes put8, one across the edge execVram, one outside nothing.
+static __attribute__((noinline)) void execBytesEdge(uint16_t off, const uint8_t* p, uint32_t c, int y, int x,
+                                                    int cx0, int cx1, bool wasRead) {
+    const uint8_t pm = s_e[REG_MODE], m = s_e[REG_MASK];
+    const uint32_t i8 = s_e[REG_INDEX] * 0x01010101u, p8 = s_e[REG_PAPER] * 0x01010101u;
+    const uint32_t* nib = s_hot->nib;
+    uint8_t* row = rowOf(dstE(), y);
+    dirtyRow(rowAbs(dstE(), y));
+    for (uint32_t i = 0; i < c; i++) {
+        const int bx = x + (int)i * 8;
+        if (bx + 8 <= cx0 || bx >= cx1) continue;
+        if (bx < cx0 || bx + 8 > cx1) { execVram((uint16_t)(off + i), p[i], wasRead, 0xFFFF); continue; }
+        uint8_t* d = row + bx;
+        const uint32_t bl = nib[p[i] >> 4], bh = nib[p[i] & 15];
+        if (pm == 0) { if (p[i]) put8(d, i8, i8, bl, bh, m); }
+        else put8(d, (i8 & bl) | (p8 & ~bl), (i8 & bh) | (p8 & ~bh), ~0u, ~0u, m);
+    }
+}
+
 // A run of plain writes: the row, the masks and the colours once per row chunk, then
 // two word stores a byte.
 ELM_HOT static void execBytes(uint16_t off, const uint8_t* p, uint32_t n, bool wasRead) {
     if (!s_buf) return;
     const uint8_t pm = s_e[REG_MODE];
-    if (s_bpp != 8 || (s_e[REG_VP] & 8) || (pm == 1 && wasRead)) {
+    if (s_bpp != 8 || (pm == 1 && wasRead)) {
         for (uint32_t i = 0; i < n; i++) execVram((uint16_t)(off + i), p[i], wasRead, 0xFFFF);
         return;
     }
+    // The clip window (VP bit 3, inWindow) once per run instead of per pixel: NETHER draws
+    // its map through it, ~24 KB a work frame that went byte by byte through execVram and
+    // pixel by pixel through inWindow (hw PERF 2026-11-28: runs 3/fr, c1 engine ~37 ms
+    // over the work frame). A byte wholly inside takes put8, one across an edge execVram.
+    int clip[4] = { 0, s_w, 0, s_h };
+    if (s_e[REG_VP] & 8) clipRect(clip);
+    const int cx0 = clip[0], cx1 = clip[1], cy0 = clip[2], cy1 = clip[3];
 #if PERF_TRACE
     s_pRuns = s_pRuns + 1; s_pRunBytes = s_pRunBytes + n;
 #endif
@@ -992,7 +1030,11 @@ ELM_HOT static void execBytes(uint16_t off, const uint8_t* p, uint32_t n, bool w
         const uint32_t col = off % (uint32_t)bpl, room = (uint32_t)bpl - col, c = n < room ? n : room;
         const int row = linear ? off / bpl : zxRow(off);
         const int y = row + e16(REG_OY), x = (int)col * 8 + e16(REG_OX);
-        if (y >= 0 && y < s_h && x >= 0 && x + (int)c * 8 <= s_w) {
+        if (y < cy0 || y >= cy1) {                     // the whole row outside: execVram draws none of it
+            if (y >= 0 && y < s_h) dirtyRow(rowAbs(dstE(), y));
+        } else if (x < cx0 || x + (int)c * 8 > cx1) {  // across a window edge: byte by byte (flash)
+            execBytesEdge(off, p, c, y, x, cx0, cx1, wasRead);
+        } else if (x >= 0 && x + (int)c * 8 <= s_w) {
             s_use[dstE()] = s_use[dstE()] + 16 * c;
             dirtyRow(rowAbs(dstE(), y));
             uint8_t* d = rowOf(dstE(), y) + x;
@@ -1130,9 +1172,58 @@ void copyRun(uint16_t off, uint16_t src, uint32_t n) {
 // caller (fdmaRun) is flash, and the window had no room for its 200 B (2026-11-17).
 void writeVramRun(uint16_t off, const uint8_t* p, uint32_t n) {
     s_fbDirty = true;
-    if (queued()) for (uint32_t i = 0; i < n; i++) byteAppend((uint16_t)(off + i), p[i], false);
+    if (queued()) {
+        // byteAppend a span at a time (NETHER: ~6 000 rows of 4 bytes a work frame, hw 2026-11-28).
+        while (n) {
+            if (!(s_bLen && s_bLen < BRUN_MAX && off == (uint16_t)(s_bOff + s_bLen) && !s_bRead)) {
+                runFlush();
+                s_bOff = off; s_bRead = false; s_bLen = 0;
+            }
+            uint32_t c = BRUN_MAX - s_bLen;
+            if (c > n) c = n;
+            memcpy((uint8_t*)s_bData + s_bLen, p, c);
+            s_bLen = (uint8_t)(s_bLen + c);
+            off = (uint16_t)(off + c); p += c; n -= c;
+        }
+    }
     else if (s_buf) ELM_DIRECT("bytes", off, n, execBytes(off, p, n, false),
                                for (uint32_t i = 0; i < n; i++) execVram((uint16_t)(off + i), p[i], false, 0xFFFF));
+}
+
+// core0: nr rows of rowLen plain bytes packed at p, row k at off + k * stride (FastDMA,
+// fdmaVramRows): ONE queue entry - Q_BYTES | Q_BROWS | off | (rowLen - 1) << 16, then
+// nr | stride << 16, then the bytes - instead of a Q_BYTES of 2 words per row. NETHER:
+// ~190 transfers of 18-40 rows a work frame (2026-11-28). Anything else row by row.
+void writeVramRows(uint16_t off, uint32_t stride, const uint8_t* p, uint32_t rowLen, uint32_t nr, uint32_t pstride) {
+    const uint32_t len = rowLen * nr;
+    if (!queued() || !rowLen || rowLen > BRUN_MAX || len > 0x400 || nr > 0xFFFF || stride > 0xFFFF) {
+        for (uint32_t k = 0; k < nr; k++, off = (uint16_t)(off + stride), p += pstride) writeVramRun(off, p, rowLen);
+        return;
+    }
+    s_fbDirty = true;
+    runFlush();
+    const uint32_t words = (len + 3) >> 2;
+#if PERF_TRACE
+    s_pPush++;
+    qWait(words + 2);
+#endif
+    while (Q_N - (s_qw - s_qr) < words + 2) { }
+    const uint32_t w0 = s_qw;
+    s_q[w0 & (Q_N - 1)] = Q_BYTES | Q_BROWS | off | (rowLen - 1) << 16;
+    s_q[(w0 + 1) & (Q_N - 1)] = nr | stride << 16;
+    // The rows packed four bytes to a word, a byte at a time (3-4 byte rows: no memcpy calls).
+    uint32_t w = w0 + 2, acc = 0, sh = 0;
+    for (uint32_t k = 0; k < nr; k++, p += pstride)
+        for (uint32_t i = 0; i < rowLen; i++) {
+            acc |= (uint32_t)p[i] << sh;
+            if ((sh += 8) == 32) { s_q[w++ & (Q_N - 1)] = acc; acc = 0; sh = 0; }
+        }
+    if (sh) s_q[w & (Q_N - 1)] = acc;
+    __sync_synchronize();
+    s_qw = w0 + words + 2;
+#if PERF_TRACE
+    qDepth();
+#endif
 }
 
 // The whole-buffer commands: instant here, busy for their documented time.
@@ -2379,7 +2470,50 @@ static bool hrcFlicker() {
 // along its longest axis at the weighted median, 168 boxes, each slot the box's
 // weighted mean. false: no memory (the cube then).
 static bool s_hamWrote;                 // hamProgram: slots were (re)written - a full draw is due
+// hamProgram's new slot colours into the nearest-slot LUT (core0, core1 drained). The LUT
+// used to be cleared on every refresh, and core1 then re-searched every bin it met with
+// hamNearest over all slots - PF2026 refreshes write 1-7 of 168 slots (bench: 230 of 236),
+// and that search was ~20 % of core1's late frames in the car part (hw prof 2026-11-28).
+// A cached bin whose slot kept its colour can only move to a slot that changed, so it is
+// compared with those alone: the same answer as hamNearest (least distance, then least k).
+// A bin on a changed slot is cleared (searched lazily as before); many changes clear all.
+static void hamLutUpdate(const uint32_t* nrgb, int on, int nn) {
+    uint8_t* lut = s_ham->lut;
+    if (!on) { memset(lut, 0xFF, HAM_BINS); return; }   // from the cube or empty: lut is not a slot map
+    uint8_t chg[32]; bool changed[168];
+    int nc = 0;
+    for (int k = 0; k < nn; k++) {
+        changed[k] = k >= on || nrgb[k] != s_ham->rgb[k];
+        if (changed[k]) { if (nc == 32) { memset(lut, 0xFF, HAM_BINS); return; } chg[nc++] = (uint8_t)k; }
+    }
+    if (!nc) return;
+    for (uint32_t b = 0; b < HAM_BINS; b++) {
+        const uint8_t s = lut[b];
+        if (s == 0xFF) continue;
+        const uint8_t k0 = s_hamSlotK[s];
+        if (k0 == 0xFF || k0 >= nn || changed[k0]) { lut[b] = 0xFF; continue; }
+        const uint32_t c = ((b >> 8) * 17) << 16 | (((b >> 4) & 15) * 17) << 8 | ((b & 15) * 17);
+        uint32_t bd = dist(nrgb[k0], c); int best = k0;
+        for (int i = 0; i < nc; i++) {
+            const int k = chg[i];
+            const uint32_t d = dist(nrgb[k], c);
+            if (d < bd || (d == bd && k < best)) { bd = d; best = k; }
+        }
+        if (best != k0) lut[b] = kSlots(best);
+    }
+}
+
+#if HOST_BUILD
+static uint64_t hamNs() { return time_us_64() * 1000u; }   // host: summed over many calls
+static uint64_t s_hamT[8], s_hamTn;
+#define HAMT(k) do { const uint64_t t_ = hamNs(); s_hamT[k] += t_ - s_hamT0; s_hamT0 = t_; } while (0)
+#else
+#define HAMT(k) do {} while (0)
+#endif
 static bool hamProgram(bool force) {
+#if HOST_BUILD
+    uint64_t s_hamT0 = hamNs();
+#endif
     if (!s_ham && (s_ham = (Ham*)tryMalloc(sizeof(Ham))) != nullptr) s_ham->n = 0;
     // The PSRAM fallback: counts, then the packed bins (4 B each), then the boxes.
     if (s_ham && !s_hamTmp)
@@ -2406,15 +2540,45 @@ static bool hamProgram(bool force) {
             uint16_t& v = h[rgbBin((int)(c[x] >> 16), (int)((c[x] >> 8) & 255), (int)(c[x] & 255))];
             if (v != 0xFFFF) v++;
         }
-    } else
-    for (int y = 0; y < s_h; y += 4)
-        hamWalk(rowOf(n0, y), WIDTH, [h](int, uint32_t c) {
-            uint16_t& v = h[rgbBin((int)(c >> 16), (int)((c >> 8) & 255), (int)(c & 255))];
-            if (v != 0xFFFF) v++;
-        });
+    } else {
+        // hamWalk's colours from a table taken once (tableRgb read three bytes of s_col in
+        // PSRAM per table pixel: the histogram was 1.3-1.4 ms of PF2026's re-check, hw 2026-11-24).
+        uint32_t ct[64];
+        for (int i = 0; i < 64; i++) ct[i] = tableRgb(s_col + i * 3);
+        for (int y = 0; y < s_h; y += 4) {
+            const uint8_t* p = rowOf(n0, y);
+            uint32_t c = 0;
+            for (int x = 0; x < WIDTH; x++) {
+                const uint32_t b = p[x], v = (b & 0x3F) << 2;
+                switch (b >> 6) {
+                case 0:  c = ct[b & 0x3F];                break;
+                case 1:  c = (c & 0xFFFF03) | v;          break;
+                case 2:  c = (c & 0x03FFFF) | (v << 16);  break;
+                default: c = (c & 0xFF03FF) | (v << 8);   break;
+                }
+                uint16_t& hv = h[(c >> 20) << 8 | ((c >> 12) & 15) << 4 | ((c >> 4) & 15)];   // rgbBin
+                if (hv != 0xFFFF) hv++;
+            }
+        }
+    }
+#if HOST_BUILD
+    static const bool hamRef = getenv("PICOSPECCY_HAMREF") != nullptr;   // bench: the old passes alongside
+    static uint32_t s_refCalls, s_refBad;
+    if (hamRef && !hrcGiga()) {
+        uint16_t* h2 = (uint16_t*)calloc(HAM_BINS, sizeof(uint16_t));
+        for (int y = 0; y < s_h; y += 4)
+            hamWalk(rowOf(n0, y), WIDTH, [h2](int, uint32_t c) {
+                uint16_t& v = h2[rgbBin((int)(c >> 16), (int)((c >> 8) & 255), (int)(c & 255))];
+                if (v != 0xFFFF) v++;
+            });
+        if (memcmp(h, h2, HAM_BINS * sizeof(uint16_t)) && s_refBad++ < 10) Debug::log("[HAMREF] histogram differs");
+        free(h2);
+    }
+#endif
 #if PERF_TRACE
     tp1 = time_us_32();
 #endif
+    HAMT(0);
     int n = 0;
     for (int b = 0; b < HAM_BINS; b++) n += h[b] != 0;
     if (!n) return false;
@@ -2438,18 +2602,34 @@ static bool hamProgram(bool force) {
             }
         }
         for (int a = 0; a < 3; a++) { x.mn[a] = (uint8_t)ch(mn, a); x.mx[a] = (uint8_t)ch(mx, a); }
+        // The box's best cut, as the pick loop used to work it out for every box on every
+        // cut: the first axis with the largest weight x extent; 0 = cannot be cut.
+        x.score = 0; x.axis = 0;
+        if (x.hi - x.lo >= 2)
+            for (int a = 0; a < 3; a++) {
+                const uint32_t sc = x.w * (uint32_t)(x.mx[a] - x.mn[a]);
+                if (sc > x.score) { x.score = sc; x.axis = (uint8_t)a; }
+            }
     };
     int nb = 1;
     box[0].lo = 0; box[0].hi = (uint16_t)n; fit(box[0]);
     while (nb < 168) {
         int pick = -1; uint32_t score = 0; int axis = 0;
-        for (int k = 0; k < nb; k++) {
-            if (box[k].hi - box[k].lo < 2) continue;
-            for (int a = 0; a < 3; a++) {
-                const uint32_t sc = box[k].w * (uint32_t)(box[k].mx[a] - box[k].mn[a]);
-                if (sc > score) { score = sc; pick = k; axis = a; }
+        for (int k = 0; k < nb; k++)
+            if (box[k].score > score) { score = box[k].score; pick = k; axis = box[k].axis; }
+#if HOST_BUILD
+        if (hamRef) {                    // the old pick: every box, every axis
+            int p2 = -1; uint32_t s2 = 0; int a2 = 0;
+            for (int k = 0; k < nb; k++) {
+                if (box[k].hi - box[k].lo < 2) continue;
+                for (int a = 0; a < 3; a++) {
+                    const uint32_t sc = box[k].w * (uint32_t)(box[k].mx[a] - box[k].mn[a]);
+                    if (sc > s2) { s2 = sc; p2 = k; a2 = a; }
+                }
             }
+            if ((p2 != pick || (pick >= 0 && a2 != axis)) && s_refBad++ < 10) Debug::log("[HAMREF] pick %d/%d vs %d/%d", pick, axis, p2, a2);
         }
+#endif
         if (pick < 0) break;
         HamBox& b = box[pick];
         // The weighted median by level, not by a sort: a channel has 16 levels, so the
@@ -2474,6 +2654,7 @@ static bool hamProgram(bool force) {
 #if PERF_TRACE
     tp2 = time_us_32();
 #endif
+    HAMT(1);
     uint32_t pal[168];
     uint64_t err = 0, tw = 0;
     for (int k = 0; k < nb; k++) {
@@ -2493,6 +2674,7 @@ static bool hamProgram(bool force) {
     // A picture the 168 colours do not hold (a smooth HAM gradient) keeps the cube: its
     // steps show as bands without a full dither. Mean squared error per pixel, RGB.
     const uint32_t mse = tw ? (uint32_t)(err / tw) : 0;
+    HAMT(2);
     const bool useCube = mse > HAM_MAX_MSE;
 #if PERF_TRACE
     tp3 = time_us_32();
@@ -2514,7 +2696,9 @@ static bool hamProgram(bool force) {
     uint8_t* ord = (uint8_t*)s_hot->h; bool* live = (bool*)(ord + 168); bool* taken = live + 168;
     const int on = s_ham->n;
     for (int k = 0; k < 168; k++) { nrgb[k] = k < on ? s_ham->rgb[k] : 0; taken[k] = false; }
+    HAMT(3);
     if (on) hamLiveSlots(live); else for (int k = 0; k < 168; k++) live[k] = false;
+    HAMT(4);
     for (int j = 0; j < nb; j++) ord[j] = (uint8_t)j;
     std::sort(ord, ord + nb, [&](uint8_t a, uint8_t b) { return box[a].w > box[b].w; });
     int nn = on, written = 0, moved = 0;
@@ -2534,14 +2718,31 @@ static bool hamProgram(bool force) {
         nrgb[k] = pal[j]; taken[k] = true; live[k] = true; written++;
         VIDEO::elmPaletteSet(kSlots(k), pal[j]);
     }
+    HAMT(5);
     s_hamWrote = written || force;       // no slot moved: the mapping stands, nothing to redraw
     if (!written && !force) return true;
 #if HOST_BUILD
     if (getenv("PICOSPECCY_ELMLOG")) Debug::log("[ELM] HAM refresh: %d colours, %d slots written, %d live slots moved, %d in use", nb, written, moved, nn);
 #endif
+    hamLutUpdate(nrgb, on, nn);
+    HAMT(6);
+#if HOST_BUILD
+    if (hamRef && !(++s_refCalls % 50)) Debug::log("[HAMREF] %u calls, %u differ", s_refCalls, s_refBad);
+    if (getenv("PICOSPECCY_HAMTIME") && !(++s_hamTn % 50))
+        Debug::log("[HAMT] %u calls, us/call: hist %.0f cut %.0f mse %.0f drain %.0f live %.0f assign %.0f lut %.0f", (unsigned)s_hamTn,
+                   s_hamT[0] / 1e3 / s_hamTn, s_hamT[1] / 1e3 / s_hamTn, s_hamT[2] / 1e3 / s_hamTn, s_hamT[3] / 1e3 / s_hamTn,
+                   s_hamT[4] / 1e3 / s_hamTn, s_hamT[5] / 1e3 / s_hamTn, s_hamT[6] / 1e3 / s_hamTn);
+#endif
     memcpy(s_ham->rgb, nrgb, nn * sizeof(uint32_t));
     s_ham->n = (uint8_t)nn;
-    memset(s_ham->lut, 0xFF, sizeof s_ham->lut);
+#if HOST_BUILD
+    if (getenv("PICOSPECCY_HAMCHK")) {   // bench: every kept bin = the full search on the new palette
+        static uint32_t s_chk, s_bad, s_kept;
+        for (uint32_t b = 0; b < HAM_BINS; b++)
+            if (s_ham->lut[b] != 0xFF) { s_kept++; if (s_ham->lut[b] != hamNearest(b) && s_bad++ < 10) Debug::log("[HAMCHK] bin %03X lut %u full %u", b, s_ham->lut[b], hamNearest(b)); }
+        if (!(++s_chk % 50)) Debug::log("[HAMCHK] %u refreshes, %u bins kept, %u bad", s_chk, s_kept, s_bad);
+    }
+#endif
     s_palAll = true;                     // the slots are HAM's now
     return true;
 }
@@ -3568,6 +3769,47 @@ ELM_OVL_CODE static void qRegApply(uint32_t e) {
     if ((uint8_t)(e >> 8) == REG_COUNT) s_e20 = (uint8_t)e; else s_e[(e >> 8) & 31] = (uint8_t)e;
     if ((e & (7u << 29)) == Q_REG2) s_e[(e >> 21) & 31] = (uint8_t)(e >> 13);
 }
+#if HOST_BUILD
+// Bench self-check (PICOSPECCY_ELM_CHECK): a byte run against the per-byte path.
+static void execBytesChk(uint16_t off, const uint8_t* p, uint32_t nb, bool rd) {
+    static const bool check = getenv("PICOSPECCY_ELM_CHECK") != nullptr;
+    if (!check) { execBytes(off, p, nb, rd); return; }
+    static uint8_t* snap; static uint32_t s_chk, s_bad;
+    const int cn = dstE(); const size_t rb = (size_t)s_stride;
+    if (!snap) snap = (uint8_t*)malloc(0x20000 * 2);
+    for (int y = 0; y < s_h; y++) memcpy(snap + y * rb, rowOf(cn, y), rb);
+    execBytes(off, p, nb, rd);
+    uint8_t* after = snap + 0x20000;
+    for (int y = 0; y < s_h; y++) { memcpy(after + y * rb, rowOf(cn, y), rb); memcpy(rowOf(cn, y), snap + y * rb, rb); }
+    for (uint32_t i = 0; i < nb; i++) execVram((uint16_t)(off + i), p[i], rd, 0xFFFF);
+    bool same = true;
+    for (int y = 0; y < s_h && same; y++) same = !memcmp(after + y * rb, rowOf(cn, y), rb);
+    s_chk++;
+    if (!same && s_bad++ < 20) Debug::log("[ELMCHK] MISMATCH off=%04X n=%u mode=%u pm=%u m=%02X bpp=%d w=%d", (unsigned)off, (unsigned)nb, mode, s_e[REG_MODE], s_e[REG_MASK], s_bpp, s_w);
+    if (!(s_chk & 0x3FFF)) Debug::log("[ELMCHK] %u runs checked, %u bad", (unsigned)s_chk, (unsigned)s_bad);
+}
+#else
+#define execBytesChk(off, p, nb, rd) execBytes(off, p, nb, rd)
+#endif
+// core1: a Q_BYTES | Q_BROWS entry (writeVramRows): the header, nr | stride << 16, then the
+// rows packed four bytes to a word. A row is taken out of the ring on its own (<= 9 words,
+// the ring may wrap anywhere), so the stack holds 40 bytes. Returns the words after the
+// header. Flash: .dmaovl is full, and it runs once per transfer.
+static __attribute__((noinline)) uint32_t execRowsQ(uint32_t e) {
+    const uint32_t rl = ((e >> 16) & 31) + 1, w2 = s_q[(s_qr + 1) & (Q_N - 1)];
+    const uint32_t nr = w2 & 0xFFFF, stride = w2 >> 16, words = (rl * nr + 3) >> 2;
+    uint16_t off = (uint16_t)e;
+    for (uint32_t k = 0; k < nr; k++, off = (uint16_t)(off + stride)) {
+        const uint32_t b0 = k * rl, w0 = b0 >> 2, nw = ((b0 & 3) + rl + 3) >> 2;
+        uint32_t t[10];
+        for (uint32_t j = 0; j < nw; j++) t[j] = s_q[(s_qr + 2 + w0 + j) & (Q_N - 1)];
+        execBytesChk(off, (const uint8_t*)t + (b0 & 3), rl, false);
+    }
+    return 1 + words;
+}
+
+bool c1QueueEmpty() { return s_qr == s_qw; }
+
 ELM_HOT void core1Pump() {
 #if PERF_TRACE
     const uint32_t t0 = time_us_32(); uint32_t draw = 0, cnt = 0;
@@ -3627,30 +3869,10 @@ ELM_HOT void core1Pump() {
         }
         case Q_BYTES: {                     // the bytes follow, four to a word
             const uint32_t nb = ((e >> 16) & 31) + 1, words = (nb + 3) >> 2;
+            if (e & Q_BROWS) { s_qr = s_qr + execRowsQ(e); break; }   // FastDMA rows (flash)
             uint32_t tmp[BRUN_MAX / 4];
             for (uint32_t w = 0; w < words; w++) tmp[w] = s_q[(s_qr + 1 + w) & (Q_N - 1)];
-#if HOST_BUILD
-            // Bench self-check (PICOSPECCY_ELM_CHECK): the run against the per-byte path.
-            static const bool check = getenv("PICOSPECCY_ELM_CHECK") != nullptr;
-            static uint8_t* snap; static uint32_t s_chk, s_bad;
-            const int cn = dstE(); const size_t rb = (size_t)s_stride, all = rb * (size_t)s_h;
-            if (check && !snap) snap = (uint8_t*)malloc(0x20000 * 2);
-            if (check) for (int y = 0; y < s_h; y++) memcpy(snap + y * rb, rowOf(cn, y), rb);
-#endif
-            execBytes((uint16_t)e, (const uint8_t*)tmp, nb, e & (1u << 24));
-#if HOST_BUILD
-            if (check) {
-                uint8_t* after = snap + 0x20000;
-                for (int y = 0; y < s_h; y++) { memcpy(after + y * rb, rowOf(cn, y), rb); memcpy(rowOf(cn, y), snap + y * rb, rb); }
-                for (uint32_t i = 0; i < nb; i++) execVram((uint16_t)((uint16_t)e + i), ((const uint8_t*)tmp)[i], e & (1u << 24), 0xFFFF);
-                bool same = true;
-                for (int y = 0; y < s_h && same; y++) same = !memcmp(after + y * rb, rowOf(cn, y), rb);
-                s_chk++;
-                if (!same && s_bad++ < 20) Debug::log("[ELMCHK] MISMATCH off=%04X n=%u mode=%u pm=%u m=%02X bpp=%d w=%d", (unsigned)(uint16_t)e, (unsigned)nb, mode, s_e[REG_MODE], s_e[REG_MASK], s_bpp, s_w);
-                if (!(s_chk & 0x3FFF)) Debug::log("[ELMCHK] %u runs checked, %u bad", (unsigned)s_chk, (unsigned)s_bad);
-                (void)all;
-            }
-#endif
+            execBytesChk((uint16_t)e, (const uint8_t*)tmp, nb, e & (1u << 24));
             s_qr = s_qr + words;
             break;
         }

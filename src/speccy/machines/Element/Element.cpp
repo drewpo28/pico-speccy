@@ -184,6 +184,7 @@ volatile uint8_t g_elm_chunkSplit;    // s_chunkSplit for the eLeMeNt loop's LCU
 static uint8_t s_romWaitSlots;        // the ROM wait half (romWaitUpdate)
 static uint8_t s_romWaitMode;         // e_030 05 / 07 asks for the ROM wait (cpuSpeed)
 uint8_t  g_elm_romWait;               // ... AND the ROM is under #0000 now (romWaitUpdate)
+uint8_t  g_elm_lowRam;                // Element.h: RAM under #0000 (romWaitUpdate)
 uint32_t g_elm_stretchK, g_elm_stretchFrac, g_elm_stretchDebt, g_elm_shT;
 static __attribute__((noinline)) uint8_t splitReadCold(uint16_t a) {
     if (!((s_chunkSplit >> (a >> 13)) & 1)) return MemESP::readbyte(a);   // after the wait: BP / divMMC / overlay / accessor
@@ -230,6 +231,9 @@ static void elmMasksUpdate() {
 // Scorpion / P4096, the +2A/+3 all-RAM modes). The divMMC ROM page counts as ROM.
 // HGFXZOOM reads its texture from a URAM page in Zone 0: no wait, the fast read path.
 static void romWaitUpdate(bool masks) {
+    // 1 = URAM Zone 0 as RAM; 2 = the legacy map, RAM only while MemESP::page0ram (read live by
+    // the gate: plus3Remap's #1FFD switch reaches romWaitUpdate a frame late at most).
+    g_elm_lowRam = (s_active & 1) ? ((s_z[0].par >> 4) == LAYOUT_RAM ? 1 : 0) : 2;
     bool rom = s_romWaitMode != 0;
     if (rom) rom = (s_active & 1) ? (s_z[0].par >> 4) == LAYOUT_FLASH : !MemESP::page0ram;
     const uint8_t slots = rom ? 0x03 : 0;
@@ -403,13 +407,25 @@ static inline bool rdRun(uint16_t a, uint8_t* buf, uint32_t c) {
     cpy(buf, p, c);
     return true;
 }
-static inline bool wrRun(uint16_t a, const uint8_t* buf, uint32_t c) {
+// The slot's page when a write at a is a plain store there (MemESP::writebyte's rules), else
+// nullptr. The caller stores and marks the bank dirty.
+static inline uint8_t* wrSlot(uint16_t a) {
     const uint8_t slot = a >> 13;
     uint8_t* p = MemESP::ramCurrent[slot];
-    if (a < 0x4000 || Config::numMemWriteBP || ((MemESP::wr_overlay_mask >> slot) & 1) ||
-        (uintptr_t)p < 0x11000000u) return false;
+    // Below #4000 MemESP::writebyte has three rules of its own (divMMC, the ALF cart, Next ROM);
+    // without them a page there is stored like any other (NETHER: FastDMA rows into its VRAM
+    // window at #2000, ~24 KB a work frame of flash writebyte calls, hw 2026-11-28).
+    if ((a < 0x4000 && (MemESP::divmmc_mapped || MemESP::ramCurrent[0] == g_alfWindow ||
+                        ((MemESP::next_rom_mask >> slot) & 1))) ||
+        Config::numMemWriteBP || ((MemESP::wr_overlay_mask >> slot) & 1) ||
+        (uintptr_t)p < 0x11000000u) return nullptr;
+    return p;
+}
+static inline bool wrRun(uint16_t a, const uint8_t* buf, uint32_t c) {
+    uint8_t* p = wrSlot(a);
+    if (!p) return false;
     cpy(p + (a & 0x1FFF), buf, c);
-    *mem_desc_t::bank_dirty[slot] = true;
+    *mem_desc_t::bank_dirty[a >> 13] = true;
     return true;
 }
 static inline void rdBytes(uint16_t a, uint8_t* buf, uint32_t c) {
@@ -733,6 +749,76 @@ static void fdWrite(uint32_t a, bool uram, uint8_t v) {
     busWrite((uint16_t)a, v);
 }
 
+// The FastDMA's rows into the VRAM window, a plain source in one piece: nr rows of dbatch
+// bytes, dbatch + dskip apart - what the piece loop does row by row (writeVramRun, then
+// wrBytes under the window), from one flash call instead of two a row. NETHER draws its
+// map tiles this way, ~190 transfers of #48-#A0 bytes in 4-byte rows (32 apart) once per
+// plane mask = ~6 000 rows a work frame (hw prof 2026-11-28: 30 % of a 33 ms frame in
+// flash per row/per byte). Flash on purpose: .elmovl is full. false = take the piece loop.
+static __attribute__((noinline)) bool fdmaVramRows(uint32_t& s, uint32_t& d, uint32_t len, uint32_t sbatch,
+                                                   uint32_t sskip, uint32_t dbatch, uint32_t dskip) {
+#if HOST_BUILD
+    static const bool off = getenv("PICOSPECCY_ELM_NOROWS") != nullptr;   // bench A/B: the piece loop
+    static uint32_t hits, rows, calls, rej[10];
+    if (off) return false;
+    if ((++calls & 0x3FFF) == 0)
+        Debug::log("[FDROWS] calls %u hits %u rej len %u srun %u mask %u wrap %u slot %u swin %u sp %u drow %u ovl %u",
+                   (unsigned)calls, (unsigned)hits, rej[0], rej[1], rej[2], rej[3], rej[4], rej[5], rej[6], rej[7], rej[8]);
+#define FR_REJ(n) do { rej[n]++; return false; } while (0)
+#else
+#define FR_REJ(n) return false
+#endif
+    if (!dbatch || dbatch >= 0x100 || len % dbatch || len > 0x2000) FR_REJ(0);
+    // The source: one run, or one row per source batch (NETHER's 3-byte rows, sb 3 ss 1 db 3 ds #1D,
+    // ~40 % of its transfers in some scenes, hw prof 2026-11-28).
+    const bool srows = sskip && sbatch < len;
+    if (srows && sbatch != dbatch) FR_REJ(1);
+    if (!Hgfx::reg(Hgfx::REG_MASK) || (g_elm_vram_rd && s_rdArmed)) FR_REJ(2);   // fdmaRun's FD_SLOW(4)
+    const uint32_t nr = len / dbatch, step = dbatch + dskip;
+    const uint32_t sstep = srows ? sbatch + sskip : dbatch, sspan = (nr - 1) * sstep + dbatch;
+    if (s + sspan > 0x10000 || d + (nr - 1) * step + dbatch > 0x10000) FR_REJ(3);
+    if ((s >> 13) != ((s + sspan - 1) >> 13) || ((s_hgfxSlots >> (s >> 13)) & 1)) FR_REJ(4);
+    for (uint32_t pg = s >> 8; pg <= (s + sspan - 1) >> 8; pg++) if (s_r->win[pg]) FR_REJ(5);
+    const uint8_t* sp = rdPtr((uint16_t)s);                         // divMMC, split, read BP
+    if (!sp) FR_REJ(6);
+    for (uint32_t k = 0, da = d; k < nr; k++, da += step) {
+        if ((da & 0xFF) + dbatch > 0x100 || s_r->win[da >> 8] != W_VRAM || (da < 0x4000 && MemESP::divmmc_mapped))
+            FR_REJ(7);
+        // A destination row on the source's bytes: the piece loop's per-byte replicate.
+        const uint8_t* dp = MemESP::ramCurrent[da >> 13] + (da & 0x1FFF);
+        if (dp + dbatch > sp && dp < sp + sspan) FR_REJ(8);
+    }
+    const uint16_t vbase = (uint16_t)s_r->g[0x021] << 8;
+#if PERF_TRACE
+    const uint32_t tv_ = time_us_32();
+#endif
+    // One queue entry for all the rows (packed on the way), then the RAM under the window: a
+    // byte loop per row, the slot checked once per slot (the rows are 3-4 bytes: a flash
+    // memcpy call each was 11 % of the work frame, hw prof 2026-11-28).
+    Hgfx::writeVramRows((uint16_t)(d - vbase), step, sp, dbatch, nr, sstep);
+    uint8_t* wp = nullptr; uint32_t wslot = 8;
+    for (uint32_t k = 0, da = d; k < nr; k++, da += step, sp += sstep) {
+        if ((da >> 13) != wslot) {
+            wslot = da >> 13; wp = wrSlot((uint16_t)da);
+            if (wp) *mem_desc_t::bank_dirty[wslot] = true;
+        }
+        if (!wp) { wrBytes((uint16_t)da, sp, dbatch); continue; }
+        uint8_t* q = wp + (da & 0x1FFF);
+        for (uint32_t i = 0; i < dbatch; i++) { q[i] = sp[i]; __asm__ volatile(""); }   // no memcpy call (cpy's trick)
+    }
+#if PERF_TRACE
+    g_elm_io_us[3] += time_us_32() - tv_;
+    g_elm_io_cnt[3] += len; g_elm_fd_src[3] += nr; g_elm_fd_kind[W_VRAM] += nr;
+#endif
+#if HOST_BUILD
+    rows += nr;
+    if ((++hits & 0x3FFF) == 0) Debug::log("[FDROWS] %u transfers, %u rows", (unsigned)hits, (unsigned)rows);
+#endif
+    s += len + sskip * (len / sbatch);
+    d += nr * step;
+    return true;
+}
+
 ELM_OVL_CODE static void fdmaRun(int set, bool wide24) {   // .elmovl: 2 400 pieces a frame on PF2026, 6.6 ms of flash code (hw 2026-11-18)
 #if PERF_TRACE
     struct FdT_ { uint32_t t0; FdT_() : t0(time_us_32()) {} ~FdT_() { g_elm_io_us[1] += time_us_32() - t0; } } fdT_;
@@ -818,6 +904,17 @@ ELM_OVL_CODE static void fdmaRun(int set, bool wide24) {   // .elmovl: 2 400 pie
             }
         }
     }
+    if (plain && !blit && !fill && !suram && !duram && dbatch < len)
+        blit = fdmaVramRows(s, d, len, sbatch, sskip, dbatch, dskip);
+#if HOST_BUILD
+    else if (!blit) {   // bench: transfers that never try the rows path, by why
+        static uint32_t n, why[6];
+        why[!plain ? 0 : fill ? 1 : suram ? 2 : duram ? 3 : dbatch >= len ? 4 : 5]++;
+        if ((++n & 0x3FFF) == 0)
+            Debug::log("[FDSKIP] %u: !plain %u fill %u suram %u duram %u onerow %u (par %02X len %X db %X)",
+                       (unsigned)n, why[0], why[1], why[2], why[3], why[4], par, len, dbatch);
+    }
+#endif
     for (uint32_t i = 0; plain && !blit && i < len; ) {
         const uint32_t sa = s & amask, da = d & amask;
         uint8_t buf[256];

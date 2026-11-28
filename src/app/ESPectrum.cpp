@@ -5112,7 +5112,7 @@ void ESPectrum::loop() {
     if (Z80Ops::isNext) { NxFrameProf::init(); NxFrameProf::frameBegin(); }
 #endif
 #if NXNEG_PROF && !NEXT_TRACE
-    if (Z80Ops::isNext) { NxFrameProf::init(); NxFrameProf::frameBegin(); }   // [NXNEG]'s worst-frame samples
+    if (Z80Ops::isNext || Z80Ops::isElm) { NxFrameProf::init(); NxFrameProf::frameBegin(); }   // [NXNEG] / the eLeMeNt's [NEG2] worst-frame samples
 #endif
     NexLaunch::poll();
 #if PERF_TRACE || NEXT_TRACE
@@ -5922,6 +5922,9 @@ void ESPectrum::loop() {
 #endif
       if ((int32_t)idle < w_idle) {
         w_idle = (int32_t)idle;   w_el = (uint32_t)elapsed;
+#if NXNEG_PROF && !NEXT_TRACE
+        if (Z80Ops::isElm) { NxFrameProf::keep(); NxFrameProf::keep1((uint32_t)(elapsed / 100)); }   // core0 CPU::loop + core1 over the frame ([NEG2] prof / pf / pf1)
+#endif
 #if PERF_TRACE
         memcpy(w_hb, d_hb, sizeof w_hb);
         w_pre = (uint32_t)(n3_c0 - ts_start); w_loop = (uint32_t)(n3_c1 - n3_c0);
@@ -5970,6 +5973,71 @@ void ESPectrum::loop() {
                      (int)(w_el - w_cpu - w_aud - w_mix - w_kbd),
                      w_fdd, w_ports, w_pcalls, w_pmax,
                      w_swap, w_swapidle, w_accb);
+#if NXNEG_PROF && !NEXT_TRACE
+        // The eLeMeNt's worst frame: its CPU::loop PCs (100 us) in 64-byte buckets, the 16
+        // biggest - resolve 0x2000xxxx against .elmovl's own symbols (shared VMAs).
+        // Every 3rd such window instead: ALL its buckets, `[NEG2] pf` lines of (pc >> 6):count, for
+        // a per-function sum on the PC (PF2026: the top 16 covered only 20 % of the samples, 2026-11-28).
+        static uint32_t s_pfWin = 0;
+        if (neg_cnt && Z80Ops::isElm && g_nxprof_worst && (++s_pfWin % 3) == 0) {
+          const uint32_t m = g_nxprof_worst_n;
+          uint32_t* v = g_nxprof_worst;
+          for (uint32_t i = 0; i < m; i++) v[i] &= ~63u;
+          for (uint32_t i = 1; i < m; i++) {   // insertion sort: <= 512 samples, a diagnostic build
+            const uint32_t x = v[i]; uint32_t j = i;
+            while (j && v[j - 1] > x) { v[j] = v[j - 1]; j--; }
+            v[j] = x;
+          }
+          static uint32_t s_pfSeq = 0;
+          s_pfSeq++;
+          char pb[200]; int po = 0, ne = 0;
+          for (uint32_t i = 0; i < m; ) {
+            uint32_t j = i; while (j < m && v[j] == v[i]) j++;
+            if (!ne) po = snprintf(pb, sizeof pb, "[NEG2] pf %u/%u:", (unsigned)s_pfSeq, (unsigned)m);
+            po += snprintf(pb + po, sizeof pb - po, " %06X:%u", (unsigned)(v[i] >> 6), (unsigned)(j - i));
+            i = j;
+            if (++ne == 14 || i == m) { Debug::log("%s", pb); ne = 0; }
+          }
+          // core1 over the same frame (its ring's last el / 100 us), the same format.
+          if (g_nxprof1_worst) {
+            const uint32_t m1 = g_nxprof1_worst_n;
+            uint32_t* v1 = g_nxprof1_worst;
+            for (uint32_t i = 0; i < m1; i++) v1[i] &= ~63u;
+            for (uint32_t i = 1; i < m1; i++) {
+              const uint32_t x = v1[i]; uint32_t j = i;
+              while (j && v1[j - 1] > x) { v1[j] = v1[j - 1]; j--; }
+              v1[j] = x;
+            }
+            ne = 0;
+            for (uint32_t i = 0; i < m1; ) {
+              uint32_t j = i; while (j < m1 && v1[j] == v1[i]) j++;
+              if (!ne) po = snprintf(pb, sizeof pb, "[NEG2] pf1 %u/%u:", (unsigned)s_pfSeq, (unsigned)m1);
+              po += snprintf(pb + po, sizeof pb - po, " %06X:%u", (unsigned)(v1[i] >> 6), (unsigned)(j - i));
+              i = j;
+              if (++ne == 14 || i == m1) { Debug::log("%s", pb); ne = 0; }
+            }
+          }
+        } else if (neg_cnt && Z80Ops::isElm && g_nxprof_worst) {
+          const uint32_t m = g_nxprof_worst_n;
+          uint32_t pk[48]; uint16_t pcn[48]; int np = 0;
+          for (uint32_t i = 0; i < m; i++) {
+            const uint32_t k = g_nxprof_worst[i] & ~63u;
+            int j = 0; while (j < np && pk[j] != k) j++;
+            if (j == np) { if (np == 48) continue; pk[np] = k; pcn[np] = 0; np++; }
+            pcn[j]++;
+          }
+          for (int part = 0; part < 2; part++) {
+            char pb[200]; int po = snprintf(pb, sizeof pb, part ? "[NEG2] prof+" : "[NEG2] prof %u:", (unsigned)m);
+            for (int t = 0; t < 8; t++) {
+              int b = -1; for (int j = 0; j < np; j++) if (pcn[j] && (b < 0 || pcn[j] > pcn[b])) b = j;
+              if (b < 0) break;
+              po += snprintf(pb + po, sizeof pb - po, " %08X:%u", (unsigned)pk[b], (unsigned)pcn[b]);
+              pcn[b] = 0;
+            }
+            Debug::log("%s", pb);
+          }
+        }
+#endif
 #if PERF_TRACE
         if (neg_cnt)
           Debug::log("[NEG2+] worst: pre %u loop %u (exec %u halt %u int %u dma %u) | post split: bg %u net %u stor %u pre %u mixkbd %u gs %u osd %u us",

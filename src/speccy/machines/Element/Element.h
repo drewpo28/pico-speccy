@@ -45,7 +45,7 @@ inline bool memWrite(uint16_t, uint8_t) { return false; }
 inline void masksRefresh() {}
 inline void memRead(uint16_t) {}
 constexpr uint8_t g_elm_hgfxSlots = 0, g_elm_vram_rd = 0, g_elm_split = 0, g_elm_chunkSplit = 0;
-constexpr uint8_t g_elm_romWait = 0, g_elm_rdmask = 0, g_elm_wrmask = 0;
+constexpr uint8_t g_elm_romWait = 0, g_elm_rdmask = 0, g_elm_wrmask = 0, g_elm_lowRam = 0;
 constexpr uint32_t g_elm_stretchK = 0;
 inline uint8_t splitRead(uint16_t) { return 0xFF; }
 inline void leave() {}
@@ -151,6 +151,11 @@ uint8_t splitRead(uint16_t address);
 // Both need the fastmem level 1 gate (g_elm_fastrd: the turbo ZX screen / HGFX); without it
 // the clock is a plain 28 MHz.
 extern uint8_t  g_elm_romWait;
+// RAM under #0000 (URAM Zone 0 as layout 2, or the legacy map's all-RAM #1FFD mode):
+// the eLeMeNt loop may run code there (Z80_JLS.cpp elmLowOk; NETHER's game lives at
+// #0200-#3Cxx). Kept by romWaitUpdate: 1 = Zone 0 RAM, 2 = legacy map (RAM while
+// MemESP::page0ram, read live), 0 = no.
+extern uint8_t  g_elm_lowRam;
 extern uint32_t g_elm_stretchK, g_elm_stretchFrac, g_elm_stretchDebt, g_elm_shT;
 void leave();                                 // CPU::reset of another machine: the eLeMeNt's gates off
 bool fastReadOk();                            // the fast read path may bypass memRead

@@ -258,6 +258,9 @@ for line in out:
         # HL,rr, LDI / LDD, IN A,(C) on the HGFX status); the rest goes on to nx_slow.
         line = 'case 0xED: goto nx_ed;'
     line = re.sub(r'NextMemory::(addressOnBus|addressOnBusIR|peek8|peek16|poke8|poke16)_nx\(', r'ElmMemory::\1_elm(', line)
+    # The JR idle hook: below #4000 only (2026-11-27). That code ran on the shared loop,
+    # whose decodeOpcode20/28/30/38 hook NETHER's #1DDF wait; above it nothing was hooked.
+    line = line.replace('if (Z80Ops::idleHook && offset < 0) nxIdleNote();', 'if (offset < 0 && nx_pc < 0x4000) nxElmIdle();')
     line = line.replace('nxPush(', 'elmPush(').replace('nxPop()', 'elmPop()').replace('nxIdleNote()', 'nxCheckTrdos()')
     line = line.replace('g_next_fastrd', 'g_elm_fastrd')
     line = line.replace('next_dispatch.inc', 'elm_dispatch.inc').replace('Z80::exec_nocheck_next', 'Z80::exec_nocheck_elm')

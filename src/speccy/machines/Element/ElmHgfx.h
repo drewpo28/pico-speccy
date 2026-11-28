@@ -73,6 +73,7 @@ void    loadState(const uint8_t* regs, const uint8_t* colours);   // at a mode s
 // there), 0xFFFF = the write's own offset.
 void    writeVram(uint16_t off, uint8_t v, bool wasRead = true, uint16_t src = 0xFFFF);
 void    writeVramRun(uint16_t off, const uint8_t* p, uint32_t n);   // plain bytes in a row (FastDMA)
+void    writeVramRows(uint16_t off, uint32_t stride, const uint8_t* p, uint32_t rowLen, uint32_t nr, uint32_t pstride);   // FastDMA: nr rows (row k at p + k * pstride), one queue entry
 void    copyRun(uint16_t off, uint16_t src, uint32_t n);   // n COPY writes in a row, each read at src + i
 void    writeReg(uint8_t reg, uint8_t v);
 void    writeRegFast(uint8_t reg, uint8_t v);   // writeReg minus CMD's side effects, in .elmovl (the eLeMeNt loop's store only)
@@ -111,6 +112,7 @@ void    pairPushPoll();        // core0, once a line (VIDEO::tsDrawTick): push i
 void    direct(bool on, bool now = false);   // chunky windows mapped: no queue, the guest reads the pixels
                                              // (off: after DIRECT_HOLD frames unless now)
 void    core1Pump();          // core1 loop, while g_elm_c1_live
+bool    c1QueueEmpty();       // core1 loop: nothing queued (an idle-throttled NeoGS runs only then)
 void    frameEnd();           // EndFrame: mode change, palette, the picture
 void    repaint();            // the same, machine stopped
 void    paletteLost();        // applyPalette rewrote the slots
