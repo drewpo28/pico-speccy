@@ -170,6 +170,14 @@ static_assert(UI_PAL_BASE >= 137 && UI_PAL_BASE + (int)C_COUNT <= 184,
 // DS80: slot byte for a pair of 4-bit colours, and the reverse lookup so a
 // single-pixel write can preserve the neighbour half.
 static uint8_t ds80_unpair[256];
+// Slot -> (left << 4 | right) of the pair table in force. Rebuilt after the menu
+// palette is installed too: a Profi guest in DS80 runs a palette-aware table
+// (Video.cpp ds80AwareBuild) that applyUiDS80Palette swaps for the static one.
+static void buildUnpair() {
+    for (int ink = 0; ink < 16; ink++)
+        for (int paper = 0; paper < 16; paper++)
+            ds80_unpair[VIDEO::profi_pair_lookup[ink][paper]] = (uint8_t)((ink << 4) | paper);
+}
 
 static inline uint8_t palByte(UiColor c) {
     return Sf.ds80 ? (uint8_t)c : (uint8_t)(UI_PAL_BASE + (uint8_t)c);
@@ -193,11 +201,7 @@ void gfxComputeSurface() {
         Sf.oy  = 0;
         Sf.glyphScale = 2;
 
-        for (int ink = 0; ink < 16; ink++)
-            for (int paper = 0; paper < 16; paper++)
-                ds80_unpair[VIDEO::profi_pair_lookup[ink][paper]] =
-                    (uint8_t)((ink << 4) | paper);
-
+        buildUnpair();
     } else {
         Sf.fbx = 0;
         Sf.w   = OSD::scrW;
@@ -225,6 +229,7 @@ void gfxInstallPalette() {
     const uint32_t* pal = uiPaletteActive();
     if (Sf.ds80 && profi_ds80_active) {
         VIDEO::applyUiDS80Palette(pal);
+        buildUnpair();
     } else {
         for (int i = 0; i < C_COUNT; i++)
             graphics_set_palette((uint8_t)(UI_PAL_BASE + i), pal[i]);
@@ -263,7 +268,7 @@ void gfxSuspendPalette() {
 }
 
 void gfxResumePalette() {
-    if (Sf.ds80 && profi_ds80_active) VIDEO::applyUiDS80Palette(uiPaletteActive());
+    if (Sf.ds80 && profi_ds80_active) { VIDEO::applyUiDS80Palette(uiPaletteActive()); buildUnpair(); }
 }
 
 // Active-output palette, so a BMP capture of the open menu shows what the screen

@@ -113,11 +113,16 @@ static constexpr size_t GIGASCREEN_PREVFB_HEADROOM = 16 * 1024;
 // is exactly 4608 OUTs × 12T = 55296T = 288 lines starting at T≈4574 after INT —
 // it tiles the full 288-line window (24+240+24) with paper at line 48 (the value used
 // until 2026-11-26, see below). With 72 the effect ends at paper bottom.
-// ZXMAK2's c_ulaIntBegin=19 (screen tact = CPU tact + 19) is NOT subtracted: real-hw
-// photo of mcprofi2016 shows our border pattern ~19T right of the true position with it.
-// −2T net calibration on top of that centres the effect around the paper: +1T measured
-// from hw screenshot side-strip asymmetry, −3T after FlushOnHalt phase-0 snap (CPU.cpp)
-// fixed the per-launch 0..3T wake-up jitter and locked the pattern 3T left of centre.
+// Line phase from Karabas-Pro profi_video.vhd + T80a (2026-11-28, replaces the old
+// hw-photo fit 10570 + HALT phase-0 snap): INT low from h=658 of the line where v becomes
+// 257; the border sampled at the paper's left edge (h=8 of paper line, +1 rgbi register
+// vs +9 for paper) is at 55*192 + 29.75 T after INT; #FE latches on /WR rising, which
+// T80a drops in T2 = 8.06 T into OUT (n),A (ours: Ports::output at T 8). INT is sampled
+// on the last T of HALT's M1 and served from the next T1: latency 1.06 + HALT phase
+// (0..3, per launch, as on hw; FlushOnHaltTo keeps the inherited phase). New colour at
+// paper col 16 iff OUT start + phase <= 10580 on hw and <= TS_BORDER + 7 here ->
+// TS_BORDER_240 = 10573 (paper edge = phase 29), TS_SCREEN kept at TS_BORDER + 12.
+// Unknown: CPU clock vs h_cnt phase inside the 4 h of a T (+-0.75 T).
 // Paper line: 55 after INT for BOTH DS80 edges modes (owner 2026-11-26) = the Karabas-Pro
 // raster. profi_video.vhd: v_cnt steps at h=591, INT at v=257 h=657 -> paper v=0 is line
 // 55 after INT (phase ~30). Timed used paper 48 (the original Profi's 24+240+24 read off
@@ -127,12 +132,12 @@ static constexpr size_t GIGASCREEN_PREVFB_HEADROOM = 16 * 1024;
 // Black (Machine > Profi/Karabas > Options > DS80 edges): what Karabas shows, 12 T of border
 // each side and 16 lines above / below the paper (pcpm_brd_left/right = 48 h, brd_top/bot;
 // hw-checked on the owner's Karabas GO video 2026-11-26: 11.9 / 11.6 T, 16.3 lines) =
-// line phase 13..164, lines 39..310 = machine cols [4, 156) (paper cols 16..143), window
+// line phase 17..168, lines 39..310 = machine cols [4, 156) (paper cols 16..143), window
 // rows 8..279 (paper rows 24..263), black outside: 56 px each side, 16 px top and bottom.
 #define TSTATES_PER_LINE_PROFI_DS80 192
-#define TS_SCREEN_PROFI_DS80   10582  // 55*192 + 24 - 2 (calibration)
-#define TS_BORDER_PROFI_DS80_240 10570 // TS_SCREEN - 16 (left border) + 4 (step=1 correction)
-#define TS_BORDER_PROFI_DS80_288 5962  // TS_BORDER_240 - 24*192 (24-row top band)
+#define TS_SCREEN_PROFI_DS80   10585  // TS_BORDER_240 + 12 (VHDL, see above)
+#define TS_BORDER_PROFI_DS80_240 10573 // VHDL: border col 0 at line phase 13
+#define TS_BORDER_PROFI_DS80_288 5965  // TS_BORDER_240 - 24*192 (24-row top band)
 #define DS80_VIS_C0   4
 #define DS80_VIS_C1   156
 #define DS80_VIS_ROW0 8

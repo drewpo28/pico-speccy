@@ -1590,7 +1590,7 @@ v_cnt steps at h=591, INT v=257 h=657) and the owner's Karabas GO capture
   paper v=0 = line 55 phase ~30, 16-line top/bottom borders. The GO shows exactly this
   window (152 T x 272 lines), black around it.
 - Columns: `Update_Border_DS80` times only cols [DS80_VIS_C0=3, DS80_VIS_C1=155) (col c <->
-  phase c + 10); the rest of the row (h-blank + 720x576 pads) repeats the edge tact. Before,
+  phase c + 10, now c + 13, see the 2026-11-28 entry below); the rest of the row (h-blank + 720x576 pads) repeats the edge tact. Before,
   cols 155..159 were timed and the pad copied col 159 = the test's colour switch at 166.
 - Rows: TS_SCREEN_PROFI_DS80 48 -> 55 was tried and REVERTED the same day (owner: the tests
   paint 288 lines = our window, see docs/ds80-line-palette-plan.md round 4); the paragraph
@@ -1625,3 +1625,51 @@ v_cnt steps at h=591, INT v=257 h=657) and the owner's Karabas GO capture
   with paper at line 56. DROPPED (owner 2026-11-26): shockmpr runs right in no emulator and
   the hardware it was written for is unknown — not a reference.
 - Build: `debug/DVp2w-lpal-1.1.4` (raster + row palette + DS80 border span, 13:20:51), hw-ok.
+
+### DS80 border phase from the VHDL, HALT snap removed (2026-11-28, NOT hw-tested)
+
+Owner: the old fit (TS_BORDER_240 = 10570 + Profi HALT-wake phase-0 snap in `FlushOnHaltTo`)
+was a hardcode. Derived from Karabas-Pro `profi_video.vhd` + `t80se/T80a.vhd` (derivation in the
+Video.h comment): border at the paper's left edge sampled 55*192 + 29.75 T after INT; #FE
+latched 8.06 T into OUT (n),A (T80a drops /WR in T2, not T3 as a real Z80); INT served 1.06 T +
+HALT phase (0..3) after INT. -> TS_BORDER_240 = 10573, _288 = 5965, TS_SCREEN 10585; snap
+removed (all archs now keep the HALT's inherited phase, so the per-launch 0..3 T jitter is back,
+as on the GO). The old 10570 + snap equals hw with a 3.7 T latency (inside 1..5).
+lpalRecord's row base moved with it (tStatesBorder - 13), so the row assignment is unchanged.
+Unknown: CPU clock vs h_cnt phase inside a T (+-0.75 T).
+Host bench (one launch, deterministic there): mcprofi2016 and profi515v5 border 1 T (4 px) left
+of the old fit, paper unchanged. Test build `debug/DVp2w-ds80vhdl-1.1.4` (build 23:15:18).
+
+### DS80 + HDMI audio: dots on odd pixels = the pair-slot diet; table by colour (2026-11-28, hw-confirmed DVp2w 2026-11-29 on ds80pair2)
+
+Owner (profi515v5, DVp2w, HDMI audio): dotted light areas on monitor AND capture. The board's
+own fb dump (Ctrl+Alt+S) had them too: 10052 of 11012 differing px on odd x. Cause:
+`init_profi_pair_lookup` with `audio_driver == 4` has 210 slots and merges bright-ink x
+other-bright-paper pairs onto paper-8, so the RIGHT pixel of such a pair loses its bright bit
+(white 15 -> 7, yellow 14 -> 6). Index-blind: profi515v5's palette has 12..15 all white (13
+colours, 169 pairs) and would fit losslessly.
+Fix (Video.cpp `ds80AwareBuild` / `ds80PairPrepare`, called from `profi_ds80_driver_set`): for
+the Profi guest palette only (not GMX/TS/Next/Timex/SAM/BL, not the menu palette) the table is
+built per colour class: equal-colour cells share slots, every class pair gets one; diagonals
+stay static (border, LEDs, slot 0). If k(k-1) > slots-16 the static table stays. Cells the row
+palette changes mid-frame (`lpalRecord`) leave their class (`s_awareMut`) and EndFrame rebuilds;
+a vblank change that splits a class is caught by `ds80AwareValid`. A table switch re-encodes
+the fb in place (old slot -> first pair -> new slot). UiGfx rebuilds `ds80_unpair` after the
+menu palette install (the menu gets the static table back).
+Host bench: `PICOSPECCY_PAIR_DI=1` models the 210-slot diet, `PICOSPECCY_PAIR_STATIC=1` turns
+the colour table off. profi515v5 paper: static+DI 9096 px off, colour+DI 0 px vs the full
+250-slot host. Border in the hidden (Black-cropped) area varies run to run on the host with
+either table (0 / 30032 px), not this change. Cost: .bss +22 B, lpalRecord (RAM) +44 B.
+Test build `debug/DVp2w-ds80pair-1.1.4` (build Nov 29 00:00:24, includes the VHDL phase above).
+
+Round 2 (owner hw on ds80pair: "dots first, gone after a couple of seconds; SPACE brings them
+back"): (1) under LPAL nothing ever pushed, so the colour table only arrived when LPAL went
+idle (100 frames) -> `ds80AwareCurrent` now runs at EVERY frame end, LPAL or not, and pushes
+when the table is not the one the palette wants (rate guard: 8 rebuilds without 25 quiet
+frames between them -> static for the session). (2) every mid-frame palette load (each SPACE
+screen) marked its cells as row-effect cells for good, until 15 classes no longer fit (194
+slots) -> `ds80MutTick`: a cell is a row-effect cell only when written mid-frame on two frames
+in a row, and stops being one after 50 frames without that. Host (DI): profi515v5 with 12
+SPACEs, every dog frame 0 px off; dots gone by the first finished frame (780). ROMain Palette
+Test: rows solid at both edges, 5 rebuilds at start then quiet. .bss now +38 B, lpalRecord
++24 B. Test build `debug/DVp2w-ds80pair2-1.1.4` (build Nov 29 00:15:34).

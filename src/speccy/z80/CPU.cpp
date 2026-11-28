@@ -1272,20 +1272,11 @@ IRAM_ATTR void CPU::FlushOnHaltTo(uint32_t stEnd) {
 
             uint32_t incr = (stEnd - pre_tstates) >> 2;
             if (pre_tstates & 0x03) incr++;
-            if (Z80Ops::isProfi) {
-                // Land the HALT-wake on the absolute 4T frame grid (phase 0)
-                // rather than inheriting pre_tstates' phase. A HALT only idles
-                // waiting for INT, so its exact wake T-state is a modelling
-                // choice, not discarded computation — same incr, hence same
-                // regR. The inherited phase depends on the (non-deterministic)
-                // flashload/CP/M handoff timing, which made INT-synced border
-                // effects (mcprofi2016) jitter 0..3T per launch; a phase-0
-                // landing is launch-independent. Other archs keep the
-                // inherited-phase model their border timings were calibrated
-                // against.
-                tstates = (pre_tstates & ~3u) + (incr << 2);
-            } else
-                tstates += (incr << 2);
+            // The wake keeps the HALT's own 4T M1 grid: its phase against INT is
+            // the 0..3T per-launch jitter real hardware has too (Profi used to
+            // snap it to phase 0; removed 2026-11-28, the DS80 border phase is
+            // now derived from the Karabas-Pro VHDL instead, Video.h).
+            tstates += (incr << 2);
             Z80::incRegR(incr);
 
         }

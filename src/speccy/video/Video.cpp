@@ -340,6 +340,38 @@ static bool s_lpRefused = false;       // the driver said no for this DS80 sessi
 static int  s_lpIdle = 0;              // frames without a mid-frame write
 static void lpalRecord(uint8_t idx, uint8_t profi_color);   // defined after the border geometry
 
+// Palette-aware pair table state (ds80AwareBuild, after init_profi_pair_lookup).
+static bool     s_awareOn = false;                // profi_pair_lookup is the aware table
+static uint16_t s_awareMut = 0;                   // cells a row effect keeps changing (ds80MutTick)
+static uint16_t s_awareShared = 0;                // cells merged with another one (log only)
+static volatile uint16_t s_lpWrote = 0;           // cells written mid-frame this frame (lpalRecord)
+static uint16_t s_lpWrotePrev = 0;                // ... the frame before
+static uint8_t  s_mutAge[16];                     // frames a cell stays in s_awareMut
+static uint8_t  s_awareCanon[16];                 // each cell's class representative
+static uint8_t  s_awareRebuilds = 0;              // recent rebuilds forced under the row palette
+static uint8_t  s_awareCalm = 0;                  // frames since the last one (decays the count)
+static bool     s_awareGaveUp = false;            // ... too many: static for this session
+static void ds80PairPrepare(bool active, const uint32_t* pal, const uint8_t* lut);
+static bool ds80AwareCurrent(const uint32_t* pal);
+// Once per frame (profiPaletteApplyPending): a cell is a row-effect cell while it was
+// written mid-frame on two frames in a row within the last 50 frames. A one-time palette
+// load mid-frame (a new screen) never makes one: those stay merged by colour (hw
+// 2026-11-29, profi515v5: every SPACE marked cells for good, until 15 classes no
+// longer fit and the dots came back).
+static void ds80MutTick() {
+    const uint16_t w = s_lpWrote;
+    s_lpWrote = 0;
+    const uint16_t again = w & s_lpWrotePrev;
+    s_lpWrotePrev = w;
+    uint16_t mut = 0;
+    for (int i = 0; i < 16; i++) {
+        if ((again >> i) & 1) s_mutAge[i] = 50;
+        else if (s_mutAge[i]) s_mutAge[i]--;
+        if (s_mutAge[i]) mut |= (uint16_t)(1u << i);
+    }
+    s_awareMut = mut;
+}
+
 static bool lpalDriver(bool on) {
 #ifdef VGA_HDMI
     extern bool SELECT_VGA;
@@ -371,6 +403,7 @@ static __attribute__((noinline)) void profi_ds80_driver_set(bool active, const u
     // under the row palette: the driver's two table sets would disagree.
     lpalOff();
     if (!active) s_lpRefused = false;   // a new DS80 session may try again
+    ds80PairPrepare(active, palette16, pair_lut);   // before the CRT stage swaps palette16
 #ifdef VGA_HDMI
     extern bool SELECT_VGA;
     // Run the DS80 palette through the CRT colour stage here rather than at the
@@ -496,6 +529,7 @@ void VIDEO::profiPaletteApplyPending() {
     // palette port — refreshing from profi_palette_live here would replace the
     // machine's own ZX palette with Profi's.
     if (timex_hires_live || bl_pair_live || sam_pair_live) { profi_palette_dirty = false; return; }
+    ds80MutTick();
     if (s_lpOn) {
         // Row palette: the rows the beam did not reach since the last write carry
         // nothing this frame; the next frame starts from the palette as it is now.
@@ -509,7 +543,21 @@ void VIDEO::profiPaletteApplyPending() {
             // per-frame palette, which gets the CRT mask back.
             lpalOff();
             if (profi_ds80_active) profi_palette_dirty = true;
+        } else if (!ds80AwareCurrent(profi_palette_live)) {
+            // The colour-class pair table is not the one this palette wants (a new
+            // palette, a row effect started or stopped on a cell): rebuild and push
+            // it whole; the row palette restarts at the next mid-frame write. A guest
+            // that keeps reshaping the classes under LPAL (a fade with row effects)
+            // would lose its rows on every push: 8 rebuilds without 25 quiet frames
+            // between them and the static table stays (one less per 25 quiet frames,
+            // so a user flipping screens now and then never gets there).
+            if (++s_awareRebuilds > 8) s_awareGaveUp = true;
+            s_awareCalm = 0;
+            profi_ds80_driver_set(true, profi_palette_live, &profi_pair_lookup[0][0]);
+            profi_palette_dirty = false;
+            return;
         } else {
+            if (s_awareRebuilds && ++s_awareCalm >= 25) { s_awareCalm = 0; s_awareRebuilds--; }
             __sync_synchronize();
 #ifdef VGA_HDMI
             extern bool SELECT_VGA;
@@ -520,8 +568,8 @@ void VIDEO::profiPaletteApplyPending() {
             return;
         }
     }
-    if (profi_palette_dirty && profi_ds80_active
-        && !profi_ds80_activate_pending && !profi_ds80_deactivate_pending) {
+    if (profi_ds80_active && !profi_ds80_activate_pending && !profi_ds80_deactivate_pending
+        && (profi_palette_dirty || !ds80AwareCurrent(profi_palette_live))) {
         profi_ds80_driver_set(true, profi_palette_live, &profi_pair_lookup[0][0]);
         profi_palette_dirty = false;
     }
@@ -564,14 +612,16 @@ extern "C" bool hdmi_mode_uses_x3(int mode);
 extern volatile uint32_t gmx_render_us, gmx_render_lines;   // defined with gmxRenderLine
 #endif
 static uint32_t profi_pair_gen = 1;   // bumped whenever profi_pair_lookup is rebuilt
-static void init_profi_pair_lookup() {
+// The slots a pair may use (safe[], returns how many) and the static table's merge knobs.
+static int pairSafeSlots(int* safe, int& p8_inks, bool& reserve_di) {
     // safe[]: all slots except 240..244 (sync/scanline) and 255 (border) → 250 slots.
     // With HDMI audio the Data Island machinery owns 40 more indices (184..199 =
     // DI data set 2, 216..239 = preambles/guards/data set 0 — see hdmi.c), so
     // pair_lut must avoid them → 210 slots; the bright-ink × bright-paper merges
     // below free exactly the difference (40 extra merges). VGA video or any
     // non-HDMI audio driver keeps the full 250-pair palette.
-    bool reserve_di = false, reserve_x3 = false;
+    bool reserve_x3 = false;
+    reserve_di = false;
 #if defined(VGA_HDMI) && HDMI_HSTX < 2
     // The HSTX command-expander build keeps its islands in the line buffer, so the
     // pair table has all 250 slots whatever the audio driver.
@@ -583,8 +633,13 @@ static void init_profi_pair_lookup() {
     // Five more merges: paper 8 -> 0 for inks 6..10 as well.
     reserve_x3 = !SELECT_VGA && hdmi_mode_uses_x3(VIDEO::video_mode);
 #endif
-    const int p8_inks = reserve_x3 ? 10 : 5;
-    int safe[256], ns = 0;
+#if HOST_BUILD
+    // Host bench: PICOSPECCY_PAIR_DI=1 models the board's HDMI-audio slot diet (210 slots).
+    if (getenv("PICOSPECCY_PAIR_DI")) reserve_di = true;
+    // PICOSPECCY_PAIR_STATIC=1: no palette-aware table (ds80PairPrepare), for A/B.
+#endif
+    p8_inks = reserve_x3 ? 10 : 5;
+    int ns = 0;
     for (int i = 0; i < 256; i++) {
         if (i >= 240 && i <= 244) continue;
         if (i == 255) continue;
@@ -592,6 +647,13 @@ static void init_profi_pair_lookup() {
         if (reserve_di && ((i >= 184 && i <= 199) || (i >= 216 && i <= 239))) continue;
         safe[ns++] = i;  // ns == 250 (210 with reserve_di)
     }
+    return ns;
+}
+
+static void init_profi_pair_lookup() {
+    int safe[256], p8_inks;
+    bool reserve_di;
+    pairSafeSlots(safe, p8_inks, reserve_di);
     bool assigned[16][16] = {};
     int slot_idx = 0;
     for (int ink = 0; ink < 16; ink++) {
@@ -617,6 +679,126 @@ static void init_profi_pair_lookup() {
     }
     // slot_idx == 250 here (210 with reserve_di)
     profi_pair_gen++;   // derived tables (the ATM EGA byte LUT) rebuild on the next use
+    s_awareOn = false;  // the static table again (ds80PairPrepare may rebuild over it)
+    s_awareShared = 0;
+}
+
+// ── Palette-aware pair table for the Profi guest in DS80 (2026-11-28) ──────────────
+// The static table above merges pairs by INDEX (bright-on-bright -> base paper with
+// HDMI audio), which loses the right pixel whatever the palette holds. A guest palette
+// often has equal entries (profi515v5: 12..15 all white -> 13 colours, 169 pairs for
+// 210 slots), so the pairs are allocated per COLOUR class instead: indices with the
+// same colour share their slots, every class pair gets its own slot, nothing is lost.
+// Only when the classes do not fit (k*(k-1) > slots - 16) the static table stays.
+// Diagonal slots ([c][c]: border, LEDs, OSD dots, slot 0 = black) are always the static
+// ones. Cells a row effect keeps changing mid-frame (two frames in a row, ds80MutTick)
+// are kept out of the merging (s_awareMut): a merged cell changed on some rows would
+// recolour its twins there. Every frame end checks the table against the palette
+// (ds80AwareCurrent), under the row palette too.
+// A table switch re-encodes the framebuffer in place (old slot -> its first pair ->
+// new slot), so the frame on screen never decodes through the wrong table.
+// Each cell's class representative (the first cell with its colour; LPAL cells alone).
+static int ds80Classes(const uint32_t* pal, uint8_t* canon, int* reps) {
+    int k = 0;
+    for (int i = 0; i < 16; i++) {
+        canon[i] = (uint8_t)i;
+        if (!((s_awareMut >> i) & 1))
+            for (int j = 0; j < i; j++)
+                if (!((s_awareMut >> j) & 1) && ((pal[j] ^ pal[i]) & 0x00FFFFFF) == 0) {
+                    canon[i] = (uint8_t)j;
+                    break;
+                }
+        if (canon[i] == i) reps[k++] = i;
+    }
+    return k;
+}
+
+// The Profi guest palette is what is being pushed (not a menu / another pair mode).
+static bool ds80AwareWanted(const uint32_t* pal) {
+#if HOST_BUILD
+    if (getenv("PICOSPECCY_PAIR_STATIC")) return false;
+#endif
+    return pal == VIDEO::profi_palette_live && Config::arch == A_PROFI && !s_awareGaveUp
+        && !profi_palette_ui_saved_valid && !VIDEO::timex_hires_live
+        && !VIDEO::bl_pair_live && !VIDEO::sam_pair_live;
+}
+
+static bool ds80AwareBuild(const uint32_t* pal) {
+    int safe[256], p8_inks;
+    bool reserve_di;
+    const int ns = pairSafeSlots(safe, p8_inks, reserve_di);
+    uint8_t canon[16];
+    int reps[16];
+    const int k = ds80Classes(pal, canon, reps);
+    bool diag[256] = {};
+    for (int c = 0; c < 16; c++) diag[VIDEO::profi_pair_lookup[c][c]] = true;
+    int pool[256], np = 0;
+    for (int i = 0; i < ns; i++) if (!diag[safe[i]]) pool[np++] = safe[i];
+    if (k * (k - 1) > np) return false;
+    uint8_t off[16][16];
+    int n = 0;
+    for (int a = 0; a < k; a++)
+        for (int b = 0; b < k; b++)
+            if (a != b) off[reps[a]][reps[b]] = (uint8_t)pool[n++];
+    uint16_t shared = 0;
+    for (int x = 0; x < 16; x++)
+        if (canon[x] != x) shared |= (uint16_t)((1u << x) | (1u << canon[x]));
+    for (int x = 0; x < 16; x++)
+        for (int y = 0; y < 16; y++) {
+            if (x == y) continue;                  // own diagonal slot, static
+            const int ca = canon[x], cb = canon[y];
+            VIDEO::profi_pair_lookup[x][y] = (ca == cb) ? VIDEO::profi_pair_lookup[ca][ca]
+                                                        : off[ca][cb];
+        }
+    for (int i = 0; i < 16; i++) s_awareCanon[i] = canon[i];
+    s_awareShared = shared;
+    return true;
+}
+
+// The table in force is the one a push of pal would build now. Checked at every frame
+// end under the row palette, which never pushes on its own: without it the guest's
+// first (mid-frame) palette kept the static table until LPAL went idle (~2 s, hw).
+static bool ds80AwareCurrent(const uint32_t* pal) {
+    if (!ds80AwareWanted(pal)) return !s_awareOn;
+    uint8_t canon[16];
+    int reps[16], safe[256], p8_inks;
+    bool reserve_di;
+    const int k = ds80Classes(pal, canon, reps);
+    const int ns = pairSafeSlots(safe, p8_inks, reserve_di);
+    if (k * (k - 1) > ns - 16) return !s_awareOn;         // would stay static
+    return s_awareOn && !memcmp(canon, s_awareCanon, 16);
+}
+
+// Called by profi_ds80_driver_set before every push with the standard table.
+static void ds80PairPrepare(bool active, const uint32_t* pal, const uint8_t* lut) {
+    if (!active) {
+        if (s_awareOn) { init_profi_pair_lookup(); s_awareOn = false; }
+        s_awareMut = 0; s_awareShared = 0; s_lpWrote = 0; s_lpWrotePrev = 0;
+        for (int i = 0; i < 16; i++) s_mutAge[i] = 0;
+        s_awareRebuilds = 0; s_awareCalm = 0; s_awareGaveUp = false;
+        return;
+    }
+    if (lut != &VIDEO::profi_pair_lookup[0][0]) return;     // SAM's own table etc.
+    const bool want = ds80AwareWanted(pal);
+    if (!want && !s_awareOn) return;                // the static table is already there
+    uint8_t old[256];
+    memcpy(old, &VIDEO::profi_pair_lookup[0][0], 256);
+    init_profi_pair_lookup();
+    s_awareOn = want && ds80AwareBuild(pal);
+    if (!s_awareOn) s_awareShared = 0;
+    const uint8_t* now = &VIDEO::profi_pair_lookup[0][0];
+    if (!profi_ds80_active || !VIDEO::vga.frameBuffer || !memcmp(old, now, 256)) return;
+    uint8_t t[256];
+    bool seen[256] = {};
+    for (int i = 0; i < 256; i++) t[i] = (uint8_t)i;
+    for (int i = 0; i < 256; i++)
+        if (!seen[old[i]]) { seen[old[i]] = true; t[old[i]] = now[i]; }
+    for (int y = 0; y < (int)VIDEO::vga.yres; y++) {
+        uint8_t* row = (uint8_t*)VIDEO::vga.frameBuffer[y];
+        if (row) for (int x = 0; x < (int)VIDEO::vga.xres; x++) row[x] = t[row[x]];
+    }
+    Debug::log("[DS80] pair table %s (merged cells %04X, LPAL cells %04X)",
+               s_awareOn ? "by colour" : "static", (unsigned)s_awareShared, (unsigned)s_awareMut);
 }
 
 bool VIDEO::isProfiDS80() {
@@ -1495,7 +1677,7 @@ static int ds80_vis_r0 = 0, ds80_vis_r1 = 1 << 30;
 static bool ds80_pad_black = false;
 
 // One #7E write into the row table (see s_lpRows). The beam's fb row: border col 0
-// of row 0 is at tStatesBorder, line phase 10 (Update_Border_DS80); a write in the
+// of row 0 is at tStatesBorder, line phase 13 (Update_Border_DS80); a write in the
 // first 88 T of a line holds for that line, a later one from the next (the Palette
 // Test writes at phases 12 and 177 — both in h-blank, both meant for the next pixels).
 // Flash: once per DS80 session. The driver starts from the palette it holds (the
@@ -1527,9 +1709,10 @@ static __attribute__((noinline)) bool lpalStart(int yres) {
 IRAM_ATTR __attribute__((noinline)) static void lpalRecord(uint8_t idx, uint8_t profi_color) {
     if (!ds80_border_geom || s_lpRefused || !VIDEO::vga.frameBuffer) return;
     const int yres = (int)VIDEO::vga.yres;
-    const int32_t rel = (int32_t)CPU::tstates - ((int32_t)VIDEO::tStatesBorder - 10) + 104;
+    const int32_t rel = (int32_t)CPU::tstates - ((int32_t)VIDEO::tStatesBorder - 13) + 104;
     int row = rel < 0 ? 0 : rel / TSTATES_PER_LINE_PROFI_DS80;
     if (row >= yres) return;            // below the picture: it is the next frame's base
+    s_lpWrote |= (uint16_t)(1u << (idx & 15));   // ds80MutTick: a row effect on this cell?
     if (!s_lpOn && !lpalStart(yres)) return;
     const uint8_t bx0 = VIDEO::profi_bx0_latch & 1;
     const uint16_t e = (uint16_t)(((idx & 15) << 9) | (((profi_color >> 5) & 7) << 6)
