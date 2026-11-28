@@ -109,6 +109,8 @@ void hdmi_audio_health_snapshot(uint32_t* und, uint32_t* skip, uint32_t* dup, ui
 }
 void hdmi_audio_clock_stats(uint32_t* pix, uint32_t* n, uint32_t* cts) { *pix = *n = *cts = 0; }
 bool hdmi_audio_meter(uint32_t* pops, uint32_t* cr, uint32_t* cap) { *pops = *cr = *cap = 0; return false; }
+void hdmi_audio_session_tick(uint32_t) {}
+void hdmi_audio_session_stats(uint32_t out[10]) { for (int i = 0; i < 10; i++) out[i] = 0; }
 void hdmi_video_stats(const char** backend, unsigned* dma) { *backend = "SDL2 (host)"; *dma = 0; }
 void hdmi_live_mode(struct video_mode_t* out) { memset(out, 0, sizeof(*out)); }
 bool hdmi_mode_uses_x3(int) { return false; }

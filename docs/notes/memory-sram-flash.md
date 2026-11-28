@@ -188,6 +188,14 @@ scratch tag is trusted: uptime, the UART console tag, the +3 and SAM disk auto-s
   GCC 13 overflows flash / SCRATCH_X / the overlay windows; the pinned 14.2 could not be
   fetched here. First thing on hw: does the board come back at all; the log must show
   `main: entry ... warm=1` and `main: warm restart at N MHz`.
+- **hw-confirmed 2026-11-28 (DVp2w):** the board comes back warm (`warm=1`, `chip_reset=RUN`,
+  `flash/VREG/PLL kept`) on eLeMeNt AA-SRAM + Shift+R, eLeMeNt <-> Pentagon / 48K menu switches.
+  Owner: it still LOOKED like a full reboot because the boot's "Hold R / Hold S" factory-reset
+  window came up. That window is now skipped when `board_warm_boot()` (power-on and F12 keep
+  it); `esp_settings_reboot()` logs `settings reboot called from <addr>` (symbolize the caller)
+  and `[powerCycle]` names the layout test that fired. hw-confirmed 2026-11-28 (DVp2w,
+  `debug/DVp2w-warmquiet-1.1.4`): `factory-reset: skipped (warm restart)` on AA-SRAM on/off
+  + Shift+R, eLeMeNt -> 48K, a 48K menu settings commit; the cold boot still shows the window.
 - Step 2 (not done): keep the video running across it — video driver state in a
   section the restart does not touch, the framebuffer outside the heap, core1 in a
   video-only loop meanwhile, the DMA/PIO/IRQ claims re-marked on the warm path.

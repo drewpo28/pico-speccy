@@ -548,6 +548,8 @@ void OSD::esp_warm_reset() {
 // does anything when the saved config cannot be compared (no card). The comparison
 // reads storage.nvs, so it also sees what a profile load or a .pss merge wrote there.
 void OSD::esp_settings_reboot() {
+    // The caller names the setting that wanted setup(): symbolize it against the ELM.
+    Debug::log("settings reboot called from %p", __builtin_return_address(0));
     if (FileUtils::fsMount && !Config::hwKeysChanged()) esp_warm_reset();
     Debug::log("settings reboot: video / overclock settings changed -> full reboot");
     esp_hard_reset();

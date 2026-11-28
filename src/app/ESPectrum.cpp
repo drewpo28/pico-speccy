@@ -4760,7 +4760,12 @@ void ESPectrum::loop() {
   //  - After FR_PROMPT_DELAY_US we draw a centered "Hold R / Hold M" hint
   //    so the user knows the window is open and holds long enough. A fast PS/2 hold
   //    is caught before the delay, so a normal reset never flashes the prompt.
-  {
+  // Not on a warm restart (app/WarmBoot.h): that is a settings reboot the user did
+  // not ask for as a reboot, and it must not look like one (owner 2026-11-28). The
+  // window belongs to power-on and F12, which go through the chip reset.
+  if (board_warm_boot()) {
+      Debug::log("factory-reset: skipped (warm restart)");
+  } else {
       extern void repeat_me_for_input();
       auto Kbd = PS2Controller.keyboard();
 
@@ -5022,7 +5027,7 @@ void ESPectrum::loop() {
         MachineSwitch::powerCycle();
       } else {
         if (Elm::rebootWanted()) {    // AA-SRAM, esxDOS, DMA, UART: laid out by setup()
-          Debug::log("[ELM] a boot-time item changed in the SetUp (AA-SRAM / divSD / DMA / UART): rebooting the board");
+          Debug::log("[ELM] a boot-time item changed in the SetUp (AA-SRAM / divSD / DMA / UART): settings restart");
           Config::save();
           OSD::esp_settings_reboot(); // never returns
         }

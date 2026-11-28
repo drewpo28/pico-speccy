@@ -530,12 +530,17 @@ void powerCycle() {
     if (arch == A_ELM) Elm::powerUpPrep();
     // The page backing is decided once in setup(); if it does not match the running
     // machine any more, only setup() can fix it. Same tests as commit() above.
-    if ((arch == A_ELM && Elm::rebootWanted()) ||
-        (arch == A_NEXT) != MemESP::nextRamReady ||
+    // The restart is OSD::esp_settings_reboot(): the warm one (chip not reset) unless
+    // the video / overclock keys changed — the log line names which test fired.
+    const char* why =
+        (arch == A_ELM && Elm::rebootWanted())             ? "eLeMeNt boot-time item (AA-SRAM / divSD / DMA / UART)" :
+        (arch == A_NEXT) != MemESP::nextRamReady            ? "Next RAM layout" :
         (butter_psram_size() == 0 &&
-         (arch == A_PROFI) != (MemESP::ram[56].memType() == mem_type_t::POINTER)) ||
-        Config::wantedPages(arch, romset) != MEM_PG_CNT) {
-        Debug::log("[powerCycle] memory layout differs from setup(): full reboot");
+         (arch == A_PROFI) != (MemESP::ram[56].memType() == mem_type_t::POINTER)) ? "Profi SRAM layout" :
+        Config::wantedPages(arch, romset) != MEM_PG_CNT     ? "page strip length" : nullptr;
+    if (why) {
+        Debug::log("[powerCycle] %s differs from setup() (pages %u -> %u): settings restart",
+                   why, (unsigned)MEM_PG_CNT, (unsigned)Config::wantedPages(arch, romset));
         OSD::esp_settings_reboot();   // never returns
     }
     ESPectrum::powerOnRamFill(arch, romset);
