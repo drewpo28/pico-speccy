@@ -2321,8 +2321,35 @@ page-0 window + `hobbit_*` hooks in MemESP): nothing of it was kept.
     26 ms in some windows, absent in others; `MemESP::writebyte` (FLASH, wrBytes' per-byte fallback "under the
     window") ~14 %; `Hgfx::writeVramRun` (FLASH, byteAppend per byte into 32-byte Q_BYTES runs) ~12 %; `fdmaRun` 4 %;
     `splitReadCold` / `rdPtr` (flash) ~4 %. So the work frame is an FDMA into the HGFX VRAM window (kind W_VRAM):
-    core1 cannot drain 32-byte runs as fast as they come, and wrRun refuses the RAM copy under the window (why not
-    yet checked: a < #4000, wr_overlay_mask, or a page under 0x11000000). NOT fixed.
+    core1 cannot drain 32-byte runs as fast as they come, and wrRun refuses the RAM copy under the window.
+  - Round 3 (2026-11-28, host-checked, NOT hw-tested, `debug/DVp2w-elm-rows1-1.1.4`, build 18:54:44). Bench
+    (`PICOSPECCY_ELMLOG`): a work frame = ~190 FDMAs `par=00 len=#48/#80/#A0 d=#2000 sb=2/4 ss=0 db=4 ds=#1C`
+    (4-byte rows 32 apart) into the VRAM window at #2000, one pass per plane (HGFX reg 04 = 01,02,04..FF) =
+    ~6 000 rows / ~24 KB. wrRun refused because d < #4000. Changes: (1) wrRun allows #0000-#3FFF unless
+    divMMC / the ALF cart / Next ROM (= writebyte's own low rules); (2) writeVramRun appends spans
+    (memcpy into s_bData) instead of byteAppend per byte; (3) `fdmaVramRows` (flash, one call a transfer):
+    plain source in one run and one slot with no window pages, every dest row inside one 256-byte page of a
+    W_VRAM window, FD_SLOW(4)'s mask / COPY-latch rules, no host overlap -> per row writeVramRun + wrBytes.
+    Host A/B switch `PICOSPECCY_ELM_NOROWS=1`; `[FDROWS]` counts. Bench: 98 K transfers (34 rows avg) take it,
+    ELMCHK 0 bad, play frames 7000-11000 byte-identical to NOROWS (12000: the game clock 1 tick apart =
+    run-to-run noise), host c0 top 1/8 frames -6 % (flash costs nothing on the host). Cost: .elmovl +40 B
+    (fdmaRun +32, a veneer), .data 0.
+    hw rows1 (log `...11_28.18.57.58.932`): NO gain, neg 7..14/60, worst cpu 32-45 ms. rows1-prof (`...19.05.53.412`):
+    flash writebyte gone, the queue-full spin in runFlushHot 26 -> 40 % = core1 is the limit.
+    rows1-perf (`...19.12.16.522`): `c1 engine` 4.8-5.3 ms/fr avg (~37 ms over each work frame), draw ~8 ms,
+    qdepth max 4096 (queue full 22-31 K times / 60 f), `runs 3/fr` = execBytes' fast path almost never ran.
+  - Round 4 (2026-11-28, hw-confirmed 2026-11-28 on DVp2w with `-perf-`, uncommitted;
+    `debug/DVp2w-elm-rows2-1.1.4` 19:21:55 + `-perf-` 19:26:27):
+    the cause is the clip window - NETHER draws its map with VP = #0E (bit 3), and execBytes sent ANY VP bit 3
+    run to per-byte execVram (inWindow + pxPlanar per pixel). Now execBytes takes the window once a run
+    (`clipRect`, flash): rows outside skip (dirtyRow kept), bytes wholly inside put8, a row chunk across an edge
+    `execBytesEdge` (flash: put8 inside, execVram on the edge byte). Bench ELMCHK (execBytes vs per-byte execVram
+    on the same buffer) 6.0 M runs to frame 13000, 0 bad. Cost: .dmaovl +192 B (0x1EB8 -> 0x1F78 of 0x2000; the
+    first in-line version overflowed the window), .data / .elmovl 0.
+    hw (log `...11_28.19.45.13.308`, rows2-perf): worst cpu 32-45 -> 20.0-20.6 ms, worst idle -14..-19 ->
+    -1.2..-1.9 ms, c1 engine 5.0 -> 1.8-2.1 ms/fr, draw 8 -> 4.6 ms, runs 3 -> ~1000/fr, qdepth max ~1.2 K,
+    queue full 0, PERF cpu max 38 -> 20.5 ms, realFPS 48.6-48.9. neg stays 7-8/60, but each work frame is now
+    only ~1.5 ms over the 20 ms period (el ~21.8 ms = cpu 20.3 + mix ~1.1).
   - Left: the #0C68 busy poll could be skipped to Hgfx::g_busyUntil (~520 x 31 T, small on hw now that it is in the
     loop's nx_ed fast IN).
 

@@ -971,15 +971,52 @@ ELM_HOT static void execVram(uint16_t off, uint8_t v, bool wasRead, uint16_t src
 static volatile uint32_t s_pRuns, s_pRunBytes;         // core1
 #endif
 
+// execBytes' clip window (VP bit 3) as x0, x1, y0, y1, narrowed from the screen; inWindow's
+// rules. Flash, like execBytesEdge: .dmaovl is full and both run once per run / edge row.
+static __attribute__((noinline)) void clipRect(int* c) {
+    const int wx = e16(REG_WX), wy = e16(REG_WY), ww = e16(REG_WW), wh = e16(REG_WH);
+    if (ww <= 0 || wh <= 0 || wx >= s_w || wy >= s_h || wx + ww <= 0 || wy + wh <= 0) return;   // limits nothing
+    if (wx > c[0]) c[0] = wx;
+    if (wx + ww < c[1]) c[1] = wx + ww;
+    if (wy > c[2]) c[2] = wy;
+    if (wy + wh < c[3]) c[3] = wy + wh;
+}
+// One row chunk of execBytes across a clip edge (y inside the window, 8 bpp, no COPY):
+// a byte wholly inside takes put8, one across the edge execVram, one outside nothing.
+static __attribute__((noinline)) void execBytesEdge(uint16_t off, const uint8_t* p, uint32_t c, int y, int x,
+                                                    int cx0, int cx1, bool wasRead) {
+    const uint8_t pm = s_e[REG_MODE], m = s_e[REG_MASK];
+    const uint32_t i8 = s_e[REG_INDEX] * 0x01010101u, p8 = s_e[REG_PAPER] * 0x01010101u;
+    const uint32_t* nib = s_hot->nib;
+    uint8_t* row = rowOf(dstE(), y);
+    dirtyRow(rowAbs(dstE(), y));
+    for (uint32_t i = 0; i < c; i++) {
+        const int bx = x + (int)i * 8;
+        if (bx + 8 <= cx0 || bx >= cx1) continue;
+        if (bx < cx0 || bx + 8 > cx1) { execVram((uint16_t)(off + i), p[i], wasRead, 0xFFFF); continue; }
+        uint8_t* d = row + bx;
+        const uint32_t bl = nib[p[i] >> 4], bh = nib[p[i] & 15];
+        if (pm == 0) { if (p[i]) put8(d, i8, i8, bl, bh, m); }
+        else put8(d, (i8 & bl) | (p8 & ~bl), (i8 & bh) | (p8 & ~bh), ~0u, ~0u, m);
+    }
+}
+
 // A run of plain writes: the row, the masks and the colours once per row chunk, then
 // two word stores a byte.
 ELM_HOT static void execBytes(uint16_t off, const uint8_t* p, uint32_t n, bool wasRead) {
     if (!s_buf) return;
     const uint8_t pm = s_e[REG_MODE];
-    if (s_bpp != 8 || (s_e[REG_VP] & 8) || (pm == 1 && wasRead)) {
+    if (s_bpp != 8 || (pm == 1 && wasRead)) {
         for (uint32_t i = 0; i < n; i++) execVram((uint16_t)(off + i), p[i], wasRead, 0xFFFF);
         return;
     }
+    // The clip window (VP bit 3, inWindow) once per run instead of per pixel: NETHER draws
+    // its map through it, ~24 KB a work frame that went byte by byte through execVram and
+    // pixel by pixel through inWindow (hw PERF 2026-11-28: runs 3/fr, c1 engine ~37 ms
+    // over the work frame). A byte wholly inside takes put8, one across an edge execVram.
+    int clip[4] = { 0, s_w, 0, s_h };
+    if (s_e[REG_VP] & 8) clipRect(clip);
+    const int cx0 = clip[0], cx1 = clip[1], cy0 = clip[2], cy1 = clip[3];
 #if PERF_TRACE
     s_pRuns = s_pRuns + 1; s_pRunBytes = s_pRunBytes + n;
 #endif
@@ -992,7 +1029,11 @@ ELM_HOT static void execBytes(uint16_t off, const uint8_t* p, uint32_t n, bool w
         const uint32_t col = off % (uint32_t)bpl, room = (uint32_t)bpl - col, c = n < room ? n : room;
         const int row = linear ? off / bpl : zxRow(off);
         const int y = row + e16(REG_OY), x = (int)col * 8 + e16(REG_OX);
-        if (y >= 0 && y < s_h && x >= 0 && x + (int)c * 8 <= s_w) {
+        if (y < cy0 || y >= cy1) {                     // the whole row outside: execVram draws none of it
+            if (y >= 0 && y < s_h) dirtyRow(rowAbs(dstE(), y));
+        } else if (x < cx0 || x + (int)c * 8 > cx1) {  // across a window edge: byte by byte (flash)
+            execBytesEdge(off, p, c, y, x, cx0, cx1, wasRead);
+        } else if (x >= 0 && x + (int)c * 8 <= s_w) {
             s_use[dstE()] = s_use[dstE()] + 16 * c;
             dirtyRow(rowAbs(dstE(), y));
             uint8_t* d = rowOf(dstE(), y) + x;
@@ -1130,7 +1171,20 @@ void copyRun(uint16_t off, uint16_t src, uint32_t n) {
 // caller (fdmaRun) is flash, and the window had no room for its 200 B (2026-11-17).
 void writeVramRun(uint16_t off, const uint8_t* p, uint32_t n) {
     s_fbDirty = true;
-    if (queued()) for (uint32_t i = 0; i < n; i++) byteAppend((uint16_t)(off + i), p[i], false);
+    if (queued()) {
+        // byteAppend a span at a time (NETHER: ~6 000 rows of 4 bytes a work frame, hw 2026-11-28).
+        while (n) {
+            if (!(s_bLen && s_bLen < BRUN_MAX && off == (uint16_t)(s_bOff + s_bLen) && !s_bRead)) {
+                runFlush();
+                s_bOff = off; s_bRead = false; s_bLen = 0;
+            }
+            uint32_t c = BRUN_MAX - s_bLen;
+            if (c > n) c = n;
+            memcpy((uint8_t*)s_bData + s_bLen, p, c);
+            s_bLen = (uint8_t)(s_bLen + c);
+            off = (uint16_t)(off + c); p += c; n -= c;
+        }
+    }
     else if (s_buf) ELM_DIRECT("bytes", off, n, execBytes(off, p, n, false),
                                for (uint32_t i = 0; i < n; i++) execVram((uint16_t)(off + i), p[i], false, 0xFFFF));
 }

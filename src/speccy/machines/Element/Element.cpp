@@ -410,7 +410,12 @@ static inline bool rdRun(uint16_t a, uint8_t* buf, uint32_t c) {
 static inline bool wrRun(uint16_t a, const uint8_t* buf, uint32_t c) {
     const uint8_t slot = a >> 13;
     uint8_t* p = MemESP::ramCurrent[slot];
-    if (a < 0x4000 || Config::numMemWriteBP || ((MemESP::wr_overlay_mask >> slot) & 1) ||
+    // Below #4000 MemESP::writebyte has three rules of its own (divMMC, the ALF cart, Next ROM);
+    // without them a page there is stored like any other (NETHER: FastDMA rows into its VRAM
+    // window at #2000, ~24 KB a work frame of flash writebyte calls, hw 2026-11-28).
+    if ((a < 0x4000 && (MemESP::divmmc_mapped || MemESP::ramCurrent[0] == g_alfWindow ||
+                        ((MemESP::next_rom_mask >> slot) & 1))) ||
+        Config::numMemWriteBP || ((MemESP::wr_overlay_mask >> slot) & 1) ||
         (uintptr_t)p < 0x11000000u) return false;
     cpy(p + (a & 0x1FFF), buf, c);
     *mem_desc_t::bank_dirty[slot] = true;
@@ -737,6 +742,56 @@ static void fdWrite(uint32_t a, bool uram, uint8_t v) {
     busWrite((uint16_t)a, v);
 }
 
+// The FastDMA's rows into the VRAM window, a plain source in one piece: nr rows of dbatch
+// bytes, dbatch + dskip apart - what the piece loop does row by row (writeVramRun, then
+// wrBytes under the window), from one flash call instead of two a row. NETHER draws its
+// map tiles this way, ~190 transfers of #48-#A0 bytes in 4-byte rows (32 apart) once per
+// plane mask = ~6 000 rows a work frame (hw prof 2026-11-28: 30 % of a 33 ms frame in
+// flash per row/per byte). Flash on purpose: .elmovl is full. false = take the piece loop.
+static __attribute__((noinline)) bool fdmaVramRows(uint32_t& s, uint32_t& d, uint32_t len, uint32_t sbatch,
+                                                   uint32_t sskip, uint32_t dbatch, uint32_t dskip) {
+#if HOST_BUILD
+    static const bool off = getenv("PICOSPECCY_ELM_NOROWS") != nullptr;   // bench A/B: the piece loop
+    static uint32_t hits, rows;
+    if (off) return false;
+#endif
+    if (!dbatch || dbatch >= 0x100 || len % dbatch || len > 0x2000) return false;
+    if (sskip && sbatch < len) return false;                       // the source is one run
+    if (!Hgfx::reg(Hgfx::REG_MASK) || (g_elm_vram_rd && s_rdArmed)) return false;   // fdmaRun's FD_SLOW(4)
+    const uint32_t nr = len / dbatch, step = dbatch + dskip;
+    if (s + len > 0x10000 || d + (nr - 1) * step + dbatch > 0x10000) return false;
+    if ((s >> 13) != ((s + len - 1) >> 13) || ((s_hgfxSlots >> (s >> 13)) & 1)) return false;
+    for (uint32_t pg = s >> 8; pg <= (s + len - 1) >> 8; pg++) if (s_r->win[pg]) return false;
+    const uint8_t* sp = rdPtr((uint16_t)s);                         // divMMC, split, read BP
+    if (!sp) return false;
+    for (uint32_t k = 0, da = d; k < nr; k++, da += step) {
+        if ((da & 0xFF) + dbatch > 0x100 || s_r->win[da >> 8] != W_VRAM || (da < 0x4000 && MemESP::divmmc_mapped))
+            return false;
+        // A destination row on the source's bytes: the piece loop's per-byte replicate.
+        const uint8_t* dp = MemESP::ramCurrent[da >> 13] + (da & 0x1FFF);
+        if (dp + dbatch > sp && dp < sp + len) return false;
+    }
+    const uint16_t vbase = (uint16_t)s_r->g[0x021] << 8;
+#if PERF_TRACE
+    const uint32_t tv_ = time_us_32();
+#endif
+    for (uint32_t k = 0, da = d; k < nr; k++, da += step, sp += dbatch) {
+        Hgfx::writeVramRun((uint16_t)(da - vbase), sp, dbatch);
+        wrBytes((uint16_t)da, sp, dbatch);
+    }
+#if PERF_TRACE
+    g_elm_io_us[3] += time_us_32() - tv_;
+    g_elm_io_cnt[3] += len; g_elm_fd_src[3] += nr; g_elm_fd_kind[W_VRAM] += nr;
+#endif
+#if HOST_BUILD
+    rows += nr;
+    if ((++hits & 0x3FFF) == 0) Debug::log("[FDROWS] %u transfers, %u rows", (unsigned)hits, (unsigned)rows);
+#endif
+    s += len + sskip * (len / sbatch);
+    d += nr * step;
+    return true;
+}
+
 ELM_OVL_CODE static void fdmaRun(int set, bool wide24) {   // .elmovl: 2 400 pieces a frame on PF2026, 6.6 ms of flash code (hw 2026-11-18)
 #if PERF_TRACE
     struct FdT_ { uint32_t t0; FdT_() : t0(time_us_32()) {} ~FdT_() { g_elm_io_us[1] += time_us_32() - t0; } } fdT_;
@@ -822,6 +877,8 @@ ELM_OVL_CODE static void fdmaRun(int set, bool wide24) {   // .elmovl: 2 400 pie
             }
         }
     }
+    if (plain && !blit && !fill && !suram && !duram && dbatch < len)
+        blit = fdmaVramRows(s, d, len, sbatch, sskip, dbatch, dskip);
     for (uint32_t i = 0; plain && !blit && i < len; ) {
         const uint32_t sa = s & amask, da = d & amask;
         uint8_t buf[256];
