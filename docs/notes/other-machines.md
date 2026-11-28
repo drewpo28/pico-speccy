@@ -2392,6 +2392,16 @@ distribution). Name in the UI and notes: **Plus D** (owner's request, not "+D").
   PlusD::pageIn 104, exec_nocheck +88, Ports::input +84 / output +48, pageOut 20, two
   flash veneers to portIn/portOut), .bss +32 B, flash +12 KB (8 KB ROM). Every `bl` to
   pageIn from exec_nocheck / fetchOpcode targets 0x2002xxxx. Re-measure with 14.2.
+- **NMI menu key 5 (128K snapshot) waits for Y/N — not a bug** (owner report 2026-11-28
+  "5 does nothing, 3 and 4 work"; hw-confirmed DVp2w 2026-11-28 (owner): 5 then N saved).
+  G+DOS 1a +SYS (loaded at #2000; disasm of Elevator_Action.mgt's copy): 0x2115 decodes
+  the 1-5 row (3 = screen, 4 = 48K, 5 = 128K, A=9); the 128K path (0x219D-0x21F6) writes
+  "BRUCE" at #C000, then loops OUT #7FFD over the banks polling **Y** (#DFFE bit 4 =
+  shadow screen, sets #7FFD bit 3) and **N** (#7FFE bit 3 = normal screen) with no prompt
+  and the border stripes unchanged, so it looks dead. After the key it finds the bank that
+  was at #C000 by the BRUCE tag and saves all 8 banks (`Snap L` type 9, 258 sectors; key 4
+  = type 5). Host bench: Shift+Alt+F10 = NMI, `2100:5:6,2300:N:6` saves; reload of the
+  128K snapshot not checked.
 - Not done: printer output, the snapshot button as a hotkey (an NMI from the usual NMI
   key reaches 0x0066 and pages G+DOS in), DISCiPLE (same G+DOS, other ports), UNI-DOS.
 
