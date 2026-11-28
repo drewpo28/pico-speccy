@@ -2410,6 +2410,16 @@ function by scratchpad `pf.py` (overlay priority .elmovl > .dmaovl > .gsovl). Lo
   drain): a kept bin whose slot did not change is compared with the changed slots only (least distance, then
   least k = hamNearest's answer); a bin on a changed slot is cleared; > 32 changes or no palette before = clear all.
   `PICOSPECCY_HAMCHK=1`: 250 refreshes, 478 530 kept bins, 0 differ from the full search. hamProgram +272 B flash.
+  hw (hamlut-prof, log `...11_28.22.14.58.365`): car worst cpu 26-32 -> 25.6-26.5 ms, the frameEnd wait left
+  the top of core0, hamNearest left core1; core0 now: Z80 18.5 %, chunkyWriteRows 8 %, hamProgram 5.5-7.7 %.
+  Committed de5ed681.
+- Round 2 (2026-11-28, host-checked, NOT hw-tested, `debug/DVp2w-elm-hamcut-1.1.4` 22:07:06 + `-perf-` 22:33:51):
+  hamProgram's re-check, hw PERF 2026-11-24 on PF2026: hist 1.3-1.4 ms, cut 2.7-4.0 ms (300-600 bins, 168
+  boxes). Histogram: the 64 table colours taken once (tableRgb read 3 bytes of s_col in PSRAM per table pixel),
+  rgbBin inline. Cut: fit() keeps each box's best score/axis (HamBox +score +axis); the pick is a scan of the
+  scores instead of weight x extent for every box and axis on every cut. `PICOSPECCY_HAMREF=1`: the old
+  histogram and the old pick alongside, 250 calls 0 differ (HAMCHK still 0 bad). Bench stage times
+  (`PICOSPECCY_HAMTIME`, host us, proportions only): hist 1200, cut 1040, mse 27, live 31, assign 173, lut 45.
   - Left: the #0C68 busy poll could be skipped to Hgfx::g_busyUntil (~520 x 31 T, small on hw now that it is in the
     loop's nx_ed fast IN).
 

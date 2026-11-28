@@ -211,7 +211,7 @@ static struct Ham {
     uint8_t n;                          // slots in use, 0 = the cube
 }* s_ham;
 static volatile bool s_hamCubeLut;      // lut holds the cube tables (hamCubeLutBuild), n = 0
-struct HamBox { uint16_t lo, hi; uint32_t w; uint8_t mn[3], mx[3]; };
+struct HamBox { uint16_t lo, hi; uint32_t w; uint8_t mn[3], mx[3]; uint8_t axis; uint32_t score; };   // score/axis: fit's best cut
 static uint16_t* s_hamTmp;              // counts + bin order, then the boxes: PSRAM
 static uint8_t s_hamHold;
 static uint8_t s_hamLate;               // frames the due re-check has waited for slack (frameSetup)
@@ -2503,7 +2503,17 @@ static void hamLutUpdate(const uint32_t* nrgb, int on, int nn) {
     }
 }
 
+#if HOST_BUILD
+static uint64_t hamNs() { return time_us_64() * 1000u; }   // host: summed over many calls
+static uint64_t s_hamT[8], s_hamTn;
+#define HAMT(k) do { const uint64_t t_ = hamNs(); s_hamT[k] += t_ - s_hamT0; s_hamT0 = t_; } while (0)
+#else
+#define HAMT(k) do {} while (0)
+#endif
 static bool hamProgram(bool force) {
+#if HOST_BUILD
+    uint64_t s_hamT0 = hamNs();
+#endif
     if (!s_ham && (s_ham = (Ham*)tryMalloc(sizeof(Ham))) != nullptr) s_ham->n = 0;
     // The PSRAM fallback: counts, then the packed bins (4 B each), then the boxes.
     if (s_ham && !s_hamTmp)
@@ -2530,15 +2540,45 @@ static bool hamProgram(bool force) {
             uint16_t& v = h[rgbBin((int)(c[x] >> 16), (int)((c[x] >> 8) & 255), (int)(c[x] & 255))];
             if (v != 0xFFFF) v++;
         }
-    } else
-    for (int y = 0; y < s_h; y += 4)
-        hamWalk(rowOf(n0, y), WIDTH, [h](int, uint32_t c) {
-            uint16_t& v = h[rgbBin((int)(c >> 16), (int)((c >> 8) & 255), (int)(c & 255))];
-            if (v != 0xFFFF) v++;
-        });
+    } else {
+        // hamWalk's colours from a table taken once (tableRgb read three bytes of s_col in
+        // PSRAM per table pixel: the histogram was 1.3-1.4 ms of PF2026's re-check, hw 2026-11-24).
+        uint32_t ct[64];
+        for (int i = 0; i < 64; i++) ct[i] = tableRgb(s_col + i * 3);
+        for (int y = 0; y < s_h; y += 4) {
+            const uint8_t* p = rowOf(n0, y);
+            uint32_t c = 0;
+            for (int x = 0; x < WIDTH; x++) {
+                const uint32_t b = p[x], v = (b & 0x3F) << 2;
+                switch (b >> 6) {
+                case 0:  c = ct[b & 0x3F];                break;
+                case 1:  c = (c & 0xFFFF03) | v;          break;
+                case 2:  c = (c & 0x03FFFF) | (v << 16);  break;
+                default: c = (c & 0xFF03FF) | (v << 8);   break;
+                }
+                uint16_t& hv = h[(c >> 20) << 8 | ((c >> 12) & 15) << 4 | ((c >> 4) & 15)];   // rgbBin
+                if (hv != 0xFFFF) hv++;
+            }
+        }
+    }
+#if HOST_BUILD
+    static const bool hamRef = getenv("PICOSPECCY_HAMREF") != nullptr;   // bench: the old passes alongside
+    static uint32_t s_refCalls, s_refBad;
+    if (hamRef && !hrcGiga()) {
+        uint16_t* h2 = (uint16_t*)calloc(HAM_BINS, sizeof(uint16_t));
+        for (int y = 0; y < s_h; y += 4)
+            hamWalk(rowOf(n0, y), WIDTH, [h2](int, uint32_t c) {
+                uint16_t& v = h2[rgbBin((int)(c >> 16), (int)((c >> 8) & 255), (int)(c & 255))];
+                if (v != 0xFFFF) v++;
+            });
+        if (memcmp(h, h2, HAM_BINS * sizeof(uint16_t)) && s_refBad++ < 10) Debug::log("[HAMREF] histogram differs");
+        free(h2);
+    }
+#endif
 #if PERF_TRACE
     tp1 = time_us_32();
 #endif
+    HAMT(0);
     int n = 0;
     for (int b = 0; b < HAM_BINS; b++) n += h[b] != 0;
     if (!n) return false;
@@ -2562,18 +2602,34 @@ static bool hamProgram(bool force) {
             }
         }
         for (int a = 0; a < 3; a++) { x.mn[a] = (uint8_t)ch(mn, a); x.mx[a] = (uint8_t)ch(mx, a); }
+        // The box's best cut, as the pick loop used to work it out for every box on every
+        // cut: the first axis with the largest weight x extent; 0 = cannot be cut.
+        x.score = 0; x.axis = 0;
+        if (x.hi - x.lo >= 2)
+            for (int a = 0; a < 3; a++) {
+                const uint32_t sc = x.w * (uint32_t)(x.mx[a] - x.mn[a]);
+                if (sc > x.score) { x.score = sc; x.axis = (uint8_t)a; }
+            }
     };
     int nb = 1;
     box[0].lo = 0; box[0].hi = (uint16_t)n; fit(box[0]);
     while (nb < 168) {
         int pick = -1; uint32_t score = 0; int axis = 0;
-        for (int k = 0; k < nb; k++) {
-            if (box[k].hi - box[k].lo < 2) continue;
-            for (int a = 0; a < 3; a++) {
-                const uint32_t sc = box[k].w * (uint32_t)(box[k].mx[a] - box[k].mn[a]);
-                if (sc > score) { score = sc; pick = k; axis = a; }
+        for (int k = 0; k < nb; k++)
+            if (box[k].score > score) { score = box[k].score; pick = k; axis = box[k].axis; }
+#if HOST_BUILD
+        if (hamRef) {                    // the old pick: every box, every axis
+            int p2 = -1; uint32_t s2 = 0; int a2 = 0;
+            for (int k = 0; k < nb; k++) {
+                if (box[k].hi - box[k].lo < 2) continue;
+                for (int a = 0; a < 3; a++) {
+                    const uint32_t sc = box[k].w * (uint32_t)(box[k].mx[a] - box[k].mn[a]);
+                    if (sc > s2) { s2 = sc; p2 = k; a2 = a; }
+                }
             }
+            if ((p2 != pick || (pick >= 0 && a2 != axis)) && s_refBad++ < 10) Debug::log("[HAMREF] pick %d/%d vs %d/%d", pick, axis, p2, a2);
         }
+#endif
         if (pick < 0) break;
         HamBox& b = box[pick];
         // The weighted median by level, not by a sort: a channel has 16 levels, so the
@@ -2598,6 +2654,7 @@ static bool hamProgram(bool force) {
 #if PERF_TRACE
     tp2 = time_us_32();
 #endif
+    HAMT(1);
     uint32_t pal[168];
     uint64_t err = 0, tw = 0;
     for (int k = 0; k < nb; k++) {
@@ -2617,6 +2674,7 @@ static bool hamProgram(bool force) {
     // A picture the 168 colours do not hold (a smooth HAM gradient) keeps the cube: its
     // steps show as bands without a full dither. Mean squared error per pixel, RGB.
     const uint32_t mse = tw ? (uint32_t)(err / tw) : 0;
+    HAMT(2);
     const bool useCube = mse > HAM_MAX_MSE;
 #if PERF_TRACE
     tp3 = time_us_32();
@@ -2638,7 +2696,9 @@ static bool hamProgram(bool force) {
     uint8_t* ord = (uint8_t*)s_hot->h; bool* live = (bool*)(ord + 168); bool* taken = live + 168;
     const int on = s_ham->n;
     for (int k = 0; k < 168; k++) { nrgb[k] = k < on ? s_ham->rgb[k] : 0; taken[k] = false; }
+    HAMT(3);
     if (on) hamLiveSlots(live); else for (int k = 0; k < 168; k++) live[k] = false;
+    HAMT(4);
     for (int j = 0; j < nb; j++) ord[j] = (uint8_t)j;
     std::sort(ord, ord + nb, [&](uint8_t a, uint8_t b) { return box[a].w > box[b].w; });
     int nn = on, written = 0, moved = 0;
@@ -2658,12 +2718,21 @@ static bool hamProgram(bool force) {
         nrgb[k] = pal[j]; taken[k] = true; live[k] = true; written++;
         VIDEO::elmPaletteSet(kSlots(k), pal[j]);
     }
+    HAMT(5);
     s_hamWrote = written || force;       // no slot moved: the mapping stands, nothing to redraw
     if (!written && !force) return true;
 #if HOST_BUILD
     if (getenv("PICOSPECCY_ELMLOG")) Debug::log("[ELM] HAM refresh: %d colours, %d slots written, %d live slots moved, %d in use", nb, written, moved, nn);
 #endif
     hamLutUpdate(nrgb, on, nn);
+    HAMT(6);
+#if HOST_BUILD
+    if (hamRef && !(++s_refCalls % 50)) Debug::log("[HAMREF] %u calls, %u differ", s_refCalls, s_refBad);
+    if (getenv("PICOSPECCY_HAMTIME") && !(++s_hamTn % 50))
+        Debug::log("[HAMT] %u calls, us/call: hist %.0f cut %.0f mse %.0f drain %.0f live %.0f assign %.0f lut %.0f", (unsigned)s_hamTn,
+                   s_hamT[0] / 1e3 / s_hamTn, s_hamT[1] / 1e3 / s_hamTn, s_hamT[2] / 1e3 / s_hamTn, s_hamT[3] / 1e3 / s_hamTn,
+                   s_hamT[4] / 1e3 / s_hamTn, s_hamT[5] / 1e3 / s_hamTn, s_hamT[6] / 1e3 / s_hamTn);
+#endif
     memcpy(s_ham->rgb, nrgb, nn * sizeof(uint32_t));
     s_ham->n = (uint8_t)nn;
 #if HOST_BUILD
