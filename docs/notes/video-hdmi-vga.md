@@ -592,6 +592,27 @@ blanking** (fp 16 / hsync 32 / bp 32; CEA 576p has 144).
   owed: the m2p2 CRT converter on `debug/m2p2-{pio,tmds}-h832-1.0.7.uf2` and
   `m2p2-tmds-h832-DFV` — audio in 720x576@50/@75 and 720x480@60/@90 — plus the
   capture card and the Dell on 832.
+- **OPEN 2026-11-28, m2p2 HSTX TMDS, 720x576 (832x620 Pentagon, 48.85 Hz): rare,
+  random ~1 s audio mutes during AY music, picture fine; 640x480 on the same board +
+  TV is clean (owner).** The Speed Test window showed a clean source (11998 pkt/s,
+  q 64..66, und/skip/dup 0, ACR 6144/25200, ISR max 49 us in blank) but it measures
+  ONE second with the OSD up and the guest paused, so it cannot catch a rare event.
+  Added Speed Test "Session" rows (`hdmi_audio_session_tick/_stats`, core0 folds the
+  1 s counters once a second, flash only, ~60 B .bss, ISR untouched): seconds, bad
+  seconds (und/skip/dup), seconds since the last one, totals incl. PCM `hold`, lowest
+  queue depth, worst ISR gap, seconds with a gap > 100 us. Test images
+  `debug/m2p2-ausess-{4MB,16MB}-1.1.4`. Reading: a mute with every total still zero
+  = the source sent a clean stream and the sink muted on its own (non-CEA 48.85 Hz
+  timing is the 720 vs 640 difference); und = core0 producer stall; skip/dup = late
+  line ISR; hold = late emulated frame. NOT hw-tested.
+  Same day, owner: DVp2 HDMI PIO at 720x576 plays clean, so it is HSTX TMDS + 720x576
+  only (same 832x620 timing on PIO is fine -> the sink's tolerance of 48.85 Hz is
+  probably NOT the cause).
+  Then on the ausess build (HEAD 8aece243 + the counters), hw 2026-11-28 m2p2 owner:
+  4 MB and 16 MB, 720x576 at 504 and 252 MHz — no mute heard, Session totals all zero
+  (gap max 51 us at 252, i.e. well inside the 66 us pair). The mutes were heard on an
+  older m2p2 image (which one unknown); not reproduced since. The Session rows stay in
+  for the next report.
 
 ## VGA per-pixel PWM: a runtime setting, on the PIO as well as HSTX (2026-09-23; the HSTX half hw-confirmed on m2p2, the PIO half NOT hw-tested)
 

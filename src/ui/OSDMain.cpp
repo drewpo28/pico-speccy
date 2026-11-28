@@ -8473,6 +8473,20 @@ void OSD::SpeedTestRun(uint8_t st_opt) {
                         (unsigned long)aud_skwhich, (long)aud_skoff,
                         (unsigned long)aud_pcm_hz, (unsigned long)aud_pixel_hz,
                         (unsigned long)aud_n, (unsigned long)aud_cts);
+#if !HDMI_LIVE_AUDIO_DIAG
+                if (aud_on && pos + 160 < OSD_INFO_BUF_SZ) {   // the 1.5 KB page is near full
+                    uint32_t s[10];
+                    hdmi_audio_session_stats(s);
+                    pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos,
+                        " Session : %lu s, bad %lu, last %lu s ago\n"
+                        "   und %lu skip %lu dup %lu hold %lu\n"
+                        "   q min %lu, gap max %lu us, late %lu s\n",
+                        (unsigned long)s[0], (unsigned long)s[5], (unsigned long)s[6],
+                        (unsigned long)s[1], (unsigned long)s[2], (unsigned long)s[3],
+                        (unsigned long)s[4], (unsigned long)s[7], (unsigned long)s[8],
+                        (unsigned long)s[9]);
+                }
+#endif
 #if HDMI_LIVE_AUDIO_DIAG
                 extern uint32_t hdmi_live_pcm_hz, hdmi_live_pkt_hz;
                 extern uint32_t hdmi_live_hold, hdmi_live_und, hdmi_live_skip, hdmi_live_dup;

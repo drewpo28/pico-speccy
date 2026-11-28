@@ -4392,6 +4392,45 @@ void hdmi_audio_health_snapshot(uint32_t *und, uint32_t *skip, uint32_t *dup,
     hdmi_au_qmin = 0xFFFFFFFFu; hdmi_au_qmax = 0;
 }
 
+// Session totals for the Speed Test (2026-11-28, m2p2 HSTX 720x576: a rare ~1 s mute
+// during AY music, picture fine). The Speed Test's own window is one second with the
+// OSD up and the guest paused, so it can never catch a rare event during play. Core0
+// folds the 1 s counters in here once a second (flash, cold: one call a frame from the
+// main loop) — the ISR is untouched. A "bad" second had und/skip/dup; `hold` is the PCM
+// timer finding no ZX sample (a late emulated frame: the guest, not the HDMI path);
+// a late ISR is a gap past 3 line periods. If a mute is heard and every total stays
+// zero, the source sent a clean stream and the sink muted on its own.
+static uint32_t hs_und, hs_skip, hs_dup, hs_hold, hs_bad, hs_late, hs_gap, hs_secs;
+static uint32_t hs_qmin = 0xFFFFFFFFu, hs_hold_last;
+static uint64_t hs_next, hs_bad_us;
+void hdmi_audio_session_tick(uint32_t hold_ct) {
+    if (!hdmi_audio_enabled) return;
+    const uint64_t now = time_us_64();
+    if (now < hs_next) return;
+    // A window that ran long (the OSD held core0, the guest paused) is not play: its
+    // holds are the pause itself. Fold only ~1 s windows.
+    const bool first = (hs_next == 0) || (now - hs_next > 500000ull);
+    hs_next = now + 1000000ull;
+    uint32_t und, skip, dup, qmin, qmax;
+    const uint32_t gap = hdmi_irq_max_gap_us;
+    hdmi_irq_max_gap_us = 0;   // nobody else resets it on HSTX (hdmi_tmds_stall_log is PIO-only)
+    hdmi_audio_health_snapshot(&und, &skip, &dup, &qmin, &qmax);
+    const uint32_t hold = hold_ct - hs_hold_last;
+    hs_hold_last = hold_ct;
+    if (first) return;         // the first window started at boot: not play
+    hs_secs++;
+    hs_und += und; hs_skip += skip; hs_dup += dup; hs_hold += hold;
+    if (und | skip | dup) { hs_bad++; hs_bad_us = now; }
+    if (qmax && qmin < hs_qmin) hs_qmin = qmin;
+    if (gap > hs_gap) hs_gap = gap;
+    if (gap > 100) hs_late++;
+}
+void hdmi_audio_session_stats(uint32_t out[10]) {
+    out[0] = hs_secs; out[1] = hs_und; out[2] = hs_skip; out[3] = hs_dup; out[4] = hs_hold;
+    out[5] = hs_bad;  out[6] = hs_bad_us ? (uint32_t)((time_us_64() - hs_bad_us) / 1000000ull) : 0;
+    out[7] = hs_qmin == 0xFFFFFFFFu ? 0 : hs_qmin; out[8] = hs_gap; out[9] = hs_late;
+}
+
 // The TMDS state machine never waits on its FIFO while the DMA chain keeps up: the
 // stream is continuous through blanking. A TXSTALL means a pixel came late, i.e.
 // the line ran long and a strict sink (a capture card) loses lock. Logged once a

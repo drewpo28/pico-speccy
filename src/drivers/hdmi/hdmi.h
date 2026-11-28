@@ -103,6 +103,12 @@ void hdmi_audio_dbg_stats(uint32_t *q_prod, uint32_t *q_cons, uint32_t *s_prod, 
 void hdmi_audio_health_dump(void);
 // Read-and-reset of the same counters for another log line (see hdmi.c).
 void hdmi_audio_health_snapshot(uint32_t *und, uint32_t *skip, uint32_t *dup, uint32_t *qmin, uint32_t *qmax);
+// Session totals for the Speed Test: call hdmi_audio_session_tick from the core0 main
+// loop every frame (it acts once a second) with the PCM timer's cumulative hold count.
+// Stats: secs, und, skip, dup, hold, bad seconds, seconds since the last bad one,
+// lowest queue depth, worst ISR gap (us), seconds with a gap > 100 us.
+void hdmi_audio_session_tick(uint32_t hold_ct);
+void hdmi_audio_session_stats(uint32_t out[10]);
 extern volatile uint32_t hdmi_irq_dur_blank_us;
 extern volatile uint32_t hdmi_irq_dur_active_us;
 extern volatile uint32_t hdmi_irq_dur_total_us;   // cumulative ISR time (us), wraps

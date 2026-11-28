@@ -4550,6 +4550,7 @@ extern "C" int hdmi_audio_dbg_stage(void);
 extern "C" void hdmi_audio_dbg_stats(uint32_t *q_prod, uint32_t *q_cons, uint32_t *s_prod, uint32_t *s_cons);
 extern "C" void hdmi_audio_health_dump(void);
 extern "C" void hdmi_tmds_stall_log(void);
+extern "C" void hdmi_audio_session_tick(uint32_t hold_ct);
 #endif
 // One step of the background network housekeeping, shared by the emulation loop
 // and the OSD's idle loops (nm::uiIdle). Everything here is asynchronous and
@@ -6168,6 +6169,13 @@ void ESPectrum::loop() {
         }
       }
     }
+#if !HDMI_LIVE_AUDIO_DIAG && defined(VGA_HDMI)
+    // Speed Test "Session" rows: the HDMI audio counters folded once a second (hdmi.c).
+    if (Config::audio_driver == 4) {
+      extern volatile uint32_t g_pcm_hold_ct;
+      hdmi_audio_session_tick(g_pcm_hold_ct);
+    }
+#endif
 #if HDMI_LIVE_AUDIO_DIAG && defined(VGA_HDMI)
     if (Config::audio_driver == 4 && !CPU::paused) {
       static uint64_t last_us = 0;
