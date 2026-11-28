@@ -900,6 +900,16 @@ Host: the bench runs `host_pad.cpp`, not `nespad_tick1`; Joystick > Test lightin
 C→key map were checked there with `PICOSPECCY_PAD` (host/README.md). The firmware lines
 were only compiled (MURM2_W).
 
+## Kempston: Start/Select go through their joydef slot (2026-11-29, host-checked, NOT hw-tested)
+
+`joyMap` turns Select into `VK_JOY_MODE` (slot 5), but the Kempston port loop in
+`ESPectrum::processKeyboard` never read that code: whatever Select was mapped to (Joy.A, Up...)
+never reached #1F, from NESPAD, USB or BT pads alike. Start was wired straight to bit 7 and
+ignored `joydef[4]`. Both now sit in the same `extraRaw` table as the extras (slots 4..13)
+and are resolved by the slot's target. The default Select target `VK_DPAD_SELECT` still maps
+to no bit (all 8 Kempston bits are taken). Host: 128 BASIC `10 BORDER SGN IN 31`, joydef05=266
+(Fire), `PICOSPECCY_PAD` Select -> border blue, same as A.
+
 ## The card's two folders, and Debug > Config folders (hw-confirmed 2026-09-11)
 
 The user-visible data root is **`/pico-speccy`** (`SPEC_DIR_ROOT`, holding

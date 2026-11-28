@@ -3559,18 +3559,22 @@ void ESPectrum::processKeyboard() {
           if (Kbd->isVKDown((fabgl::VirtualKey)i) &&
               !Config::joyKeyTarget(dirSlot[i - fabgl::VK_JOY_RIGHT]))
             bitWrite(Ports::port[kp], i - fabgl::VK_JOY_RIGHT, 1);
-        // extra buttons A,B,C,X,Y,Z,L2,R2 -> joydef slots 6..13
-        static const fabgl::VirtualKey extraRaw[8] = {
+        // Start, Select and the extra buttons A,B,C,X,Y,Z,L2,R2 -> joydef slots 4..13.
+        // Start/Select arrive from joyMap as VK_JOY_START / VK_JOY_MODE; Select used to
+        // be missing here, so whatever it was mapped to never reached the port.
+        static const fabgl::VirtualKey extraRaw[10] = {
+          fabgl::VK_JOY_START, fabgl::VK_JOY_MODE,
           fabgl::VK_JOY_A, fabgl::VK_JOY_B, fabgl::VK_JOY_C, fabgl::VK_JOY_X,
           fabgl::VK_JOY_Y, fabgl::VK_JOY_Z, fabgl::VK_JOY_L2, fabgl::VK_JOY_R2
         };
-        for (int e = 0; e < 8; e++) {
+        for (int e = 0; e < 10; e++) {
           if (!Kbd->isVKDown(extraRaw[e])) continue;
           // Resolve the target action for this physical button from its joydef slot.
-          // Only VK_JOY_* / VK_DPAD_FIRE|ALTFIRE targets drive a Kempston bit here;
-          // VK_NONE or a keyboard key means this pad button does nothing on Kempston
-          // (a keyboard target is pressed as a key by joyMap in keyboard.cpp).
-          uint16_t target = Config::joydef[6 + e];
+          // Only VK_JOY_* / VK_DPAD_* joystick targets drive a Kempston bit here;
+          // VK_NONE, VK_DPAD_SELECT (no Kempston bit) or a keyboard key means this pad
+          // button does nothing on Kempston (a keyboard target is pressed as a key by
+          // joyMap in keyboard.cpp).
+          uint16_t target = Config::joydef[4 + e];
           int bit = -1;
           switch (target) {
             case fabgl::VK_JOY_RIGHT:
@@ -3592,11 +3596,7 @@ void ESPectrum::processKeyboard() {
           }
           if (bit >= 0)
             bitWrite(Ports::port[kp], bit, 1);
-        }
-        // Start is not in extraRaw (it flows via joydef[4] → VK_JOY_START separately)
-        if (Kbd->isVKDown(fabgl::VK_JOY_START) && !Config::joyKeyTarget(4))
-          bitWrite(Ports::port[kp], 7, 1);
-      } else if (jt == JOY_FULLER) { // Fuller
+        }      } else if (jt == JOY_FULLER) { // Fuller
         if (Kbd->isVKDown(fabgl::VK_JOY_RIGHT) && !Config::joyKeyTarget(1)) {
           bitWrite(Ports::port[0x7f], 3, 0);
         }
