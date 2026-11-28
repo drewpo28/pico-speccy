@@ -1201,6 +1201,11 @@ void __not_in_flash_func(render_core)() {
                 const uint32_t q = nx_w - nx_c;
                 if (GS::idleThrottled)                 run = q == 0;
                 else if (q > 32 || g_nx_c0wait)        run = GS::hostActive();
+            } else if (g_elm_c1_live) {
+                // eLeMeNt: the same rule for an idle-throttled card. NETHER (no GS use) had
+                // the card take ~3.4 ms a frame of core1 between HGFX batches, core1 busy
+                // 18.5 of 20.5 ms, frameEnd waiting up to 7.8 ms for it (hw 2026-11-28).
+                if (GS::idleThrottled)                 run = Hgfx::c1QueueEmpty();
             }
             if (run) C1LOOP(1, GS::pump());
         }

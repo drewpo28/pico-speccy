@@ -2360,7 +2360,32 @@ page-0 window + `hobbit_*` hooks in MemESP): nothing of it was kept.
     hw 2026-11-28 (rows3-perf, log `...11_28.20.09.16.418`, DVp2w): q 1000-1200 -> 140-190 entries/fr, c1 engine
     ~1.7-1.9 ms/fr, wait 0.1-0.8 ms/fr, queue full 0. Two kinds of play in the log: quiet (kbd ~30 us) - NO late
     frame at all for 10+ windows, PERF cpu max 14.5-18.8 ms; with keys held (kbd 180-380 us, the map scrolling?)
-    neg 6-8/60, worst cpu 21-26 ms, idle -2.3..-7.2 ms. realFPS 48.71-48.76 throughout.
+    neg 6-8/60, worst cpu 21-26 ms, idle -2.3..-7.2 ms. realFPS 48.71-48.76 throughout. Committed 043604c6.
+    Correction (owner): the "keys held" windows are NOT scrolling - the end of the log is the game standing
+    still, idle at -6..-7 ms; the work frame depends on the game state (more FastDMA: 3.4-4.8 KB/fr avg).
+  - Round 6 (2026-11-28, hw-run, uncommitted, `debug/DVp2w-elm-gs1-1.1.4` 20:20:14, `-perf-` 20:20:54, `-prof-`
+    20:28:17): core1's loop (main.cpp render_core) gives an idle-throttled NeoGS a slice only when the HGFX
+    queue is empty (`Hgfx::c1QueueEmpty`), the rule TS-Conf and the Next already had. rows3-perf, NeoGS on,
+    standing still: `c1 loop gs` 3.2-3.4 ms/fr between batches, c1 busy 18.5 ms, frameEnd max 7.8 ms, draw 9 ms.
+    gs1-perf (log `...11_28.20.26.05.578`, the same scene, 4.2-4.8 KB FastDMA/fr): NeoGS off worst cpu 24.6-24.9
+    ms, draw 4.9; NeoGS on worst cpu 24.7-25.2 ms, draw 5.3, gs 4.4 ms/fr now only in core1's slack - the card
+    no longer costs the work frame. Cost RAM +24 B (render_core +20, a veneer). The limit is core0: FastDMA
+    1.75-2.0 ms/fr avg = ~14-16 ms over the work frame (vram part ~9-10 ms, rest ~5 ms).
+  - gs1-prof (log `...11_28.20.40.15.696`, NeoGS on, standing still, worst cpu 22.5-23.1 ms, neg 7-8/60):
+    exec_nocheck_elm 13 %, flash `memcpy` 11 %, wrBytes + cpy ~10 %, writeVramRun ~4 % (10x writeVramRows),
+    fdmaRun 3 %. Bench reject counters (`[FDROWS] calls .. rej ..`, host only): 38 % of the transfers missed the
+    rows path - the source not one run: NETHER also draws 3-byte rows `sb 3 ss 1 db 3 ds #1D` (source stride 4).
+  - Round 7 (2026-11-28, host-checked, NOT hw-tested, `debug/DVp2w-elm-rows4-1.1.4` 21:07:46, `-perf-` 21:08:17,
+    `-prof-` 21:10:47): fdmaVramRows takes a source with one row per batch (sbatch == dbatch, sskip > 0):
+    writeVramRows got a source stride and packs the rows into the queue a byte at a time (no memcpy calls);
+    the RAM under the window is a byte loop per row (`__asm__ volatile` keeps GCC from making it memcpy),
+    `wrSlot` checked once per slot (wrRun's rules, split out). Bench: 245 759 of 245 760 transfers take the
+    path, ELMCHK 8.47 M runs 0 bad, A/B vs NOROWS: only timing noise (title colour cycle, scroller, game clock).
+    Cost: .data / .dmaovl / .elmovl unchanged (flash only).
+    hw-confirmed 2026-11-28 DVp2w (rows4 normal, log `...11_28.21.16.31.149`, owner: "отлично, стабильно"): in
+    play NO late frame - [NEG3] `short 60/60` in 110 of 121 windows, the rest 57-59/60 at load and one FRAM
+    save (`[ELM] FRAM -> ... ok`: post 30 ms, cpu 1 ms - the SD write, not the game); period 20 469 us = the
+    target, avg el 4.3-4.6 ms (loop 2.9-3.2 + mix 1.0).
   - Left: the #0C68 busy poll could be skipped to Hgfx::g_busyUntil (~520 x 31 T, small on hw now that it is in the
     loop's nx_ed fast IN).
 

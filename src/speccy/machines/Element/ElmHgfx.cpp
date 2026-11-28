@@ -1194,10 +1194,10 @@ void writeVramRun(uint16_t off, const uint8_t* p, uint32_t n) {
 // fdmaVramRows): ONE queue entry - Q_BYTES | Q_BROWS | off | (rowLen - 1) << 16, then
 // nr | stride << 16, then the bytes - instead of a Q_BYTES of 2 words per row. NETHER:
 // ~190 transfers of 18-40 rows a work frame (2026-11-28). Anything else row by row.
-void writeVramRows(uint16_t off, uint32_t stride, const uint8_t* p, uint32_t rowLen, uint32_t nr) {
+void writeVramRows(uint16_t off, uint32_t stride, const uint8_t* p, uint32_t rowLen, uint32_t nr, uint32_t pstride) {
     const uint32_t len = rowLen * nr;
     if (!queued() || !rowLen || rowLen > BRUN_MAX || len > 0x400 || nr > 0xFFFF || stride > 0xFFFF) {
-        for (uint32_t k = 0; k < nr; k++, off = (uint16_t)(off + stride), p += rowLen) writeVramRun(off, p, rowLen);
+        for (uint32_t k = 0; k < nr; k++, off = (uint16_t)(off + stride), p += pstride) writeVramRun(off, p, rowLen);
         return;
     }
     s_fbDirty = true;
@@ -1211,11 +1211,14 @@ void writeVramRows(uint16_t off, uint32_t stride, const uint8_t* p, uint32_t row
     const uint32_t w0 = s_qw;
     s_q[w0 & (Q_N - 1)] = Q_BYTES | Q_BROWS | off | (rowLen - 1) << 16;
     s_q[(w0 + 1) & (Q_N - 1)] = nr | stride << 16;
-    for (uint32_t w = 0; w < words; w++) {
-        uint32_t v = 0;
-        memcpy(&v, p + w * 4, w * 4 + 4 <= len ? 4 : len - w * 4);
-        s_q[(w0 + 2 + w) & (Q_N - 1)] = v;
-    }
+    // The rows packed four bytes to a word, a byte at a time (3-4 byte rows: no memcpy calls).
+    uint32_t w = w0 + 2, acc = 0, sh = 0;
+    for (uint32_t k = 0; k < nr; k++, p += pstride)
+        for (uint32_t i = 0; i < rowLen; i++) {
+            acc |= (uint32_t)p[i] << sh;
+            if ((sh += 8) == 32) { s_q[w++ & (Q_N - 1)] = acc; acc = 0; sh = 0; }
+        }
+    if (sh) s_q[w & (Q_N - 1)] = acc;
     __sync_synchronize();
     s_qw = w0 + words + 2;
 #if PERF_TRACE
@@ -3694,6 +3697,8 @@ static __attribute__((noinline)) uint32_t execRowsQ(uint32_t e) {
     }
     return 1 + words;
 }
+
+bool c1QueueEmpty() { return s_qr == s_qw; }
 
 ELM_HOT void core1Pump() {
 #if PERF_TRACE
