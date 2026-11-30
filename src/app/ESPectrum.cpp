@@ -80,6 +80,7 @@ visit https://zxespectrum.speccy.org/contacto
 #include "ui/OSDNewMenu.h"
 #include "ui/UiDialog.h"
 #include "ui/UiGfx.h"
+#include "ui/UiJoy.h"           // nm::joySetupShow (Joystick > Setup mode)
 #include "speccy/machines/Alf.h"
 #include "speccy/machines/If2.h"
 #include "speccy/machines/Atm.h"
@@ -169,6 +170,8 @@ extern "C" bool usb_keyboard_mounted(void);
 fabgl::PS2Controller ESPectrum::PS2Controller;
 
 bool g_ui_text_entry = false;   // see ESPectrum.h
+
+volatile uint8_t g_joySrc = JSRC_NONE;
 
 void joyPushData(fabgl::VirtualKey virtualKey, bool down) {
   fabgl::Keyboard *kbd = ESPectrum::PS2Controller.keyboard();
@@ -3276,6 +3279,15 @@ void ESPectrum::processKeyboard() {
     if (r) {
       KeytoESP = NextKey.vk;
       Kdown = NextKey.down;
+      // Joystick > Setup mode: say what this pad press does (top-border banner, the
+      // game keeps running). Here and not in joyMap: the menu and the browser drain
+      // the same queue, and a press there (or the cursor keys walking the menu as a
+      // joystick) must neither draw over the UI nor become the "last control".
+      // Press only: a release banner would flicker over it.
+      if (Config::joySetup && Kdown) {
+        const int slot = fabgl::joyPadSlot(KeytoESP);
+        if (slot >= 0) nm::joySetupShow(slot, NextKey.scancode[1]);
+      }
       // PQ-DOS serial keyboard: feed key-downs to the #F3/#D3 queue (Profi only).
       // Harmless on non-PQDOS software — those ports are ignored unless polled.
 #if FDD_PORT_TRACE
@@ -3577,29 +3589,11 @@ void ESPectrum::processKeyboard() {
           // VK_NONE, VK_DPAD_SELECT (no Kempston bit) or a keyboard key means this pad
           // button does nothing on Kempston (a keyboard target is pressed as a key by
           // joyMap in keyboard.cpp).
-          uint16_t target = Config::joydef[4 + e];
-          int bit = -1;
-          switch (target) {
-            case fabgl::VK_JOY_RIGHT:
-            case fabgl::VK_DPAD_RIGHT:   bit = 0; break;
-            case fabgl::VK_JOY_LEFT:
-            case fabgl::VK_DPAD_LEFT:    bit = 1; break;
-            case fabgl::VK_JOY_DOWN:
-            case fabgl::VK_DPAD_DOWN:    bit = 2; break;
-            case fabgl::VK_JOY_UP:
-            case fabgl::VK_DPAD_UP:      bit = 3; break;
-            case fabgl::VK_JOY_A:
-            case fabgl::VK_DPAD_FIRE:    bit = 4; break;
-            case fabgl::VK_JOY_B:
-            case fabgl::VK_DPAD_ALTFIRE: bit = 5; break;
-            case fabgl::VK_JOY_X:        bit = 6; break;
-            case fabgl::VK_JOY_START:
-            case fabgl::VK_DPAD_START:   bit = 7; break;
-            default: break;
-          }
+          const int bit = Config::kempstonBit(Config::joydef[4 + e]);
           if (bit >= 0)
             bitWrite(Ports::port[kp], bit, 1);
-        }      } else if (jt == JOY_FULLER) { // Fuller
+        }
+      } else if (jt == JOY_FULLER) { // Fuller
         if (Kbd->isVKDown(fabgl::VK_JOY_RIGHT) && !Config::joyKeyTarget(1)) {
           bitWrite(Ports::port[0x7f], 3, 0);
         }

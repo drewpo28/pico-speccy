@@ -1734,6 +1734,15 @@ void OSD::notify(const string& msg, uint8_t warn_level, uint16_t millis) {
     size_t maxchars = (size_t)notifyMaxChars();
     if (maxchars > sizeof(notify_text) - 1) maxchars = sizeof(notify_text) - 1;
     if (n > maxchars) n = maxchars;
+    // A shorter banner over a live one: the old one's outer columns lose their band
+    // reservation, but only a border repaint erases them — on a static border that
+    // never comes, and its ends stayed on screen ("Joy" ... "ons" around the next
+    // Joystick > Setup banner). Same erase as cancelNotify: the border machine, never
+    // a colour-matched fill.
+    if (notify_on && n < strlen(notify_text)) {
+        VIDEO::brdChange    = true;
+        VIDEO::brdnextframe = true;
+    }
     memcpy(notify_text, msg.c_str(), n);
     notify_text[n] = 0;
 

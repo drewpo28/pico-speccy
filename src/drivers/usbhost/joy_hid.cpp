@@ -51,6 +51,7 @@ static xinput_snap_t xinput_snap[CFG_TUH_XINPUT];
 // analog stick falls back to D-pad direction so games requiring
 // Kempston work without the hat.
 void tuh_xinput_report_received_cb(uint8_t dev_addr, uint8_t instance, uint8_t const* report, uint16_t len) {
+    JoySrcScope joySrc(JSRC_XINPUT);   // Joystick > Setup mode banner
     auto xid_itf = (xinputh_interface_t *)report;
     const xinput_gamepad_t* p = &xid_itf->pad;
 

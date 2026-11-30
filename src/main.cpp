@@ -432,6 +432,7 @@ static void nespad_tick1(void) {
     uint32_t released = ~cur & prev;   // 1->0 transitions
     nespad_prev_state = cur;
     if (!pressed && !released) return;
+    JoySrcScope src(JSRC_NES);
 
     bool sel = (cur & DPAD_SELECT) != 0;
 

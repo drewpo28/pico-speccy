@@ -439,6 +439,11 @@ public:
     // True when pad control `slot` is assigned a KEYBOARD key (not None, not a
     // joystick action): the control then presses that key and nothing else.
     static bool     joyKeyTarget(int slot);
+    // Kempston bit (0..7) a joydef target drives, -1 = none (VK_NONE, Select, a key).
+    static int      kempstonBit(uint16_t target);
+    // Joystick > Setup mode: every pad press shows what it does in the top border
+    // while the game runs. Runtime only, never saved.
+    static bool     joySetup;
     static uint8_t  AluTiming;
     static uint8_t  ayConfig;
     static uint8_t  turbosound;

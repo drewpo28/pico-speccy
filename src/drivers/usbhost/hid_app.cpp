@@ -1216,6 +1216,7 @@ void bt_hid_mouse(bool bl, bool br, bool bm, int32_t dx, int32_t dy, int32_t whe
 
 void bt_hid_gamepad(bool up, bool down, bool left, bool right, uint32_t buttons)
 {
+    JoySrcScope joySrc(JSRC_BT);   // Joystick > Setup mode banner
     static PadPrev prev;
     pad_apply(prev, up, down, left, right, buttons);
 }
@@ -1257,6 +1258,7 @@ static void pad_apply(PadPrev& p, bool up, bool down, bool left, bool right, uin
 // and the descriptor numbering would move fire to button 1.
 static bool pad_layout_feed(uint8_t instance, uint8_t const* report, uint16_t len)
 {
+    JoySrcScope joySrc(JSRC_USB);   // Joystick > Setup mode banner
     if (instance >= CFG_TUH_HID || !pad_layout[instance].use) return false;
     const uint16_t vid = hid_info[instance].vid;
     if (vid == 0x081F || vid == 0x0079) return false;
@@ -1359,6 +1361,7 @@ static void process_mouse_report(hid_mouse_report_t const * report, uint16_t len
 // alt-fire; Start opens OSD (F1); Select is Backspace in menu.
 static void process_hid_gamepad(uint8_t const* report, uint16_t len)
 {
+    JoySrcScope joySrc(JSRC_USB);   // Joystick > Setup mode banner
     if (len < 7) return;
 
     bool left  = report[0] < 0x40;
@@ -1450,6 +1453,7 @@ static void process_hid_gamepad(uint8_t const* report, uint16_t len)
 // Circle = alt-fire, Square/Triangle/L1/R1 → VK_JOY_X/Y/Z/C for joydef.
 static void process_ds4_gamepad(uint8_t instance, uint8_t const* report, uint16_t len)
 {
+    JoySrcScope joySrc(JSRC_DS4);   // Joystick > Setup mode banner
     if (len < 7) return;
 
     uint8_t lx = report[0];
@@ -1563,6 +1567,7 @@ static void process_ds4_gamepad(uint8_t instance, uint8_t const* report, uint16_
 // → VK_JOY_X/Y/Z/C.
 static void process_ds5_gamepad(uint8_t instance, uint8_t const* report, uint16_t len)
 {
+    JoySrcScope joySrc(JSRC_DS5);   // Joystick > Setup mode banner
     if (len < 9) return;
 
     uint8_t lx = report[0];
@@ -1672,6 +1677,7 @@ static void process_ds5_gamepad(uint8_t instance, uint8_t const* report, uint16_
 // B=AltFire, Start/Back same as DS4.
 static void process_f710_dinput(uint8_t instance, uint8_t const* report, uint16_t len)
 {
+    JoySrcScope joySrc(JSRC_F710);   // Joystick > Setup mode banner
     if (len < 7) return;
 
     uint8_t lx   = report[0];
@@ -1774,6 +1780,7 @@ static void process_f710_dinput(uint8_t instance, uint8_t const* report, uint16_
 //--------------------------------------------------------------------+
 static void process_gp_2563_0575(uint8_t instance, uint8_t const* report, uint16_t len)
 {
+    JoySrcScope joySrc(JSRC_USB);   // Joystick > Setup mode banner
     if (len < 7) return;
 
     uint8_t b0  = report[0];
@@ -1870,6 +1877,7 @@ static void process_gp_2563_0575(uint8_t instance, uint8_t const* report, uint16
 //--------------------------------------------------------------------+
 static void process_gp_feed_2320(uint8_t instance, uint8_t const* report, uint16_t len)
 {
+    JoySrcScope joySrc(JSRC_USB);   // Joystick > Setup mode banner
     if (len < 7) return;
 
     uint8_t lx  = report[0];
@@ -1969,6 +1977,7 @@ static void process_gp_feed_2320(uint8_t instance, uint8_t const* report, uint16
 //--------------------------------------------------------------------+
 static void process_gp_0810_0001(uint8_t instance, uint8_t const* report, uint16_t len)
 {
+    JoySrcScope joySrc(JSRC_USB);   // Joystick > Setup mode banner
     // Report layout (Report ID stripped, 7 bytes follow):
     // [0] unused (0x80)
     // [1] unused (0x80)

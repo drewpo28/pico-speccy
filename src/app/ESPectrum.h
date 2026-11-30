@@ -362,6 +362,20 @@ inline void delayMicroseconds(int64_t us) {
 void kbdPushData(fabgl::VirtualKey virtualKey, bool down);
 void joyPushData(fabgl::VirtualKey virtualKey, bool down);
 
+// Which pad an injected key event came from, for the Joystick > Setup mode banner.
+// Keyboard::injectVirtualKey stamps the current value into the queued item
+// (scancode[1]: an injected item's scancode[0] is 0, so nothing reads past it), so a
+// pad that keeps sending idle reports cannot relabel another pad's press waiting in
+// the queue. A pad handler sets it for its own duration with JoySrcScope.
+enum JoySrc : uint8_t { JSRC_NONE, JSRC_NES, JSRC_USB, JSRC_DS4, JSRC_DS5, JSRC_XINPUT,
+                        JSRC_F710, JSRC_BT, JSRC_HOST };
+extern volatile uint8_t g_joySrc;
+struct JoySrcScope {
+    uint8_t prev;
+    explicit JoySrcScope(uint8_t s) : prev(g_joySrc) { g_joySrc = s; }
+    ~JoySrcScope() { g_joySrc = prev; }
+};
+
 // True while a line editor (nm::uiEditLine) owns the keyboard. kbdExtraMapping
 // then keeps Space a character instead of adding its VK_MENU_ENTER menu twin,
 // which uiEditLine would take as "confirm the field" — a WiFi password or file

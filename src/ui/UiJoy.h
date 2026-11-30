@@ -12,6 +12,15 @@ namespace nm {
 // buttons live. Replaces OSD::joyDialog while the new UI is up.
 void joyMappingPage();
 
+// Joystick > Setup mode. joySetupToggle is the menu action (turning it on closes the
+// menu, back to the game); joySetupShow(slot, src) is called by keyboard.cpp joyMap
+// on every pad press while the mode is on and puts "pad control -> what it does" in
+// the top border (src = JoySrc, ESPectrum.h; it also remembers the control for the
+// Mapping page); joySetupLabel is the row's On/Off value.
+void        joySetupToggle();
+void        joySetupShow(int slot, uint8_t src);
+const char* joySetupLabel();
+
 // Joystick > Profile (a K_PICK list): named type + map sets in joystick.cfg.
 const Option* joyprof_rows(uint8_t& cnt);
 void          joyprof_key(int32_t tag, uint8_t key);

@@ -245,6 +245,7 @@
 #define TXT_JOY_MAPPING     "Keyboard mapping"
 #define TXT_JOY_PREFS       "Preferences"
 #define TXT_JOY_PROFILE     "Profile"
+#define TXT_JOY_SETUP       "Setup mode"
 #define TXT_JOYPROF_UNSAVED "(unsaved)"
 #define TXT_JOYPROF_NAME    "Joystick profile name"
 #define TXT_JOYPROF_DUP     " Name already in use "

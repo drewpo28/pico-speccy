@@ -31,6 +31,12 @@
 #include "app/TryAlloc.h"
 #include "fs/FileUtils.h"
 #include "drivers/input/fabutils.h"
+#include "drivers/input/keyboard.h"         // fabgl::joyZxKey
+#include "speccy/z80/z80.h"                 // must precede z80operations.h (RegisterPair)
+#include "speccy/z80/z80operations.h"       // Z80Ops::isNext
+#include "speccy/machines/Next/NextPorts.h" // NextPorts::joyMode
+#include "UiNav.h"                          // requestClose
+#include "LEDIndicators.h"                  // LED::readActive(KEMPJOY)
 #include <pico/stdlib.h>
 
 namespace nm {
@@ -212,6 +218,7 @@ static inline int cy(int i) { return JL.oy + KC[i].y; }
 // empty while that slot is still empty — a new profile), or -1 for the live map
 // before it was ever given a slot.
 static int  s_sel;                  // focused cell
+static int  s_setupLast = -1;       // Setup mode: the control pressed last (-1 = none)
 static bool s_test;                 // JoyTest mode
 static JoyProf::Profile s_work;     // working copy (name, type, map)
 static JoyProf::Profile s_orig;     // what Esc compares against
@@ -388,7 +395,9 @@ static void mappingPage() {
     computeJoyLayout();
 
     memset(s_lit, 0, sizeof(s_lit));
-    s_sel = J_TYPE;
+    // Setup mode: open on the control the user just tried in the game, so what
+    // surprised them there is one Enter away.
+    s_sel = (Config::joySetup && s_setupLast >= 0) ? s_setupLast : J_TYPE;
     s_test = false;
 
     // The pad's own VKs must not steer the cursor while we are mapping it.
@@ -677,6 +686,91 @@ void joyprof_key(int32_t tag, uint8_t key) {
         invalidateRows();
         return;
     }
+}
+
+// ── Joystick > Setup mode ──────────────────────────────────────────────────────
+// The menu turns it on and closes; back in the game every pad press puts
+// "<control> > <what it does>" in the top border while the game reacts to the
+// same press, so the user sees which pad button is which and what the game makes
+// of it. It describes what the port code actually does (ESPectrum.cpp Kempston /
+// Fuller loops, keyboard.cpp joyMap), using the same helpers.
+
+static string vkTrim(uint16_t vk) {
+    string s = OSD::vkToText(vk);
+    while (!s.empty() && s.back() == ' ') s.pop_back();
+    while (!s.empty() && s.front() == ' ') s.erase(0, 1);
+    return s;
+}
+
+void joySetupToggle() {
+    Config::joySetup = !Config::joySetup;
+    if (Config::joySetup) {
+        requestClose();
+        OSD::notify("Joystick setup: press pad buttons", LEVEL_INFO, 2500);
+    }
+}
+
+const char* joySetupLabel() { return Config::joySetup ? "On" : "Off"; }
+
+void joySetupShow(int slot, uint8_t src) {
+    if (slot < 0 || slot >= 14) return;
+    s_setupLast = slot;                 // the Mapping page opens on it
+    if (!OSD::notifyAvailable()) return;
+    static const char* const kBit[8] = { "Right", "Left", "Down", "Up", "Fire", "Fire 2", "Fire 3", "Start" };
+    // JoySrc (ESPectrum.h) -> the banner's prefix: which pad this was.
+    static const char* const kSrc[] = { "", "NES ", "USB ", "DS4 ", "DS5 ", "XInput ", "F710 ", "BT ", "Pad " };
+    const char* pfx = src < sizeof(kSrc) / sizeof(kSrc[0]) ? kSrc[src] : "";
+    const char* cap = kCells[slot].cap;
+    const uint16_t target = Config::joydef[slot];
+    const uint8_t jt = Config::joyLive();
+    uint8_t level = LEVEL_INFO;         // LEVEL_WARN: the press reaches nothing
+    char out[64];
+
+    if (Config::joyKeyTarget(slot)) {
+        snprintf(out, sizeof out, "%s%s > key %s", pfx, cap, vkTrim(target).c_str());
+    } else if (jt == JOY_KEMPSTON) {
+        // Directions always drive their own bit; the other controls resolve through
+        // their joydef target (ESPectrum.cpp, the extraRaw loop).
+        static const int8_t dirBit[4] = { 1, 0, 3, 2 };   // left, right, up, down
+        const int bit = slot < 4 ? dirBit[slot] : Config::kempstonBit(target);
+        const uint8_t port = Config::kempPortLive();
+        if (bit < 0) {
+            snprintf(out, sizeof out, "%s%s > %s: no Kempston bit", pfx, cap,
+                     target == fabgl::VK_NONE ? "None" : vkTrim(target).c_str());
+            level = LEVEL_WARN;
+        } else if (Z80Ops::isNext && bit >= 6 && NextPorts::joyMode(0) < 5) {
+            // The Next's plain Kempston modes (NR 05 = 001/100) never show bits 6-7:
+            // only the MD modes do (zxnext.vhd, NextPorts.cpp joyRead).
+            snprintf(out, sizeof out, "%s%s > #%02X bit %d: MD mode only", pfx, cap, port, bit);
+            level = LEVEL_WARN;
+        } else if (!LED::readActive(LED::KEMPJOY)) {
+            // The Kempston read paths touch this LED (Ports.cpp, NextPorts.cpp
+            // joyRead); it decays in 12 frames, so a game that polls the stick
+            // keeps it lit. Dark = nothing read the port lately.
+            snprintf(out, sizeof out, "%s%s > #%02X bit %d: game not reading", pfx, cap, port, bit);
+            level = LEVEL_WARN;
+        } else {
+            snprintf(out, sizeof out, "%s%s > #%02X bit %d (%s)", pfx, cap, port, bit, kBit[bit]);
+        }
+    } else if (jt == JOY_FULLER) {
+        // Fuller reads the 4 directions and Joy.A only (ESPectrum.cpp).
+        static const char* const kFul[7] = { "Left", "Right", "Up", "Down", nullptr, nullptr, "Fire" };
+        const char* f = slot < 7 ? kFul[slot] : nullptr;
+        if (f) snprintf(out, sizeof out, "%s%s > Fuller %s", pfx, cap, f);
+        else { snprintf(out, sizeof out, "%s%s > no Fuller action", pfx, cap); level = LEVEL_WARN; }
+    } else if (jt == JOY_SINCLAIR1 || jt == JOY_SINCLAIR2 || jt == JOY_CURSOR) {
+        const fabgl::VirtualKey zx = fabgl::joyZxKey(slot, jt);
+        if (zx == fabgl::VK_NONE) {
+            snprintf(out, sizeof out, "%s%s > no %s action", pfx, cap, typeShow(jt));
+            level = LEVEL_WARN;
+        } else {
+            snprintf(out, sizeof out, "%s%s > %s key %s", pfx, cap, typeShow(jt), vkTrim(zx).c_str());
+        }
+    } else {
+        snprintf(out, sizeof out, "%s%s > joystick off", pfx, cap);
+        level = LEVEL_WARN;
+    }
+    OSD::notify(out, level, 1500);
 }
 
 } // namespace nm

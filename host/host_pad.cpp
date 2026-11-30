@@ -75,6 +75,7 @@ void reopen() {
 void apply1(uint32_t cur, uint32_t prev) {
     const uint32_t ch = cur ^ prev;
     if (!ch) return;
+    JoySrcScope joySrc(JSRC_HOST);   // Joystick > Setup mode banner
     const bool j1 = Config::secondJoy != 1;
     auto edge = [&](uint32_t bit, fabgl::VirtualKey menu, fabgl::VirtualKey dpad) {
         if (!(ch & bit)) return;

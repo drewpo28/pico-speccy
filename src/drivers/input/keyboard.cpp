@@ -183,6 +183,7 @@ void Keyboard::injectVirtualKey(VirtualKey virtualKey, bool keyDown, bool insert
   item.vk          = virtualKey;
   item.down        = keyDown;
   item.scancode[0] = 0;  // this is a manual insert, not scancode associated
+  item.scancode[1] = g_joySrc;   // which pad, if any (Joystick > Setup mode, ESPectrum.h)
   item.ASCII       = virtualKeyToASCII(virtualKey);
   item.CTRL        = m_CTRL;
   item.LALT        = m_LALT;
@@ -357,6 +358,8 @@ static int padSlot(VirtualKey vk) {
   }
 }
 
+int joyPadSlot(VirtualKey vk) { return padSlot(vk); }
+
 // A pad control that stands for a ZX key changes the key's STATE only. The ZX
 // matrix is built from m_VKMap (processKeyboard copies it after the pad event
 // that got us here), so the game sees the key; nothing enters the event queue,
@@ -364,6 +367,25 @@ static int padSlot(VirtualKey vk) {
 inline static void vkSetState(VirtualKey vk, bool down) {
   if (down) m_VKMap[(int)vk >> 3] |=  (1 << ((int)vk & 7));
   else      m_VKMap[(int)vk >> 3] &= ~(1 << ((int)vk & 7));
+}
+
+// Sinclair 1 / Sinclair 2 / Cursor: the ZX key pad control `slot` presses, VK_NONE
+// when it presses nothing (no target, a keyboard target, or an action these
+// joysticks do not have: only the 4 directions and fire).
+VirtualKey joyZxKey(int slot, uint8_t jt) {
+  const uint16_t target = Config::joydef[slot];
+  if (Config::joyKeyTarget(slot) || target == fabgl::VK_NONE) return fabgl::VK_NONE;
+  int act = padSlot((VirtualKey)target);        // a joystick action aliases the control
+  if (act < 0) act = slot;
+  static const VirtualKey s2[5]  = { fabgl::VK_1, fabgl::VK_2, fabgl::VK_4, fabgl::VK_3, fabgl::VK_5 };
+  static const VirtualKey s1[5]  = { fabgl::VK_6, fabgl::VK_7, fabgl::VK_9, fabgl::VK_8, fabgl::VK_0 };
+  static const VirtualKey cur[5] = { fabgl::VK_5, fabgl::VK_8, fabgl::VK_7, fabgl::VK_6, fabgl::VK_0 };
+  const int k = act <= 3 ? act : act == 6 ? 4 : -1;   // left, right, up, down, fire
+  if (k < 0) return fabgl::VK_NONE;
+  if (jt == JOY_SINCLAIR2) return s2[k];
+  if (jt == JOY_SINCLAIR1) return s1[k];
+  if (jt == JOY_CURSOR)    return cur[k];
+  return fabgl::VK_NONE;
 }
 
 inline static void joyMap(const VirtualKeyItem& it) {
@@ -405,19 +427,8 @@ inline static void joyMap(const VirtualKeyItem& it) {
   }
 
   // Sinclair 1 / Sinclair 2 / Cursor: the control's action becomes a ZX key.
-  if (keyTarget || target == fabgl::VK_NONE) return;
-  int act = padSlot((VirtualKey)target);        // a joystick action aliases the control
-  if (act < 0) act = slot;
-  static const VirtualKey s2[5]  = { fabgl::VK_1, fabgl::VK_2, fabgl::VK_4, fabgl::VK_3, fabgl::VK_5 };
-  static const VirtualKey s1[5]  = { fabgl::VK_6, fabgl::VK_7, fabgl::VK_9, fabgl::VK_8, fabgl::VK_0 };
-  static const VirtualKey cur[5] = { fabgl::VK_5, fabgl::VK_8, fabgl::VK_7, fabgl::VK_6, fabgl::VK_0 };
-  const int k = act <= 3 ? act : act == 6 ? 4 : -1;   // left, right, up, down, fire
-  if (k < 0) return;
-  VirtualKey zx;
-  if (jt == JOY_SINCLAIR2)      zx = s2[k];
-  else if (jt == JOY_SINCLAIR1) zx = s1[k];
-  else if (jt == JOY_CURSOR)    zx = cur[k];
-  else return;
+  const VirtualKey zx = joyZxKey(slot, jt);
+  if (zx == fabgl::VK_NONE) return;
   // Key STATE only, never a queued event. The ZX matrix reads m_VKMap
   // (processKeyboard copies it after the DPAD event that got us here), but a
   // queued VK_9 carries ASCII '9' — and the nm:: UI drains the same queue: with

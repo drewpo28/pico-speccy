@@ -1852,6 +1852,7 @@ static const Node kJoystick[] = {
     // Mapping page with the rest of it (there is no separate Type row any more).
     NM_PICK  (TXT_JOY_PROFILE, SET_JOY_PROFILE, joyprof_rows, joyprof_key,
               joyprof_vlabel, opt_joyprof_foot, p_hasSD),
+    NM_ACTIONV(TXT_JOY_SETUP,  joySetupToggle, joySetupLabel, nullptr),
     NM_SUB   (TXT_JOY_PREFS,   kJoyPrefs,     nullptr),
 };
 

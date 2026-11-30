@@ -2962,6 +2962,29 @@ bool Config::joyKeyTarget(int slot) {
     return t != fabgl::VK_NONE && t < fabgl::VK_JOY_RIGHT;
 }
 
+bool Config::joySetup = false;
+
+int Config::kempstonBit(uint16_t target) {
+    switch (target) {
+        case fabgl::VK_JOY_RIGHT:
+        case fabgl::VK_DPAD_RIGHT:   return 0;
+        case fabgl::VK_JOY_LEFT:
+        case fabgl::VK_DPAD_LEFT:    return 1;
+        case fabgl::VK_JOY_DOWN:
+        case fabgl::VK_DPAD_DOWN:    return 2;
+        case fabgl::VK_JOY_UP:
+        case fabgl::VK_DPAD_UP:      return 3;
+        case fabgl::VK_JOY_A:
+        case fabgl::VK_DPAD_FIRE:    return 4;
+        case fabgl::VK_JOY_B:
+        case fabgl::VK_DPAD_ALTFIRE: return 5;
+        case fabgl::VK_JOY_X:        return 6;
+        case fabgl::VK_JOY_START:
+        case fabgl::VK_DPAD_START:   return 7;
+        default:                     return -1;
+    }
+}
+
 void Config::joyDefaults(uint8_t joytype, uint16_t out[14]) {
     for (int n = 0; n < 14; n++) out[n] = fabgl::VK_NONE;
     out[0] = fabgl::VK_DPAD_LEFT;

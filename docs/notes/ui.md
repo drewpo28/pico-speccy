@@ -910,6 +910,41 @@ and are resolved by the slot's target. The default Select target `VK_DPAD_SELECT
 to no bit (all 8 Kempston bits are taken). Host: 128 BASIC `10 BORDER SGN IN 31`, joydef05=266
 (Fire), `PICOSPECCY_PAD` Select -> border blue, same as A.
 
+## Joystick > Setup mode (v1 hw-confirmed 2026-11-29 DVp2w; v2 host-checked, NOT hw-tested)
+
+Menu row Joystick > Setup mode (On/Off, runtime only, `Config::joySetup`, never saved).
+Turning it on closes the menu; back in the game every pad press puts
+`<control> > <what it does>` in the top border (`OSD::notify`, 1.5 s) while the game
+reacts to the same press: `Select > Joy.Sel: no Kempston bit`, `X > #1F bit 6 (Fire 3)`,
+`A > Sinclair 2 key 5`, `B > no Sinclair 2 action`, `Start > key ENTER`. On the Next a
+Kempston bit 6/7 in a plain Kempston mode (NR 05 = 001/100) adds `- MD mode only`.
+
+- The hook is in `ESPectrum::processKeyboard` (v1 had it in `joyMap`): only the running
+  game drains the queue there. In joyMap the menu's own cursor keys (CursorAsJoy) and
+  pad presses in the menu/browser became banners over the UI and the "last control".
+  Press only, release is ignored. Pad 2 (`gamepad2_bits`) bypasses the queue and shows
+  nothing.
+- v2: the banner names the pad (`NES`, `USB`, `DS4`, `DS5`, `XInput`, `F710`, `BT`,
+  `Pad` = host). The source rides IN the queued item: `injectVirtualKey(vk)` stamps
+  `g_joySrc` into `scancode[1]` (an injected item's scancode[0] is 0, nothing reads past
+  it); each pad handler sets `g_joySrc` for its own duration with `JoySrcScope`. A plain
+  "last source" global was wrong: an idle DS4 reports at 250 Hz and would relabel a NES
+  press waiting a frame in the queue.
+- v2: Kempston `#1F bit N: game not reading` (yellow) when `LED::readActive(KEMPJOY)` is
+  dark — the Kempston read paths already touch that LED (12-frame decay), no new code on
+  the port path. Also yellow: no bit / no action / `MD mode only` on the Next.
+- v2: the Mapping page opens on the control pressed last in Setup mode.
+- It describes what the port code does with the SAME helpers: `Config::kempstonBit`
+  (now also used by the ESPectrum.cpp Kempston loop) and `fabgl::joyZxKey` (the
+  Sinclair/Cursor tail of joyMap, factored out).
+- `OSD::notify` fix found here: a shorter banner over a live one left the old one's ends
+  on a static border (the outer columns lost the band reservation but nothing repainted
+  them). notify() now raises brdChange/brdnextframe when the text shrinks.
+- Cost (DVp2w): .data/.bss unchanged (joySetup, g_joySrc, s_setupLast in padding),
+  no RAM function grew; flash +616 B (v1) +544 B (v2).
+- Not done: pad 2; the raw button number; "not reading" for Fuller (its read does not
+  touch the LED) and for Sinclair/Cursor (a keyboard row read is not tracked).
+
 ## The card's two folders, and Debug > Config folders (hw-confirmed 2026-09-11)
 
 The user-visible data root is **`/pico-speccy`** (`SPEC_DIR_ROOT`, holding
