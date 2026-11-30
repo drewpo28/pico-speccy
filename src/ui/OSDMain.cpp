@@ -1499,6 +1499,9 @@ static void barPanel(int x, int y, nm::UiColor frameCol) {
     VIDEO::vga.fillRect(x + W - 1, y, 1, H, f);
 }
 
+static bool statsSnap(bool save);   // DS80 stats box copy, below
+static int  s_statsPaper = -1;      // the paper the copy was drawn with
+
 void OSD::drawStats() {
 
     // VIDEO::osd_bar_*: the border band, or the bottom of the paper in a big mode
@@ -1525,13 +1528,56 @@ void OSD::drawStats() {
         return;
     }
     const uint8_t paper = zxColor(ESPectrum::maxSpeed ? 5 : ESPectrum::multiplicator + 1, 0);
-    VIDEO::vga.fillRect(x, y, VIDEO::OSD_BAR_W, VIDEO::OSD_BAR_H, paper);
+    // DS80 with the box still intact: text only — drawChar paints every glyph cell's
+    // background, so each pixel goes straight to its new value (no paper-only moment
+    // for the HDMI scan to catch, see statsSnap).
+    const bool inPlace = profi_ds80_active && paper == s_statsPaper && statsSnap(false);
+    if (!inPlace) VIDEO::vga.fillRect(x, y, VIDEO::OSD_BAR_W, VIDEO::OSD_BAR_H, paper);
     VIDEO::vga.setTextColor(zxColor(7, 0), paper);
     VIDEO::vga.setFont(Font6x8);
     VIDEO::vga.setCursor(tx, ty);
     VIDEO::vga.print(stats_lin1);
     VIDEO::vga.setCursor(tx, ty + 8);
     VIDEO::vga.print(stats_lin2);
+    if (profi_ds80_active) { statsSnap(true); s_statsPaper = paper; }
+}
+
+// DS80 stats box: what drawStats last left in the fb (packed pair bytes, one per 2 px).
+// It used to be redrawn every frame; drawStats paints the paper first and the text
+// after, and HDMI scanning the rows in between showed the text torn into horizontal
+// stripes (hw 2026-11-30, prof_v11fin with core0 busy 19 of 20 ms: the redraw sat on the
+// same scan phase every frame). A [STPROBE] build showed nothing else writes the rect
+// (the border machine and the content renderer carve it), so redraw only on a mismatch,
+// and the 10-frame text update writes the text cells only (drawStats inPlace).
+static uint8_t* s_statsSnap = nullptr;
+static bool     s_statsSnapValid = false;
+
+// save = keep a copy of the rect; !save = true when the fb still holds that copy.
+static bool statsSnap(bool save) {
+    const int x = VIDEO::osd_bar_x, y = VIDEO::osd_bar_y, w = VIDEO::OSD_BAR_W, h = VIDEO::OSD_BAR_H;
+    if (!VIDEO::vga.frameBuffer || x < 0 || y < 0 || x + w > (int)VIDEO::vga.xres || y + h > (int)VIDEO::vga.yres)
+        return false;
+    if (!s_statsSnap) s_statsSnap = (uint8_t*)tryMalloc((size_t)VIDEO::OSD_BAR_W * VIDEO::OSD_BAR_H);
+    if (!s_statsSnap) return false;            // no 3 KB: redraw every frame, as before
+    for (int r = 0; r < h; r++) {
+        const uint8_t* fb = (const uint8_t*)VIDEO::vga.frameBuffer[y + r] + x;
+        uint8_t* sv = s_statsSnap + r * w;
+        if (save) memcpy(sv, fb, w);
+        else if (!s_statsSnapValid || memcmp(sv, fb, w) != 0) return false;
+    }
+    if (save) s_statsSnapValid = true;
+    return true;
+}
+
+void OSD::keepStatsDS80() {
+    // A mismatch = something rewrote the rect (DS80 activation clear, a pair-table
+    // switch re-encoding the fb): full redraw. Counted, so a hw log tells how often.
+    static uint32_t s_fr = 0, s_miss = 0;
+    if (!statsSnap(false)) { s_statsPaper = -1; drawStats(); s_miss++; }
+    if (++s_fr >= 250) {
+        if (s_miss) Debug::log("[DS80] stats box redrawn %u times in 250 frames (overwritten)", (unsigned)s_miss);
+        s_fr = s_miss = 0;
+    }
 }
 
 void OSD::clearStats() {

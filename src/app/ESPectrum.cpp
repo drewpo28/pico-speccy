@@ -5764,13 +5764,12 @@ void ESPectrum::loop() {
         VIDEO::framecnt = 0;
       }
     }
-    // DS80: the stats overlay (F8) is only refreshed every 10 frames above, but the
-    // DS80 scan-time renderer + per-frame border fill repaint the whole framebuffer
-    // every frame — so the stats text would show for 1 frame then vanish for 9
-    // (flicker).  Re-draw the cached stats lines every frame while DS80 is active so
-    // they persist.  (Normal modes draw into the static border area, no flicker.)
+    // DS80: the stats overlay (F8) is only refreshed every 10 frames above. The DS80
+    // renderers carve its rect (Update_Border_DS80, the content renderer), but a DS80
+    // (re)activation clears the fb: keepStatsDS80 redraws it only when the rect no
+    // longer holds what drawStats left there (see OSDMain.cpp).
     if (profi_ds80_active && (VIDEO::OSD & 0x03) && (VIDEO::OSD & 0x04) == 0 && !CPU::paused)
-      OSD::drawStats();
+      OSD::keepStatsDS80();
     // Same flicker as above, but for the F9/F10 volume box (OSD bit 0x04):
     // it's only (re)drawn on key-press/timeout, so DS80's per-frame repaint
     // erases it after a single frame. Keep it pinned while it's showing.

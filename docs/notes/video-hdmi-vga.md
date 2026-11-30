@@ -1641,7 +1641,7 @@ Unknown: CPU clock vs h_cnt phase inside a T (+-0.75 T).
 Host bench (one launch, deterministic there): mcprofi2016 and profi515v5 border 1 T (4 px) left
 of the old fit, paper unchanged. Test build `debug/DVp2w-ds80vhdl-1.1.4` (build 23:15:18).
 
-### DS80 clock: 3.0 MHz, 59904 T, AY 1.5 MHz (2026-11-30, host-checked, NOT hw-tested)
+### DS80 clock: 3.0 MHz, 59904 T, AY 1.5 MHz (2026-11-30, hw-run DVp2w on prof_v11fin; Palette Test, AY pitch, CP/M disk NOT hw-checked)
 
 Karabas-Pro VHDL: `#DFFD.7` (DS80) drives `clk_ctrl` (karabas_pro.vhd:583), the whole bus goes
 28 -> 24 MHz. CPU = bus/8 = 3.5 / **3.0 MHz**, AY/TurboSound = `ena_div16` = 1.75 / **1.5 MHz**
@@ -1674,6 +1674,26 @@ Not a bug (owner 2026-11-30): the 6-line strip of coloured tiles under (and over
 prof_v11fin — its tile band is 14 x 18 = 252 lines (lines 49..300 after INT), symmetric around
 the 240-line paper (55..294, the VHDL raster). The program's own geometry, not a raster offset;
 the clock change does not move it (192 T lines either way).
+
+### DS80 F8 stats torn into stripes: drawStats every frame (2026-11-30, hw-confirmed DVp2w on ds80st3)
+
+Owner (prof_v11fin, DVp2w, ds80clk): the F8 box flickers, horizontal stripes over it. A
+`[STPROBE]` build (rect compared with drawStats' own result before each redraw, text-update
+frames skipped) on hw: 0 foreign writes over 400 frames (one 1810-byte hit = the DS80
+activation fb clear), lpal=0 — the fb was intact. The stripes were the redraw itself: DS80
+called drawStats EVERY frame (from the days before the carve), and drawStats paints the paper
+(`fillRect`) first and the text after; HDMI scanning rows 266..285 between the two shows the
+text torn. With core0 busy ~19 of 19.97 ms (`[NEG3] el=19000`) the redraw sat on the same
+scan phase every frame. Fix: `OSD::keepStatsDS80` redraws only when the rect differs from
+the copy drawStats left (3 KB, tryMalloc; no memory = the old every-frame redraw). Every
+writer carves the rect (Update_Border_DS80 / span, the content renderer's skip_stats_row).
+Test build `debug/DVp2w-ds80st2-1.1.4` (build Nov 30 11:34:27).
+Round 2 (owner on ds80st2: "still there, but less"): the 10-frame text update still did
+fillRect + text. drawStats now writes the text cells only while the box is intact and the
+paper colour unchanged (drawChar paints each cell's background: every pixel goes straight to
+its new value); a mismatch = full redraw, counted: `[DS80] stats box redrawn N times in 250
+frames` (host: 1 = the activation clear). Test build `debug/DVp2w-ds80st3-1.1.4` (build Nov 30 11:40:17).
+hw (owner, DVp2w, prof_v11fin + F8): stable; the log has no `stats box redrawn` line.
 
 ### DS80 + HDMI audio: dots on odd pixels = the pair-slot diet; table by colour (2026-11-28, hw-confirmed DVp2w 2026-11-29 on ds80pair2)
 

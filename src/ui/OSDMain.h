@@ -81,6 +81,7 @@ public:
     static void osdAt(uint8_t row, uint8_t col);
     static void drawOSD(bool bottom_info);
     static void drawStats();
+    static void keepStatsDS80();   // DS80: redraw the stats box only when something overwrote it
     static void clearStats();
     static void drawVolumeBox();
     static void do_OSD(fabgl::VirtualKey KeytoESP, bool ALT, bool CTRL);
