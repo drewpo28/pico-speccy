@@ -910,6 +910,13 @@ and are resolved by the slot's target. The default Select target `VK_DPAD_SELECT
 to no bit (all 8 Kempston bits are taken). Host: 128 BASIC `10 BORDER SGN IN 31`, joydef05=266
 (Fire), `PICOSPECCY_PAD` Select -> border blue, same as A.
 
+**2026-11-30 (owner): Select = Kempston bit 6** (hw-confirmed 2026-11-30 DVp2w). `kempstonBit` maps
+`VK_DPAD_SELECT` and `VK_JOY_X` to 6 (`VK_JOY_MODE` is never a joydef target, only the
+raw event the slot-5 lookup starts from). X's default target (slot 9) is now None; the
+`Joy.X` target still means bit 6, so an X mapped to it (old saved configs) is a second
+Select. Byte #1F: R L D U Fire(A) Fire2(B) Select Start. Setup mode prints `(Select)`.
+The Next shows bits 6/7 only in its MD joystick modes, as before.
+
 ## Joystick > Setup mode (v1 hw-confirmed 2026-11-29 DVp2w; v2 host-checked, NOT hw-tested)
 
 Menu row Joystick > Setup mode (On/Off, runtime only, `Config::joySetup`, never saved).

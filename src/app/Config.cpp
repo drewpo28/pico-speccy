@@ -148,7 +148,7 @@ uint16_t Config::joydef[14] = {
     fabgl::VK_DPAD_FIRE,  // 6 A
     fabgl::VK_DPAD_ALTFIRE,//7 B
     fabgl::VK_NONE,       // 8 C
-    fabgl::VK_JOY_X,      // 9  X → Kempston bit 6
+    fabgl::VK_NONE,       // 9  X (Select owns Kempston bit 6)
     fabgl::VK_NONE,       // 10 Y
     fabgl::VK_NONE,       // 11 Z
     fabgl::VK_NONE,       // 12 L2
@@ -2978,7 +2978,8 @@ int Config::kempstonBit(uint16_t target) {
         case fabgl::VK_DPAD_FIRE:    return 4;
         case fabgl::VK_JOY_B:
         case fabgl::VK_DPAD_ALTFIRE: return 5;
-        case fabgl::VK_JOY_X:        return 6;
+        case fabgl::VK_DPAD_SELECT:
+        case fabgl::VK_JOY_X:        return 6;   // Select; Joy.X stays an alias
         case fabgl::VK_JOY_START:
         case fabgl::VK_DPAD_START:   return 7;
         default:                     return -1;
@@ -2996,7 +2997,6 @@ void Config::joyDefaults(uint8_t joytype, uint16_t out[14]) {
         out[4] = fabgl::VK_DPAD_START;
         out[5] = fabgl::VK_DPAD_SELECT;
         out[7] = fabgl::VK_DPAD_ALTFIRE;
-        out[9] = fabgl::VK_JOY_X;
     }
 }
 

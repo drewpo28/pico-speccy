@@ -3562,7 +3562,7 @@ void ESPectrum::processKeyboard() {
         Ports::port[0x7f] = 0xff;
 
       if (jt == JOY_KEMPSTON) {
-        // Kempston 8-bit: 0=right,1=left,2=down,3=up,4=A/fire,5=B/altfire,6=X,7=Start.
+        // Kempston 8-bit: 0=right,1=left,2=down,3=up,4=A/fire,5=B/altfire,6=Select,7=Start.
         // The 4 direction codes always drive their own bit. Extra buttons (A,B,C,X,Y,Z,L2,R2)
         // are aliased via joydef slots 6..13: joydef[slot] gives the target action which
         // is resolved to a Kempston bit by the switch below.

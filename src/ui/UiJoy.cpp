@@ -716,7 +716,7 @@ void joySetupShow(int slot, uint8_t src) {
     if (slot < 0 || slot >= 14) return;
     s_setupLast = slot;                 // the Mapping page opens on it
     if (!OSD::notifyAvailable()) return;
-    static const char* const kBit[8] = { "Right", "Left", "Down", "Up", "Fire", "Fire 2", "Fire 3", "Start" };
+    static const char* const kBit[8] = { "Right", "Left", "Down", "Up", "Fire", "Fire 2", "Select", "Start" };
     // JoySrc (ESPectrum.h) -> the banner's prefix: which pad this was.
     static const char* const kSrc[] = { "", "NES ", "USB ", "DS4 ", "DS5 ", "XInput ", "F710 ", "BT ", "Pad " };
     const char* pfx = src < sizeof(kSrc) / sizeof(kSrc[0]) ? kSrc[src] : "";
