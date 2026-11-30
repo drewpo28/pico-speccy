@@ -981,6 +981,8 @@ static void learnFinish(uint16_t waitVk) {
     } else {
         s_ldirty = true;
         level = describe(s_lslot, "", false, out);
+        // A new mapping is green (owner 2026-11-30); a warning stays yellow.
+        if (level == LEVEL_INFO) level = LEVEL_OK;
         Debug::log("[JOYL] set slot %d (%s): %u -> %u = %s (in memory)", s_lslot, kCells[s_lslot].cap,
                    (unsigned)s_lorig, (unsigned)Config::joydef[s_lslot], out);
     }
