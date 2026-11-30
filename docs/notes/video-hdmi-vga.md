@@ -1616,8 +1616,9 @@ v_cnt steps at h=591, INT v=257 h=657) and the owner's Karabas GO capture
   `docs/ds80-line-palette-plan.md` (HDMI PIO/HSTX-raw + host; VGA still per frame).
   hw-confirmed DVp2w 2026-11-26 (stripes straight, IDL 3300, ~0.5 ms faster than HEAD on the
   test: A/B numbers in the plan).
-- Frame length differs too: ours 69888 T in DS80 (364 lines of 192 T = ZXMAK2's 3.5 MHz Profi),
-  Karabas 59904 T (312 lines, 3 MHz). Not touched.
+- Frame length: was 69888 T in DS80 (364 lines of 192 T = ZXMAK2's 3.5 MHz Profi), Karabas
+  59904 T (312 lines, 3 MHz). **Now 59904 for every Profi romset (2026-11-30), see "DS80 clock"
+  below.**
 - shockmpr runs in the STANDARD screen (224 T lines), unaffected by this: it paints the border on
   lines 40..288 (our 360x288 window starts at line 8 -> top 32 rows never painted), and every
   other line OUTs at phase 169 = paper end, so the right border shows the next line's colour.
@@ -1639,6 +1640,40 @@ lpalRecord's row base moved with it (tStatesBorder - 13), so the row assignment 
 Unknown: CPU clock vs h_cnt phase inside a T (+-0.75 T).
 Host bench (one launch, deterministic there): mcprofi2016 and profi515v5 border 1 T (4 px) left
 of the old fit, paper unchanged. Test build `debug/DVp2w-ds80vhdl-1.1.4` (build 23:15:18).
+
+### DS80 clock: 3.0 MHz, 59904 T, AY 1.5 MHz (2026-11-30, host-checked, NOT hw-tested)
+
+Karabas-Pro VHDL: `#DFFD.7` (DS80) drives `clk_ctrl` (karabas_pro.vhd:583), the whole bus goes
+28 -> 24 MHz. CPU = bus/8 = 3.5 / **3.0 MHz**, AY/TurboSound = `ena_div16` = 1.75 / **1.5 MHz**
+(SAA1099 is on a fixed `clk_8`). DS80 raster 312 x 192 = **59904 T** (`pcpm_v_end 311`,
+`pcpm_h_end 767`, 4 px/T); ZX mode = `pentagon_video.vhd` 224 T x 320 (Pentagon) / 312
+(classic). Both frames last 19968 us, so host pacing, HDMI and samplesPerFrame do not change.
+INT in DS80: line 257, h 657..767 = 27.75 T -> `INT_END_PROFI_DS80 28`; INT -> paper = 312-257
+= 55 lines, the raster constants above stay. Owner: every Profi romset, AY 1.5 MHz as hardware.
+
+Code: `Profi::clockSet(on, frameEnd)` / `Profi::clockAudio()` (machines/Profi), `Profi::ds80Clock`
+read by `CPU::updateStatesInFrame`. Switched with the DS80 geometry: EndFrame activate /
+deactivate (frameEnd: the length change folded into tstates and prev_tstates, as
+`nextRasterApply`), VIDEO::Reset (DS80 branch on, every other branch off). clockAudio:
+AY/Covox divider 112 -> 96 (624 samples: both exact), tstatesPerSampleFP, chip0/chip1
+`set_chip_freq(1500000)` (AySound tacts = 6 a sample at 31250 Hz, was 7 = 1.75 MHz), WD byte
+time `wd_step_t` 112 -> 96 T (32 us; was the WD177XSTEPSTATES constant, now a RAM byte, the
+hot-path divisions are inline `udiv`). Re-applied after the audio re-init in setup/reset and
+after TurboSound allocates chip1 (Subsystem.cpp). Timed 720x576: the frame ends 7 rows before
+the window does (lines 312..318 = after the next INT): `ds80_vis_r1` clamps to row 280, the rows
+below repeat it. ROMain 2.A1 Palette Test patch reverted to stock (`B=#24`, `IX=#0112`, lines
+37..310) — the patched 31..318 would run past INT and miss its HALT.
+RAM (DVp2w nm -S): +12 B total (EndFrame +20, FDDStep +8, a clockSet veneer +8, two bytes).
+Host bench, prof_v11fin.trd (its v11 IM2 sync, `CALL #E541`: two INTs caught in a 7T
+`LD A,(HL)` run and a 5T `RET NZ` run, calibrated for exactly 59904 T + 19 T IM2 ack): INT now
+taken at #E57C / #E5A7 with halted=0; at 69888 both stages fell through to plain HALTs, so the
+0..3 T per-launch jitter stayed. Model of all four HALT phases: one final phase at 59904, 2-3
+at 59904 +-4. profi513x/514x (288-row copies) will now miss INT at line 312 like on hardware.
+Test build `debug/DVp2w-ds80clk-1.1.4` (build Nov 30 10:58:00).
+Not a bug (owner 2026-11-30): the 6-line strip of coloured tiles under (and over) the paper in
+prof_v11fin — its tile band is 14 x 18 = 252 lines (lines 49..300 after INT), symmetric around
+the 240-line paper (55..294, the VHDL raster). The program's own geometry, not a raster offset;
+the clock change does not move it (192 T lines either way).
 
 ### DS80 + HDMI audio: dots on odd pixels = the pair-slot diet; table by colour (2026-11-28, hw-confirmed DVp2w 2026-11-29 on ds80pair2)
 

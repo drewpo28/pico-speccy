@@ -49,6 +49,7 @@ visit https://zxespectrum.speccy.org/contacto
 #include "ui/UiGfx.h"   // uiPalette() for BMP capture of the new menu
 #include "app/Debug.h"
 #include "speccy/machines/TsConf/TsConf.h"
+#include "speccy/machines/Profi/Profi.h"   // Profi::clockSet (DS80 3.0 MHz frame)
 #include "speccy/machines/TsConf/TsuBlit.h"
 #include "app/CodeOverlay.h"
 #include "speccy/machines/TsConf/TsFastMem.h"
@@ -1980,6 +1981,15 @@ static void applyDS80BorderGeometry(bool on) {
         ds80_vis_c1 = timed ? brdcol_end : DS80_VIS_C1;
         ds80_vis_r0 = (tall && !timed) ? DS80_VIS_ROW0 : 0;
         ds80_vis_r1 = (tall && !timed) ? DS80_VIS_ROW1 : (1 << 30);
+        // The 3.0 MHz DS80 frame (Profi::clockSet) is 312 lines: the 720x576 window
+        // (lines 31..318) ends 7 rows after the next INT — those rows repeat the last
+        // row the beam reaches (280), as Black repeats its crop edge.
+        {
+            const int lastRow = ((int)(CPU::statesInFrame >> ESPectrum::multiplicator)
+                                 - ((int)VIDEO::tStatesBorder - 13))
+                                / TSTATES_PER_LINE_PROFI_DS80 - 1;
+            if (lastRow < ds80_vis_r1) ds80_vis_r1 = lastRow;
+        }
         ds80_pad_black = !timed;
         ds80_border_geom = true;
     } else {
@@ -6203,6 +6213,7 @@ void VIDEO::Reset() {
         // here anyway so a bare VIDEO::Reset can never leave grmem on ram[5].
         TsConf::refreshGrmem();
         profi_clrmem = nullptr;
+        Profi::clockSet(false, false);  // a switch out of Profi DS80: 3.5 MHz state
     } else if (Config::arch == A_PROFI && (Ports::portDFFD & 0x80)) {
         grmem = MemESP::videoLatch ? MemESP::ram[6].direct() : MemESP::ram[4].direct();
         uint32_t clrPage = MemESP::videoLatch ? 58 : 56;
@@ -6214,10 +6225,12 @@ void VIDEO::Reset() {
         // (192 T/line).  The grmem layout (pixCoff formula) covers all 240
         // lines; lines 192..239 live at offsets 6144..8191 (odd) and
         // 14336..16383 (even) of the 16KB page.
+        Profi::clockSet(true, false);   // the 3.0 MHz DS80 frame, before the geometry
         applyDS80BorderGeometry(true);
     } else {
         grmem = MemESP::videoLatch ? MemESP::ram[7].direct() : MemESP::ram[5].direct();
         profi_clrmem = nullptr;
+        Profi::clockSet(false, false);  // any machine, any reset: back to 3.5 MHz
     }
 
     // GMX video-mode-switch / reset recovery: the standard driver tables were just
@@ -10080,6 +10093,7 @@ IRAM_ATTR void VIDEO::EndFrame() {
                 ds80_dbg_clrmem = profi_clrmem;
 #endif
             }
+            Profi::clockSet(true, true);   // 3.0 MHz / 59904 T from the next frame
             applyDS80BorderGeometry(true);
             tstateDraw   = tStatesScreen;
             linedraw_cnt = lin_end;
@@ -10111,6 +10125,7 @@ IRAM_ATTR void VIDEO::EndFrame() {
             // Restore standard Profi (non-DS80) geometry.
             grmem = MemESP::videoLatch ? MemESP::ram[7].direct() : MemESP::ram[5].direct();
             profi_clrmem = nullptr;
+            Profi::clockSet(false, true);  // back to 3.5 MHz / 69888 T
             applyDS80BorderGeometry(false);
             tstateDraw    = tStatesScreen;
             linedraw_cnt  = lin_end;

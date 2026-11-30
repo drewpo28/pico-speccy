@@ -16,6 +16,22 @@ namespace Profi {
 // OUT #DFFD: extended paging, NOROM, SCO/SCR, DS80 on/off (deferred to vblank).
 void writeDFFD(uint8_t data);
 
+// ── DS80 clock (docs/notes/video-hdmi-vga.md "DS80 clock") ──────────────────────
+// Karabas-Pro: DS80 switches the whole bus from 28 to 24 MHz (karabas_pro.vhd
+// clk_ctrl), so the CPU runs 3.0 MHz, the AY 1.5 MHz (ena_div16 of the bus) and
+// the frame is 312 x 192 = 59904 T (profi_video.vhd) — the same 19968 us as the
+// 69888 T / 3.5 MHz ZX frame. Taken for every Profi romset (owner 2026-11-30).
+// The frame-length / audio / WD byte-time state follows the DS80 GEOMETRY, i.e.
+// it switches at the vblank where DS80 is applied (VIDEO applyDS80BorderGeometry).
+extern bool ds80Clock;                 // read by CPU::updateStatesInFrame
+// on = DS80 geometry on (Profi only; any other machine forces off).
+// frameEnd = called inside VIDEO::EndFrame before the CPU loop's tstates wrap:
+// the frame-length change is folded into tstates (as ESPectrum::nextRasterApply).
+void clockSet(bool on, bool frameEnd);
+// Audio dividers, AY clock(s), WD byte time for the current ds80Clock. Called by
+// clockSet and after anything that re-inits the audio / the AY chips.
+void clockAudio();
+
 // PROFI IDE scheme (#xxCB/#xxEB data + regs, #06AB control/altstatus), gated on
 // CPM/ROM14/DOS. Return true when the access was claimed.
 bool ideRead(uint16_t address, uint8_t* out);

@@ -181,6 +181,10 @@ audio must keep working with it (option 1 does not touch the island slots).
 
 ## DONE 2026-11-26: ROMain 2.A1 + the Palette Test patched in place (no repack needed)
 
+**Reverted to stock 2026-11-30**: the DS80 frame is now the Karabas 312 lines (59904 T,
+notes/video-hdmi-vga.md "DS80 clock"); lines 31..318 would cross the next INT. ROM #25E7 = #12,
+#25EE = #24 again (lines 37..310). The history below stays for the ZX0 literal method.
+
 **Re-patched 2026-11-27** (owner): the DS80 raster moved to paper 55 in both edges modes, so
 the window is lines 31..318. The B=#17 patch (lines 24..311) left a solid band at the bottom
 on hw; the stock test (37..310) leaves 6 lines on top and 8 at the bottom. Now `LD B,#1E`

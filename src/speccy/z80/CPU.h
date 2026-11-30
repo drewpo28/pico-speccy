@@ -46,6 +46,9 @@ visit https://zxespectrum.speccy.org/contacto
 #define TSTATES_PER_FRAME_EVO60 58688   // ZX-Evo BaseConf 60 Hz raster: 262 lines x 224 T (video_sync_v.v)
 #define TSTATES_PER_FRAME_PENTAGON 71680
 #define TSTATES_PER_FRAME_PROFI 69888
+// Profi / Karabas-Pro in DS80: the 24 MHz bus (karabas_pro.vhd clk_ctrl, DS80 = 1)
+// -> CPU 3.0 MHz, 312 lines x 192 T (profi_video.vhd) = 59904 T, the same 19968 us.
+#define TSTATES_PER_FRAME_PROFI_DS80 59904
 #define TSTATES_PER_FRAME_BYTE  69888
 // Scorpion ZS-256: 224 T/line, uncontended, paper starting 14336 T after INT.
 // Two PCB revisions differ ONLY in total frame length (ZXMAK2 UlaScorpion*/MAME):
@@ -99,6 +102,9 @@ visit https://zxespectrum.speccy.org/contacto
 #define INT_END_PENTAGON 32
 #define INT_START_PROFI 0
 #define INT_END_PROFI 39
+// DS80 INT: profi_video.vhd holds it low for h_cnt 657..767 of line 257 = 111
+// pixels of 12 MHz = 27.75 T of the 3 MHz CPU.
+#define INT_END_PROFI_DS80 28
 #define INT_START_SCORPION 0
 #define INT_END_SCORPION 36   // libspectrum: 36 T INT pulse
 

@@ -31,6 +31,7 @@ To Contact the dev team you can write to zxespectrum@gmail.com or
 visit https://zxespectrum.speccy.org/contacto
 */
 
+#include "speccy/machines/Profi/Profi.h"
 #include "speccy/machines/Quorum.h"
 #include "speccy/machines/Hobbit.h"
 #include "speccy/machines/Sam/Sam.h"
@@ -1991,6 +1992,7 @@ void ESPectrum::setup() {
   chip0.set_stereo(AYEMU_MONO, NULL);
   chip0.reset();
   nextChip2Init();
+  if (Config::arch == A_PROFI) Profi::clockAudio();   // DS80 3.0 MHz: dividers + AY 1.5 MHz
   Debug::log("setup: AY init done, freeHeap=%u", getFreeHeap());
   Debug::log2SD("setup: AY init done");
 
@@ -2833,6 +2835,7 @@ void ESPectrum::reset(uint8_t romInUse) {
     chip1->reset();
   }
   nextChip2Init();
+  if (Config::arch == A_PROFI) Profi::clockAudio();   // DS80 3.0 MHz: dividers + AY 1.5 MHz
 
   // Reset the TurboSound FM halves. The sample rate can have changed with the
   // arch (48K/Profi run at 30469 Hz, Pentagon at 31250), and every phase and

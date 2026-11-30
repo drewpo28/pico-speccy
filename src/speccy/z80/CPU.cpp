@@ -65,6 +65,7 @@ visit https://zxespectrum.speccy.org/contacto
 #include "speccy/machines/Leningrad.h"  // Leningrad-1/-2 frame INT, /WAIT alignment
 #include "speccy/machines/Quorum.h"     // Quorum 64 frame INT, window 0
 #include "speccy/machines/Hobbit.h"     // PK Hobbit: windows 0/1, opcode-fetch hook
+#include "speccy/machines/Profi/Profi.h" // Profi::ds80Clock (DS80 frame length)
 #include "speccy/machines/TsConf/TsFastMem.h"
 #include "app/CodeOverlay.h" // TS_OVL_CODE (CPU::tsFrameLoop)
 #include "speccy/core/Rzx.h"
@@ -231,9 +232,10 @@ void CPU::updateStatesInFrame() {
         IntStart = INT_START_PENTAGON;
         IntEnd = INT_END_PENTAGON;
     } else if (Config::arch == A_PROFI) {
-        statesInFrame = TSTATES_PER_FRAME_PROFI;
+        // DS80 runs the 3.0 MHz clock (Profi::clockSet, Profi.h).
+        statesInFrame = Profi::ds80Clock ? TSTATES_PER_FRAME_PROFI_DS80 : TSTATES_PER_FRAME_PROFI;
         IntStart = INT_START_PROFI;
-        IntEnd = INT_END_PROFI;
+        IntEnd = Profi::ds80Clock ? INT_END_PROFI_DS80 : INT_END_PROFI;
     } else if (Config::arch == A_ATM) {
         // ATM-Turbo: 312 lines x 224 T (Unreal atm.cpp: "the screen has 312 scan
         // lines of 224 T each"; MAME builds on spectrum_128's 312-line raster).

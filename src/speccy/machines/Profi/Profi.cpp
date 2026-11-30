@@ -14,6 +14,7 @@
 #include "speccy/video/Video.h"
 #include "speccy/z80/z80.h"
 #include "speccy/devices/disk/wd1793.h"
+#include "speccy/devices/sound/AySound.h"
 
 #include "app/Buffer.h"
 // The shared 16 KB zero page (roms/alf/alf1.c) is the fallback. Not via roms.h: its
@@ -23,6 +24,53 @@ extern "C" const unsigned char gb_rom_Alf_ep[];
 #ifndef bitRead
 #define bitRead(value, bit) (((value) >> (bit)) & 0x01)
 #endif
+
+// ── DS80 clock (Profi.h) ────────────────────────────────────────────────────────
+bool Profi::ds80Clock = false;
+
+void Profi::clockAudio() {
+    // Profi takes the 48K audio set (624 samples a frame): 69888 / 624 = 112 T a
+    // sample, 59904 / 624 = 96 — both exact, so the AY/Covox position never
+    // passes samplesPerFrame (the Next's 60 Hz memset lesson, ESPectrum.cpp).
+    // Leaving Profi (machine switch out of DS80): the new machine owns the dividers.
+    if (Config::arch == A_PROFI) {
+        const uint32_t sif = ds80Clock ? TSTATES_PER_FRAME_PROFI_DS80 : TSTATES_PER_FRAME_PROFI;
+        const uint32_t spf = ESPectrum::samplesPerFrame > 0 ? (uint32_t)ESPectrum::samplesPerFrame : 624u;
+        ESPectrum::audioAYDivider    = (unsigned char)((sif + spf - 1) / spf);
+        ESPectrum::audioCOVOXDivider = ESPectrum::audioAYDivider;
+        ESPectrum::tstatesPerSampleFP = (sif << 8) / spf;
+    }
+    // AY: ena_div16 of the bus = 1.75 / 1.5 MHz (TurboSound: both chips). AySound
+    // steps ChipFreq / rate / 8 = 7 / 6 tacts a sample at 31250 Hz -> exact.
+    const int ay = ds80Clock ? 1500000 : 1773400;
+    chip0.set_chip_freq(ay);
+    chip0.prepare_generation();
+    if (chip1) { chip1->set_chip_freq(ay); chip1->prepare_generation(); }
+    wd_step_t = ds80Clock ? 96 : 112;   // 32 us a byte (wd1793.h)
+}
+
+void Profi::clockSet(bool on, bool frameEnd) {
+    const bool want = on && Config::arch == A_PROFI;
+    if (want == ds80Clock) return;
+    ds80Clock = want;
+    const uint32_t old = CPU::statesInFrame;
+    CPU::updateStatesInFrame();
+    // Inside the frame end the CPU loop subtracts the NEW length next: fold the
+    // difference in so the overshoot past the old frame end is kept.
+    // prev_tstates moves with it: the WD's tstates_diff (tstates - prev) stays exact.
+    if (frameEnd) {
+        const int32_t d = (int32_t)(CPU::statesInFrame - old);
+        CPU::tstates = (uint32_t)((int32_t)CPU::tstates + d);
+        CPU::prev_tstates += d;
+    } else if (CPU::tstates >= CPU::statesInFrame) {
+        CPU::tstates = 0;
+        CPU::prev_tstates = 0;
+    }
+    clockAudio();
+    Debug::log("[PROFI] DS80 clock %s: %u T/frame, AY %s, WD %u T/byte",
+               want ? "3.0 MHz" : "3.5 MHz", (unsigned)CPU::statesInFrame,
+               want ? "1.5 MHz" : "1.75 MHz", (unsigned)wd_step_t);
+}
 
 // ── Empty 0xFF bank of the Doctor Max tool romsets (Profi.h) ────────────────────
 static uint8_t* s_emptyBank = nullptr;

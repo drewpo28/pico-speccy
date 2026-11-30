@@ -46,6 +46,9 @@ THE SOFTWARE.
 #include "app/Buffer.h"
 #include "app/TryAlloc.h"
 #include "app/PerfFdc.h"
+
+// T per MFM byte (wd1793.h WD177XSTEPSTATES): 112 at 3.5 MHz, 96 in Profi DS80.
+uint8_t wd_step_t = 112;
 #include <string.h>
 
 static bool sclConvertToTRD(rvmWD1793 *wd);

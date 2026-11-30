@@ -315,7 +315,10 @@ typedef struct
 #define kRVMWD177XStepInOut 0x40
 #define kRVMWD177XTypeI 0x80
 
-#define WD177XSTEPSTATES 112 // 112 states -> 14 states per bit
+// One MFM byte = 32 us: 112 T at 3.5 MHz (14 T per bit), 96 T at the 3.0 MHz
+// Profi DS80 clock (Profi::clockAudio sets it). A RAM variable, not a constant.
+extern uint8_t wd_step_t;
+#define WD177XSTEPSTATES ((uint32_t)wd_step_t)
 
 // Motor spin-down: 15 disk revolutions at 5 RPS = 3 s = 150 frames (the WD179X
 // unloads the head after 15 index pulses of idleness; the drive's READY output

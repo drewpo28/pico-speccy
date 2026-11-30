@@ -4,6 +4,7 @@
  */
 
 #include "Subsystem.h"
+#include "speccy/machines/Profi/Profi.h"
 #include "CodeOverlay.h"
 
 #include <stdlib.h>
@@ -74,6 +75,7 @@ bool TurboSubsys::apply() {
         chip1->set_sound_format(ESPectrum::Audio_freq, 1, 8);
         chip1->set_stereo(AYEMU_MONO, NULL);
         chip1->reset();
+        if (Config::arch == A_PROFI) Profi::clockAudio();   // DS80: the second AY at 1.5 MHz too
         enabled = true;
     } else {
         if (AySound::selected_chip == 1) AySound::selected_chip = 0;
