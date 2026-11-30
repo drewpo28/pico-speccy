@@ -921,7 +921,7 @@ The Next shows bits 6/7 only in its MD joystick modes, as before.
 
 Menu row Joystick > Setup mode (On/Off, runtime only, `Config::joySetup`, never saved).
 Turning it on closes the menu; back in the game every pad press puts
-`<control> > <what it does>` in the top border (`OSD::notify`, 1.5 s) while the game
+`<control> > <what it does>` in the top border (`OSD::notify`, 3 s since 2026-11-30, was 1.5 s) while the game
 reacts to the same press: `Select > Joy.Sel: no Kempston bit`, `X > #1F bit 6 (Fire 3)`,
 `A > Sinclair 2 key 5`, `B > no Sinclair 2 action`, `Start > key ENTER`. On the Next a
 Kempston bit 6/7 in a plain Kempston mode (NR 05 = 001/100) adds `- MD mode only`.
@@ -951,6 +951,71 @@ Kempston bit 6/7 in a plain Kempston mode (NR 05 = 001/100) adds `- MD mode only
   no RAM function grew; flash +616 B (v1) +544 B (v2).
 - Not done: pad 2; the raw button number; "not reading" for Fuller (its read does not
   touch the LED) and for Sinclair/Cursor (a keyboard row read is not tracked).
+
+### Learn: hold a control 1 s (hw-confirmed 2026-11-30 DVp2w, DS4)
+
+In Setup mode, holding a pad control for 1 s pauses the game (`CPU::paused`) and asks
+`Learn X: press a key or button`. Then exactly one of:
+- a keyboard key: the control now presses it (`joydef[slot] = vk`);
+- another pad control: X copies its job (a direction's job is its own `VK_DPAD_*`);
+- X again: the next joystick action (Kempston: Fire, Fire 2, Select, Start, Up, Down,
+  Left, Right, None; the other types: Fire + 4 directions + None), shown in the
+  banner, kept after 2 s of quiet;
+- Esc, or 10 s of nothing: `X unchanged`.
+**The result goes into a profile, named by the user** (owner 2026-11-30): Setup mode
+Off with something learned asks `Joystick profile name` BEFORE writing
+(`learnSaveSession`). Offered: the live profile's name when the session went on from
+a `PadSetup*` one (Enter updates it in place), else the first free `PadSetup` /
+`PadSetup2`... A name another profile holds is refused and asked again (as Mapping >
+Save); 16 slots used = live pad saved only; Esc drops the session's changes (the
+stashed pad, or the file's copy of the continued profile, comes back, nothing
+written). No card: the live pad is saved, no question. Cycling shows `(X=next)`:
+a press "to test it" there is still learn mode and moved on (None at the end reads
+as "not assigned", owner report 2026-11-30).
+The game resumes once the deciding key is released (3 s at most), or it would see it
+held. Code: `joyLearnFeed` / `joyLearnTick` (UiJoy.cpp), called from
+`processKeyboard` only while `Config::joySetup`; every event in learn mode is theirs.
+- **Pad presses auto-repeat** (`repeat_me_for_input`): a repeat of the held control
+  must neither restart the hold timer (it never reached 1 s) nor count as "X again"
+  in learn mode (it cycled by itself). `s_holdSlot` / `s_lheld` track it.
+- **Keyboard twins are not pad controls** (hw report 2026-11-30, DVp2w, WASD on):
+  WASD queues `VK_DPAD_FIRE` BEFORE a real L, so "learn key L" copied Fire, and a held
+  keyboard L would have started learning A. Only events stamped with a pad
+  (`scancode[1]` = JoySrc != 0) start a hold or count as a control in learn mode; an
+  unstamped one (WASD, Cursor-as-joystick, the typematic repeats) is skipped and the
+  raw key after it decides. Fix host-checked with wasd=true.
+- During the 1 s hold the press still reaches the game (a key-mapped control types
+  its key, with typematic in BASIC): by design, no input delay.
+- **A session starts from the default map** (owner 2026-11-30: "at the first press the
+  configuration must be the initial one"; R2 showed Up, left in storage.nvs by an
+  earlier test build that saved every learn). Setup mode On stashes the live pad
+  (type, map, profile name) and puts `Config::joyDefaults(type)` on; Off with nothing
+  learned puts the stash back WITHOUT a write; Off after learning saves PadSetup (new,
+  since the live name is ""). A live `PadSetup*` profile is not stashed: setting it up
+  again goes on from it. `[JOYL] Setup mode on: default map / continues`.
+- **In memory until Setup mode goes off** (owner 2026-11-30): saving in learnFinish
+  put the banner 1-2 s late on the board (DS4: "Down shows up 1-2 s later"; the save
+  ran before the notify). Learn changes only the live map (`s_ldirty`);
+  `joySetupToggle` writes the profile (+ storage.nvs) once when the mode goes off and
+  toasts ` Saved to profile PadSetup `. `[JOYL] Setup mode off: saved in N ms`. A
+  power-off before that loses the session's changes (accepted).
+- **The action comes first in every Kempston banner** (owner 2026-11-30: a learned
+  X > Down showed `X > #1F bit 2: game not reading`, no "Down" in it): now
+  `X > Down (#1F bit 2)`, `X > Down, game not reading #1F`, `X > Start, #1F MD mode
+  only`. The older examples above use the old wording.
+- **A control with no job is not copied** (owner report 2026-11-30, "says the button is
+  not assigned"): pressing Y/C/Z (None by default) while learning B made B `None: no
+  Kempston bit`. Now `Y does nothing: press another` and learning goes on.
+- UART: `[JOYL]` lines (hold edge, learn entry with target/type/profile, every event in
+  learn/done minus the held control's typematic repeats, cycle, copy, set, profile
+  new/update + save result, timeout, resume). Only while Setup mode is on.
+- A key target the control was pressing is released before the retarget, or its
+  release would lift the new target and leave the old key held.
+- **A paused frame repaints no border**, so a shorter banner over a longer one leaves
+  the old one's ends (`Learn X  Set X > key M  button`): all learn banners are padded
+  to one 36-char width, and the resume raises `brdChange`/`brdnextframe`.
+- Cost (DVp2w): .bss +16 B, .data +1 B, all code in flash (processKeyboard +120 B,
+  UiJoy ~+1.2 KB); no RAM function grew.
 
 ## The card's two folders, and Debug > Config folders (hw-confirmed 2026-09-11)
 

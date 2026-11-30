@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include "UiModel.h"
+#include "drivers/input/fabutils.h"   // fabgl::VirtualKeyItem
 
 
 namespace nm {
@@ -20,6 +21,11 @@ void joyMappingPage();
 void        joySetupToggle();
 void        joySetupShow(int slot, uint8_t src);
 const char* joySetupLabel();
+// Setup mode learn (hold a control 1 s): joyLearnFeed sees every queued event while
+// the mode is on and returns true when it took it (the game and the hot keys must
+// not); joyLearnTick runs once per frame. Both from ESPectrum::processKeyboard.
+bool        joyLearnFeed(const fabgl::VirtualKeyItem& k);
+void        joyLearnTick();
 
 // Joystick > Profile (a K_PICK list): named type + map sets in joystick.cfg.
 const Option* joyprof_rows(uint8_t& cnt);

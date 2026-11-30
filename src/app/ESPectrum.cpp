@@ -3274,6 +3274,8 @@ void ESPectrum::processKeyboard() {
     return;
   }
 
+  if (Config::joySetup) nm::joyLearnTick();   // Setup mode: hold-to-learn timers
+
   while (Kbd->virtualKeyAvailable()) {
     r = readKbd(&NextKey);
     if (r) {
@@ -3284,9 +3286,14 @@ void ESPectrum::processKeyboard() {
       // the same queue, and a press there (or the cursor keys walking the menu as a
       // joystick) must neither draw over the UI nor become the "last control".
       // Press only: a release banner would flicker over it.
-      if (Config::joySetup && Kdown) {
-        const int slot = fabgl::joyPadSlot(KeytoESP);
-        if (slot >= 0) nm::joySetupShow(slot, NextKey.scancode[1]);
+      // Holding a control 1 s learns its new job (joyLearnFeed/Tick, UiJoy.cpp);
+      // while learning every event is its, not the game's or the hot keys'.
+      if (Config::joySetup) {
+        if (nm::joyLearnFeed(NextKey)) continue;
+        if (Kdown) {
+          const int slot = fabgl::joyPadSlot(KeytoESP);
+          if (slot >= 0) nm::joySetupShow(slot, NextKey.scancode[1]);
+        }
       }
       // PQ-DOS serial keyboard: feed key-downs to the #F3/#D3 queue (Profi only).
       // Harmless on non-PQDOS software — those ports are ignored unless polled.
