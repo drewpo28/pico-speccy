@@ -215,6 +215,12 @@ public:
     // FT_EN set and the board fitted. Inline: intLine() asks on every checked
     // instruction, and a flash call there would be an XIP fetch per instruction.
     static inline bool ftVideo() { return Ft812::enabled && (r.vconf & 0x04); }
+    // The memory-poll idle-loop fast-forward (machines/Next/NextIdle.cpp, shared with the
+    // Next and the eLeMeNt): idleOk = no DMA in flight (its CPU-steal model needs every
+    // pass); idleAdvanceTo = guest time to `to` with the video walked line by line, R left
+    // to the caller. Flash, called from flash.
+    static bool idleOk();
+    static void idleAdvanceTo(uint32_t to);
     static void intEnableHook();   // EI/RETN/RETI: wake the unchecked slice if INT is up
     static void endFrame();      // frame-relative INT/DMA timestamps wrap here
 

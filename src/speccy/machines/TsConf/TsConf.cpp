@@ -1159,6 +1159,21 @@ TS_HOT uint32_t TsConf::nextIntEvent() {
 // EI / RETN / RETI re-enabled interrupts inside an unchecked slice: if a source
 // is already up, end the slice so CPU::loop can take the interrupt at the
 // right instruction (Stage D runs unchecked between INT events).
+// ---- the memory-poll idle loop (NextIdle.cpp asks; TsConf.h) ----------------------------
+// pixeldemo.spg's first screen: the main loop waits for its IM2 handler in
+// LD A,4 / LD HL,#62FE / CP (HL) / JR NZ at 14 MHz, the whole frame (35 FPS on hw, the
+// rest of the demo HALTs and runs at 50).
+bool TsConf::idleOk() {
+    return !s_dma_busy;
+}
+void TsConf::idleAdvanceTo(uint32_t to) {
+    while (CPU::tstates < to) {
+        uint32_t n = to - CPU::tstates;
+        if (VIDEO::tStatesPerLine && n > VIDEO::tStatesPerLine) n = VIDEO::tStatesPerLine;
+        VIDEO::Draw(n, false);
+    }
+}
+
 TS_HOT void TsConf::intEnableHook() {
 #if PERF_TRACE
     if (s_isr_armed) {   // the first EI after an accept is the handler's own (82AC)

@@ -2672,3 +2672,28 @@ session scratch rather than `tools/`, where it would rot silently.
 byte-identical to before), and Demorama's TEXT band inside its 256c screen (the
 mixed frame, where the TSU must NOT appear on the lores lines any differently
 than it did).
+
+## Memory-poll idle loop: NextIdle on TS-Conf (2026-12-01, hw-confirmed DVp2w 2026-12-01: pixeldemo first screen 35 -> 50 FPS)
+
+**pixeldemo.spg**: the first screen ran at 35 FPS, the rest of the demo at 50 (owner, hw).
+The rest HALTs in its main loop (#604D), so `tsFrameLoop` sleeps; the first screen waits for
+its IM2 handler (#6300: sprites, music, the frame counter at #62FE) in
+`#6032: LD A,4 / LD HL,#62FE / CP (HL) / JR NZ,#6032` at 14 MHz with no HALT — the whole
+frame of T emulated pass by pass. Host bench: core0 ~3.5 ms/frame on that screen against
+~0.9 ms in the HALTing part.
+
+Fix: the Next / eLeMeNt idle-loop fast-forward (`machines/Next/NextIdle.cpp`) is on for
+TS-Conf too (`Z80Ops::idleHook`, CPU.cpp); the JR hook in the shared `decodeOpcode20/28/30/38`
+is what `exec_nocheck_ts` dispatches through. TS-Conf's answers: a pass fetches only at
+#4000+ (a fetch below can page through the TR-DOS traps), every read is plain memory, no
+skip while a DMA is in flight (`TsConf::idleOk`: its CPU-steal model needs every pass), the
+limit is the slice end `CPU::stFrame` (= `TsConf::nextIntEvent()`, cut by EI / mask writes;
+NOT the Next's `statesInFrame - IntEnd`, wrong for a programmable INT window), the pass is
+re-validated before each skip (all four windows page), `TsConf::idleAdvanceTo` walks the
+video by lines and leaves R to the caller (k * passes' fetches). Host: core0 on the first
+screen 3.5 -> 1.6 ms; first-screen length 1279 -> 1278 frames from the demo start (the ±1
+is the bench's presentation-time PC sample); fishbone / RobFgift / 0x7e1 unchanged within
+the host's ±15% noise. Test ELF `debug/DVp2w-tsidle-1.1.4.elf`.
+
+Bench note: `ram=/X.spg` in the versioned storage.nvs launches an .spg at boot, and is reset
+to `none` after the load — rewrite it before every run.

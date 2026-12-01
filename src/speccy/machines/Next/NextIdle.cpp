@@ -1,9 +1,12 @@
 // ZX Next memory-poll idle loop fast-forward — see NextIdle.h.
-// Shared with the eLeMeNt ZX (Z80Ops::isElm): the detector, the verdict table and the skip
-// are machine-free; the three machine answers - which bytes are plain memory (lowOk), which
-// reads a pass may make, how guest time moves - come from Elm::idle* (Element.cpp) there.
+// Shared with the eLeMeNt ZX (Z80Ops::isElm) and TS-Conf (Z80Ops::isTsconf): the detector,
+// the verdict table and the skip are machine-free; the three machine answers - which bytes
+// are plain memory (lowOk), which reads a pass may make, how guest time moves - come from
+// Elm::idle* (Element.cpp) and TsConf::idle* (TsConf.cpp) there.
 #include "NextIdle.h"
 #include "speccy/machines/Element/Element.h"
+#include "speccy/machines/TsConf/TsConf.h"
+#include "app/Config.h"
 #include "speccy/machines/Next/NextVideo.h"
 #include "speccy/z80/z80.h"
 #include "speccy/z80/CPU.h"
@@ -105,8 +108,11 @@ static int plainLen(uint16_t a) {
 // the 0x04C6 / 0x0562 family cannot fire either. Halls of the Things waits at
 // 0x0460 (LD A,(#948F) / OR A / JR Z) with page 2 at 0x0000: 88% of a 28 MHz
 // frame, hw 2026-10-14.
+// TS-Conf: every read is plain memory (no windows, no contention), but a fetch below #4000
+// can page (the TR-DOS traps), so a pass runs at #4000+ only.
 static bool lowOk(uint16_t a) {
     if (Z80Ops::isElm) return Elm::idleFetchOk(a);   // windows exist above #4000 too
+    if (Z80Ops::isTsconf) return a >= 0x4000 && !Config::numPcBP && !Config::numMemReadBP && TsConf::idleOk();
     if (a >= 0x4000) return true;
     const uint8_t slot = (uint8_t)(a >> 13);
     if ((MemESP::next_rom_mask >> slot) & 1) return false;
@@ -265,7 +271,7 @@ void jump() {
         return;
     }
     // the low-RAM verdict depends on the live mapping, not just on the code
-    if ((s < 0x4000 || Z80Ops::isElm) && !lowOk(s)) { s_ok = 0xFFFF; return; }
+    if ((s < 0x4000 || Z80Ops::isElm || Z80Ops::isTsconf) && !lowOk(s)) { s_ok = 0xFFFF; return; }
     const uint32_t now = CPU::tstates, r = Z80::getFetchCounter();
     const uint32_t d = now - s_lastT, dR = r - s_lastR;
     s_lastT = now; s_lastR = r;
@@ -281,9 +287,18 @@ void jump() {
         vtGiveUp(s);
         return;
     }
-    if (Rzx::mode || !Z80::isIFF1() || (int32_t)now < CPU::IntEnd || d == 0) { vtGiveUp(s); return; }
-    uint32_t lim = CPU::statesInFrame - (uint32_t)CPU::IntEnd;
-    if (CPU::stFrame < lim) lim = CPU::stFrame;
+    if (Rzx::mode || !Z80::isIFF1() || d == 0) { vtGiveUp(s); return; }
+    uint32_t lim;
+    if (Z80Ops::isTsconf) {
+        // CPU::tsFrameLoop sizes the slice to TsConf::nextIntEvent() (FRAME / LINE / DMA,
+        // the programmable window included), and an EI or a mask write inside it cuts the
+        // slice (tsWakeLoop): its end is where the INT line can rise.
+        lim = CPU::stFrame;
+    } else {
+        if ((int32_t)now < CPU::IntEnd) { vtGiveUp(s); return; }
+        lim = CPU::statesInFrame - (uint32_t)CPU::IntEnd;
+        if (CPU::stFrame < lim) lim = CPU::stFrame;
+    }
     if (lim <= now) { vtGiveUp(s); return; }
     const uint32_t k = (lim - now) / d;
     if (k < 2) { vtGiveUp(s); return; }
@@ -295,6 +310,10 @@ void jump() {
 #if PERF_TRACE
         Elm::g_elm_idle[0]++; Elm::g_elm_idle[1] += CPU::tstates - now;
 #endif
+    } else if (Z80Ops::isTsconf) {
+        // TS-Conf pages every 16K window, so the code at s moves with paging: walk it again
+        if (!validate(s)) { vtGiveUp(s); return; }
+        TsConf::idleAdvanceTo(now + k * d);
     } else if (!NEXTVID::idleAdvanceTo(now + k * d)) { vtGiveUp(s); return; }
     Z80::incRegR(k * dR);
     s_lastT = CPU::tstates;
