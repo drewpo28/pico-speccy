@@ -1,6 +1,9 @@
 #ifndef CODEOVERLAY_H
 #define CODEOVERLAY_H
 
+#include <cstddef>
+#include <cstdint>
+
 // Code overlays — SRAM that only an OPTIONAL subsystem ever executes.
 //
 // Two families of hot code here are SRAM-resident and useless to most sessions:
@@ -67,6 +70,20 @@
 #define ELM_OVL_CODE __attribute__((noinline, section(".elmovl_code")))
 #else
 #define ELM_OVL_CODE __attribute__((noinline)) __not_in_flash("elm")
+#endif
+
+// Classic ZX renderers (Video.cpp: MainScreen and its twins, the border walkers,
+// Update_Border_* incl. DS80 / Gigascreen, the Gigascreen prev-FB window): the .zxovl
+// window between .data and .bss. Loaded on every boot except the ZX Next's, where
+// the range holds framebuffer rows instead (~19 KB less FB on the heap). The rule: UNREACHABLE on a
+// Next session - the Next renders through NextVideo whatever its personality (host
+// gcov 2026-12-01: none of them runs), and leaving the Next always reboots
+// (MachineSwitch, Config::requestMachine). Not noinline: the bodies keep the
+// inlining they had in .data.
+#if defined(ZX_CODE_OVERLAY) && ZX_CODE_OVERLAY
+#define ZX_OVL_CODE __attribute__((section(".zxovl")))
+#else
+#define ZX_OVL_CODE __not_in_flash("video")
 #endif
 
 #if !defined(TSCONF_CODE_OVERLAY)
@@ -150,7 +167,22 @@ namespace CodeOverlay {
 // MB-02+, or the Next's zxnDMA); dmaClassic = "the CLASSIC byte loop can run",
 // which is dma minus the Next — see the two windows in rp2350-memmap.ld.
 // elm = "this boot comes up as the eLeMeNt ZX" (its Z80 loop window, .elmovl).
-void apply(bool tsconf, bool gs, bool dma, bool dmaClassic, bool ngs, bool vdac2, bool next, bool elm);
+// zx = "the classic ZX renderers may run": false only on a boot that is certain to come
+// up as the ZX Next (ESPectrum::setup), which gives their window to malloc.
+void apply(bool tsconf, bool gs, bool dma, bool dmaClassic, bool ngs, bool vdac2, bool next, bool elm, bool zx);
+
+// The classic renderers' window (.zxovl) is loaded. Once a Next boot has given it away, it
+// cannot come back without a reboot: a path that leaves the Next without one calls
+// forceZxNextBoot() and reboots (the next apply() then loads it whatever the arch).
+bool zxResident();
+// The released window as a framebuffer donor (ESPectrum donateZxPagesToFb, Next only):
+// its bytes, 0 when it is resident or compiled out. It sits in SRAM bank group 0-3
+// next to the RAM code, so it goes to the FB rows (already in that group: the
+// pages0123/46 donors), never to malloc, where the Next's hot state would land in it.
+size_t zxSpare(uint8_t** p);
+void forceZxNextBoot();
+// Consumed by setup before apply(): true once after forceZxNextBoot() + reboot.
+bool zxForcedThisBoot();
 
 // Enabling a feature OUTSIDE that window: load its overlay if the window is
 // still untouched (the heap grows upward and rarely reaches the top tens of KB,

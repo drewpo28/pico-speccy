@@ -2044,3 +2044,68 @@ this; build: 13:24:59). **hw-confirmed 2026-11-21 DVp2w** (log `...13.29.26.819`
 хорошо"): "calling ... once the headphones let go" -> disconnected -> "calling Drew Xiaomi 17...
 (after 1 x 200 ms)" -> connected -> playing; no 0x56. One `ACL Cont Fragment` (handle 0x0c) still
 at the overlap, harmless.
+
+## Next session SRAM: which RAM-resident shared code never runs on the Next (2026-12-01, host coverage, NOT hw-tested)
+
+Question (owner): NeoGS takes Next's free SRAM from ~56 to ~16 KB. That is exactly `.gsovl` 33280 +
+`.ngsovl` 7936 = 41216 B resident (slack only 32 / 128 B, nothing to trim; log
+`devttyACM0_2026_12_01.11.34.04.049.txt`). So the room has to come from elsewhere: `.data` holds
+~100 KB of RAM-resident code (`debug/DVp2w-tsidle-1.1.4.elf`, `nm -S` of T/t symbols in .data).
+
+Diagnostic: host twin with gcov (`build-all/host-cov`, `-DCMAKE_{C,CXX}_FLAGS="--coverage -DHOST_COVERAGE"`,
+host README), the firmware's .data function list matched by demangled name against the call counts.
+Runs summed: (1) NextZXOS -> `fluid.nex` attract mode, NeoGS on (`gs_enabled=2`), F1 / Shift+F8, 7000
+frames; (2) CONFIG.INI `default=14` (48K personality + esxDOS), F1 / F5 / F8. Result: of 100 889 B,
+47.6 KB called, **31.1 KB never called**, 22.1 KB not built on the host (HDMI/VGA/PWM/dlmalloc).
+
+Never called on Next, by area (B / functions):
+- **classic video 18 204 / 39** — `VIDEO::MainScreen` (5504), `MainScreen_Snow_Opcode`, `_Snow`, `_Blank*`,
+  `_NoPaper`, `_OSD`, Top/Middle/Bottom border (+ _OSD/_Blank), `Update_Border_*` (Span, XOR, Pair, Gig,
+  DS80), `ds80Put/ds80Fill`, `lpalRecord`; plus the Gigascreen prev-FB window `pwKick/pwFetch` 1 636.
+  This is the robust part: the Next renders in NextVideo (.nxovl) whatever its personality.
+- sound devices 3 272 (SAA gen_sound, midi_wt_render, MidiSynth, pitGenSound) and ZiFi 2 106: dead
+  only because those devices were off in the run — live on a Next session that enables them.
+- Enterprise 848, `exec_nocheck_ts` 284, `poke*_cold`, `peek16_dram`, Elm/Opus/PlusD bits ~0.7 KB.
+LIVE on the Next (do not move): `Ports::input/output/dmaOutput`, `EndFrame`, `CPU::loop`,
+`Z80::exec_nocheck` (the entry), `decodeED` (13.9 M calls), `decodeDDFD/CB/DDFDCB`, `fetchOpcode`,
+`peek/poke*_generic`, `check_trdos`, `tsDrawTick` (1.15 M), `DivMMC::spiRead/nextOpcodeSlow`,
+`CovoxGetSample`, `AySound::gen_sound`.
+
+Lever: a classic-ZX video window (~19.8 KB) that is heap on a Next boot. Open questions before
+building it: which machines need BOTH it and `.tsovl` / `.elmovl` / `.ftovl` (TS-Conf ZX mode,
+eLeMeNt) — that decides its VMA; UiStage's `MainScreen_Blank*` / `Draw_OSD169` on other machines;
+VGA code (3.4 KB, not on host) only if a DVp2w build cannot switch to VGA at runtime.
+
+### `.zxovl`: the classic renderers out of .data (2026-12-01, NOT hw-tested in its final form; test ELF `debug/DVp2w-zxovl2-1.1.4`)
+
+31 functions in Video.cpp marked `ZX_OVL_CODE` (was `IRAM_ATTR` / `__not_in_flash_func`): MainScreen +
+Snow/Blank/OSD/NoPaper twins + `MainScreen_Blank_Opcode` (the one direct caller from outside), Top/Middle/
+Bottom border (+_OSD/_Blank), every `Update_Border_*` (Pair/XOR/Gig/DS80 + Span), `ds80Put/Fill/BrdCarved`,
+`lpalRecord`, `pwKick/pwFetch`. Left out: the 16-byte `Blank*` / `*_Opcode` stubs, `tsBandRow` / `TsDraw`.
+DVp2w: `.zxovl` 19 520 B, `.data` -19 488 B; 0 `bl` from the window into flash, no direct branch into it
+from outside (objdump scan).
+
+- **Round 1 (`debug/DVp2w-zxovl-1.1.4`): window after `.bss`, freed into malloc on the Next. hw 2026-12-01
+  (owner, DVp2w, Next + NeoGS): heap 16 -> 35 KB (`[NXNEG] heap=28960/24164` vs `8232/3540`), but FPS DOWN.**
+  Owner's figure: ANP, F8 IDL 17 000 -> 12 000. **Later the same day: that gap was V-Sync on vs off
+  (owner), not the window; HEAD gives 12 000 too with V-Sync off.** The bank-group reasoning below is
+  still why round 2 keeps `.bss` in place, but it was never measured as a cost.
+  Cause (layout diff, not measured per variable): RP2350 SRAM is two striped groups, 0-3 at
+  0x20000000-0x2003FFFF (RAM_128K ZX pages, all `.data` RAM code) and 4-7 above. `.data` shrinking by 19.5 KB
+  pulled `.bss` down with it: 928 symbols / 19.9 KB crossed 0x20040000 into group 0-3, hot ones among
+  them (`NextReg::reg`, `Ports::port`, `DivMMC::bank_ptr`, `MemESP::rom`, `nx_sync`, the audio buffers), i.e.
+  core0's data loads now compete with its own instruction fetches. **Rule: a change that resizes `.data`
+  moves every `.bss` address; diff the bank group of `.bss` symbols (0x20040000) before handing it out.**
+- **Round 2 (`zxovl2`): window BETWEEN `.data` and `.bss`** (`.bss` +32 B, `__end__` +36 B vs HEAD: one symbol
+  crosses the group line). The released window is now in group 0-3, so it is NOT given to malloc (the Next's
+  hot state - NXV hot 12.7 KB, row helper, hot pool - would land in it): it is the FIRST framebuffer donor
+  (tag 0x100, masked off `s_fbPages`), ~54 rows at 360 wide that came off the heap before. FB rows already
+  live in group 0-3 (the pages0123/46 donors, 182 rows), the heap gain stays in group 4-7. Never partly freed:
+  `ensureMainFB` re-lays every donor on a rebuild.
+- zx=false only when certain (ESPectrum::setup): no pending snapshot, the boot arch (pref_arch over arch) is
+  A_NEXT, butter >= 2 MB, no reload request. Leaving the Next without the menu's reboot (Next -> 128K
+  fallbacks in setup, `Config::requestMachine` from snapshot loaders) -> `CodeOverlay::forceZxNextBoot()`
+  (watchdog scratch[2] = 'ZXFO') + reboot; that boot loads the window whatever the arch, so no loop.
+Hw owed (zxovl2): Next + NeoGS FPS back to HEAD's in the same scene and free heap ~+19 KB; the log line
+`[OVL] ZX video released (framebuffer donor)` and `VIDEO: main FB ... 3 donated SRAM block(s)`; a 48K /
+Pentagon / Profi DS80 / Gigascreen boot renders as before; a 48K .z80 on a Next session reboots into it.

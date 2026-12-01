@@ -58,6 +58,17 @@ option(VDAC2_CODE_OVERLAY "TS-Conf VDAC2: put the FT812 hot code (coprocessor, i
 option(NEXT_CODE_OVERLAY "ZX Spectrum Next: put NextVideo.cpp's SRAM-resident renderer in a fixed-VMA overlay loaded only on a Next boot (~20 KB of heap back on every other machine)" ON)
 option(DMA_CODE_OVERLAY "Z80 DMA / zxnDMA: put Z80DMA.cpp's SRAM-resident code in a fixed-VMA overlay, handed to the heap when DMA is Off (~5 KB)" ON)
 option(ELM_CODE_OVERLAY "eLeMeNt ZX: put Z80::exec_nocheck_elm (the opcode switch loop) in a fixed-VMA overlay at the top of the Next window, loaded on an eLeMeNt boot only (~10 KB)" ON)
+# .zxovl (2026-12-01): the CLASSIC ZX renderers (VIDEO::MainScreen and its Snow / Blank /
+# OSD twins, the Top/Middle/Bottom border walkers, Update_Border_* incl. DS80 and
+# Gigascreen, the Gigascreen prev-FB window) - ~19 KB of SRAM code the ZX Next never
+# runs (host gcov, docs/notes/memory-sram-flash.md "Next session SRAM"). Not under the
+# stack like the others: it sits BETWEEN .data and .bss, so .bss and the heap base keep
+# the addresses they had with this code in .data (SRAM bank groups 0-3 / 4-7 split at
+# 0x20040000: after .bss it pushed ~20 KB of hot .bss into group 0-3, beside the RAM
+# code, and the Next lost FPS, hw 2026-12-01). A Next boot does not load it and gives
+# the range to the framebuffer as a donor. No size term. Marked per function:
+# ZX_OVL_CODE (src/app/CodeOverlay.h).
+option(ZX_CODE_OVERLAY "Classic ZX renderers: put them in an SRAM overlay between .data and .bss that a ZX Next boot gives to the framebuffer (~19 KB)" ON)
 # The AY stereo slot is a different shape from the three windows above: it is not
 # "reserved or released" but "one of four bodies loaded". ABC, ACB, BAC and
 # Mono share ONE slot (ld OVERLAY + NOCROSSREFS) sized max instead of sum.
@@ -607,6 +618,28 @@ else()
     PROVIDE(__dmaovl_start  = __dmaovl_win_start);\n\
     PROVIDE(__dmaovl_end    = __dmaovl_win_start);\n\
     PROVIDE(__dmaovl_source = __dmaovl_win_start);\n")
+endif()
+
+if (ZX_CODE_OVERLAY)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE ZX_CODE_OVERLAY=1)
+    set(ZXOVL_SECTION "\
+    /* Classic ZX renderers (ZX_OVL_CODE, cmake/memory-layout.cmake): between .data and\n\
+       .bss, loaded by CodeOverlay::apply on every boot but the Next's, which gives the\n\
+       range to the framebuffer. crt0 does not copy it (outside __data_end__). */\n\
+    .zxovl : {\n\
+        . = ALIGN(4);\n\
+        __zxovl_start = .;\n\
+        *(.zxovl .zxovl.*)\n\
+        . = ALIGN(4);\n\
+        __zxovl_end = .;\n\
+    } > RAM AT > FLASH\n\
+    __zxovl_source = LOADADDR(.zxovl);\n")
+else()
+    target_compile_definitions(${PROJECT_NAME} PRIVATE ZX_CODE_OVERLAY=0)
+    set(ZXOVL_SECTION "\
+    PROVIDE(__zxovl_start  = __data_end__);\n\
+    PROVIDE(__zxovl_end    = __data_end__);\n\
+    PROVIDE(__zxovl_source = __data_end__);\n")
 endif()
 
 if (OVL_EXCLUDE_OBJECTS STREQUAL "")

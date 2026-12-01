@@ -1,17 +1,21 @@
 #include "CodeOverlay.h"
 
-#if TSCONF_CODE_OVERLAY || GS_CODE_OVERLAY || DMA_CODE_OVERLAY || VDAC2_CODE_OVERLAY || NEXT_CODE_OVERLAY || ELM_CODE_OVERLAY
+#if TSCONF_CODE_OVERLAY || GS_CODE_OVERLAY || DMA_CODE_OVERLAY || VDAC2_CODE_OVERLAY || NEXT_CODE_OVERLAY || ELM_CODE_OVERLAY || \
+    (defined(ZX_CODE_OVERLAY) && ZX_CODE_OVERLAY)
 
 #include <cstring>
 #include <cstdint>
 #include <cstdlib>
 #include "hardware/sync.h"
+#include "hardware/structs/watchdog.h"
 #include "Debug.h"
 #include "HeapRegions.h"
 
 extern "C" {
 // rp2350-memmap.ld. A window that is not built still exports its symbols, with
 // start == end, so the code below needs no per-window #if.
+// .zxovl: between .data and .bss (no fixed window, no size term).
+extern char __zxovl_start[], __zxovl_end[], __zxovl_source[];
 extern char __nxovl_win_start[], __nxovl_win_end[];
 extern char __nxovl_start[], __nxovl_end[], __nxovl_source[];
 extern char __elmovl_win_start[], __elmovl_win_end[];
@@ -74,6 +78,26 @@ static bool  s_dmal_loaded = false;   // .dmaovl: the classic byte loop
 static bool  s_elm_loaded  = false;   // .elmovl: the eLeMeNt Z80 loop
 static bool  s_gs_loaded = false;
 static bool  s_ngs_loaded = false;
+static bool  s_zx_loaded  = false;    // .zxovl: the classic ZX renderers
+
+// "Load .zxovl on the next boot whatever the arch": a path that left a Next session
+// (whose apply() freed the window into malloc) without the menu's reboot sets it and
+// reboots. Watchdog scratch survives the warm restart and every watchdog reboot, not a
+// power cycle (main.cpp lists the users: [1] P3BT/console/EP launch, [3] uptime).
+#define ZXOVL_SCRATCH 2
+#define ZXOVL_TAG     0x5A58464Fu   // 'ZXFO'
+bool CodeOverlay::zxResident() { return s_zx_loaded || __zxovl_end == __zxovl_start; }
+size_t CodeOverlay::zxSpare(uint8_t** p) {
+    if (zxResident()) return 0;
+    *p = (uint8_t*)__zxovl_start;
+    return (size_t)(__zxovl_end - __zxovl_start);
+}
+void CodeOverlay::forceZxNextBoot() { watchdog_hw->scratch[ZXOVL_SCRATCH] = ZXOVL_TAG; }
+bool CodeOverlay::zxForcedThisBoot() {
+    const bool f = watchdog_hw->scratch[ZXOVL_SCRATCH] == ZXOVL_TAG;
+    watchdog_hw->scratch[ZXOVL_SCRATCH] = 0;
+    return f;
+}
 
 static void regionsRebuild() {
     // .elmovl is not here: it aliases the ZX pages 5/7 SRAM (RAM_128K), not the heap.
@@ -152,7 +176,17 @@ static void loadWindow(char* dst, const char* src, size_t n) {
     __isb();
 }
 
-void CodeOverlay::apply(bool tsconf, bool gs, bool dma, bool dmaClassic, bool ngs, bool vdac2, bool next, bool elm) {
+void CodeOverlay::apply(bool tsconf, bool gs, bool dma, bool dmaClassic, bool ngs, bool vdac2, bool next, bool elm, bool zx) {
+    // .zxovl first: between .data and .bss, outside the heap. Loaded, it is what .data
+    // used to hold; released (a certain Next boot) it becomes a framebuffer donor
+    // (zxSpare). Not malloc: in SRAM bank group 0-3 it would take the Next's hot state
+    // away from the 4-7 group (hw 2026-12-01: FPS down with the window after .bss).
+    if (const unsigned zn = (unsigned)(__zxovl_end - __zxovl_start)) {
+        if (zx) { loadWindow(__zxovl_start, __zxovl_source, zn); s_zx_loaded = true; }
+        Debug::log("[OVL] ZX video %s: %u B @%08lX (between .data and .bss)",
+                   s_zx_loaded ? "code resident" : "released (framebuffer donor)",
+                   zn, (unsigned long)(uintptr_t)__zxovl_start);
+    }
     // .nxovl shares its addresses with .tsovl + .ftovl: one machine at a time. .elmovl
     // aliases the ZX pages 5/7 SRAM (rp2350-memmap.ld), loaded on an eLeMeNt boot only.
     if (next) { tsconf = false; vdac2 = false; }
@@ -329,7 +363,11 @@ extern "C" size_t heap_stranded_largest() { return 0; }
 extern "C" void heap_reclaim_left() {}
 extern "C" int heap_reclaim_left_pending() { return 0; }
 
-void CodeOverlay::apply(bool, bool, bool, bool, bool, bool, bool, bool) {}
+void CodeOverlay::apply(bool, bool, bool, bool, bool, bool, bool, bool, bool) {}
+bool CodeOverlay::zxResident()                    { return true; }
+size_t CodeOverlay::zxSpare(uint8_t**)            { return 0; }
+void CodeOverlay::forceZxNextBoot()               {}
+bool CodeOverlay::zxForcedThisBoot()              { return false; }
 bool CodeOverlay::claimForNext()                  { return true; }
 bool CodeOverlay::elmResident()                   { return true; }
 void CodeOverlay::logHeapRegions()                {}

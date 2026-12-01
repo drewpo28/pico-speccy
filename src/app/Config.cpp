@@ -484,6 +484,20 @@ void Config::requestMachine(ArchIdx newArch, RomsetIdx newRomSet)
         if (!isSamRomset(newRomSet)) newRomSet = isSamRomset(romSetSam) ? romSetSam : R_SAM512;
         romSetSam = newRomSet;
     }
+    // Classic ZX renderer boundary (.zxovl, src/app/CodeOverlay.h): a Next boot gave
+    // their SRAM window to malloc, so any other machine needs a reboot that loads it.
+    // MachineSwitch already reboots across the Next boundary; this catches the direct
+    // callers (snapshot loaders). Persist the target like the boundaries below; the
+    // pending snapshot also keeps the window in on that boot (ESPectrum::setup).
+    if (newArch != A_NEXT && !CodeOverlay::zxResident()) {
+        arch = newArch;
+        if (newRomSet != R_NONE) romSet = newRomSet;
+        if (!g_snapshot_loading_path.empty())
+            ram_file = g_snapshot_loading_path;
+        save();
+        CodeOverlay::forceZxNextBoot();
+        OSD::esp_settings_reboot();   // never returns
+    }
     // Profi boundary: setup() lays out the Profi memory once at boot —
     // forced-SRAM pages (DS80 colour 56/58 + CP/M pool 60/61) on ALL RP2350
     // boards, plus the pool/accessor-backed butter vram strip on butter/QSPI
@@ -1218,6 +1232,11 @@ static void nvs_get_sc(const char* key, signed char& v, const NvsLines& sts) {
     }
 }
 
+// Beta Disk paths read at boot. The ZX Next has no Beta Disk (ESPectrum::setup forces
+// it off there), so a Next boot does not insert them - but save() must not forget them:
+// it writes these back instead of the empty live drives (same rule as mb02DiskFile).
+static string s_betaDiskFile[4];
+
 void Config::loadDiskMounts() {
     string nvs = STORAGE_NVS;
     FIL* handle = fopen2(nvs.c_str(), FA_READ);
@@ -1242,10 +1261,11 @@ void Config::loadDiskMounts() {
                 size_t plen = strlen(prefix);
                 if (s.length() >= plen && s.compare(0, plen, prefix) == 0) {
                     std::string fn = s.substr(plen);
+                    s_betaDiskFile[i] = fn;
                     // A "USB:/..." disk must wait for the stick to enumerate
                     // (we run before the first tuh_task pump) — inserting too
                     // early fails and the next save() would erase the path.
-                    if (!fn.empty() && FileUtils::waitVolumeReady(fn)) {
+                    if (!fn.empty() && arch != A_NEXT && FileUtils::waitVolumeReady(fn)) {
                         rvmWD1793InsertDisk(&ESPectrum::fdd, i, fn);
                         if (ESPectrum::fdd.disk[i])
                             ESPectrum::fdd.disk[i]->writeprotect = driveWP[i];
@@ -2336,7 +2356,8 @@ void Config::writeKeys(NvsWriter& buf) {
                 nvs_set_str(buf, key.c_str(), transient ? "" : fn.c_str());
             };
             s = "drive" + to_string(i);
-            persistFile(s + ".file", ESPectrum::fdd.disk[i] ? ESPectrum::fdd.disk[i]->fname : "");
+            if (arch == A_NEXT) persistFile(s + ".file", s_betaDiskFile[i]);   // no Beta Disk there
+            else persistFile(s + ".file", ESPectrum::fdd.disk[i] ? ESPectrum::fdd.disk[i]->fname : "");
             s = "mb02d" + to_string(i);
             // MB-02+ disk paths must survive the interface being disabled. Persist
             // the remembered path, NOT the live FDD state: when MB-02+ is off

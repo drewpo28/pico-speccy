@@ -1814,7 +1814,7 @@ static __attribute__((noinline)) bool lpalStart(int yres) {
 
 // RAM: the Palette Test calls this ~550 times a frame (IDL -200..300 us from flash,
 // hw 2026-11-26).
-IRAM_ATTR __attribute__((noinline)) static void lpalRecord(uint8_t idx, uint8_t profi_color) {
+ZX_OVL_CODE __attribute__((noinline)) static void lpalRecord(uint8_t idx, uint8_t profi_color) {
     if (!ds80_border_geom || s_lpRefused || !VIDEO::vga.frameBuffer) return;
     const int yres = (int)VIDEO::vga.yres;
     const int32_t rel = (int32_t)CPU::tstates - ((int32_t)VIDEO::tStatesBorder - DS80_ROW_BASE) + 104;
@@ -5169,7 +5169,7 @@ static int __not_in_flash_func(pwSegs)(bool isBorder, int row, int* off, int* le
 // Stage buffer b to/from PSRAM: writeback wbRow's owned segments (if >= 0),
 // then prefetch rdRow's owned segments (if >= 0). Synchronous CPU copies
 // through the uncached alias — see the transport note above.
-static void __not_in_flash_func(pwKick)(PrevWin& w, int b, int wbRow, int rdRow) {
+ZX_OVL_CODE static void pwKick(PrevWin& w, int b, int wbRow, int rdRow) {
     if (wbRow >= 0) {
         int off[2], len[2];
         int nw = pwSegs(w.isBorder, wbRow, off, len);
@@ -5205,7 +5205,7 @@ static void __not_in_flash_func(pwKick)(PrevWin& w, int b, int wbRow, int rdRow)
 
 // Per-row entry point: returns the SRAM buffer holding prev row `row`
 // (full-row layout, so existing pointer math applies unchanged).
-static uint8_t* __not_in_flash_func(pwFetch)(PrevWin& w, int row) {
+ZX_OVL_CODE static uint8_t* pwFetch(PrevWin& w, int row) {
     if (row == w.row[w.cur]) return w.buf[w.cur];
     const int maxRow = w.isBorder ? (int)VIDEO::vga.yres : (int)lin_end2;
     int other = w.cur ^ 1;
@@ -6627,7 +6627,7 @@ static inline __attribute__((always_inline)) uint32_t* paperRowPtr() {
 //  VIDEO DRAW FUNCTIONS
 // noinline: MainScreen_Blank_Opcode is a one-line forwarder; letting GCC inline this
 // body there doubles ~580 B of RAM-resident code for the cost of one tail branch.
-IRAM_ATTR __attribute__((noinline)) void VIDEO::MainScreen_Blank(unsigned int statestoadd, bool contended) {    
+ZX_OVL_CODE __attribute__((noinline)) void VIDEO::MainScreen_Blank(unsigned int statestoadd, bool contended) {    
     
     CPU::tstates += statestoadd;
 
@@ -6706,9 +6706,9 @@ IRAM_ATTR __attribute__((noinline)) void VIDEO::MainScreen_Blank(unsigned int st
 
 }
 
-IRAM_ATTR void VIDEO::MainScreen_Blank_Opcode(bool contended) { MainScreen_Blank(4, contended); }
+ZX_OVL_CODE void VIDEO::MainScreen_Blank_Opcode(bool contended) { MainScreen_Blank(4, contended); }
 
-IRAM_ATTR void VIDEO::MainScreen_Blank_Snow(unsigned int statestoadd, bool contended) {
+ZX_OVL_CODE void VIDEO::MainScreen_Blank_Snow(unsigned int statestoadd, bool contended) {
 
     CPU::tstates += statestoadd;
 
@@ -6784,7 +6784,7 @@ IRAM_ATTR void VIDEO::MainScreen_Blank_Snow(unsigned int statestoadd, bool conte
 
 }    
 
-IRAM_ATTR void VIDEO::MainScreen_Blank_Snow_Opcode(bool contended) {    
+ZX_OVL_CODE void VIDEO::MainScreen_Blank_Snow_Opcode(bool contended) {    
     
     CPU::tstates += 4;
 
@@ -6933,7 +6933,7 @@ inline uint32_t blendPixels32_packed(uint32_t cur, uint16_t prev16) {
 // ----------------------------------------------------------------------------------
 // Fast video emulation with no ULA cycle emulation and no snow effect support
 // ----------------------------------------------------------------------------------
-IRAM_ATTR void VIDEO::MainScreen(unsigned int statestoadd, bool contended) {
+ZX_OVL_CODE void VIDEO::MainScreen(unsigned int statestoadd, bool contended) {
 
     if (contended) statestoadd += wait_st[CPU::tstates - tstateDraw];
 
@@ -7236,7 +7236,7 @@ IRAM_ATTR void VIDEO::MainScreen(unsigned int statestoadd, bool contended) {
 // are byte-for-byte MainScreen's, so guest-visible timing is unchanged; the
 // framebuffer bytes under the paper are owned by the border state machine
 // (MiddleBorder paints through them when paper_off is set).
-IRAM_ATTR void VIDEO::MainScreen_NoPaper(unsigned int statestoadd, bool contended) {
+ZX_OVL_CODE void VIDEO::MainScreen_NoPaper(unsigned int statestoadd, bool contended) {
 
     if (contended) statestoadd += wait_st[CPU::tstates - tstateDraw];
 
@@ -7258,7 +7258,7 @@ IRAM_ATTR void VIDEO::MainScreen_NoPaper(unsigned int statestoadd, bool contende
     }
 }
 
-IRAM_ATTR void VIDEO::MainScreen_OSD(unsigned int statestoadd, bool contended) {
+ZX_OVL_CODE void VIDEO::MainScreen_OSD(unsigned int statestoadd, bool contended) {
 
     if (contended) statestoadd += wait_st[CPU::tstates - tstateDraw];
 
@@ -7294,7 +7294,7 @@ IRAM_ATTR void VIDEO::MainScreen_Opcode(bool contended) { Draw(4,contended); }
 // ----------------------------------------------------------------------------------
 // ULA cycle perfect emulation with snow effect support
 // ----------------------------------------------------------------------------------
-IRAM_ATTR void VIDEO::MainScreen_Snow(unsigned int statestoadd, bool contended) {
+ZX_OVL_CODE void VIDEO::MainScreen_Snow(unsigned int statestoadd, bool contended) {
 
     bool do_stats = false;
 
@@ -7385,7 +7385,7 @@ IRAM_ATTR void VIDEO::MainScreen_Snow(unsigned int statestoadd, bool contended) 
 // ----------------------------------------------------------------------------------
 // ULA cycle perfect emulation with snow effect support
 // ----------------------------------------------------------------------------------
-IRAM_ATTR void VIDEO::MainScreen_Snow_Opcode(bool contended) {
+ZX_OVL_CODE void VIDEO::MainScreen_Snow_Opcode(bool contended) {
 
     int snow_effect = 0;
     bool do_stats = false;
@@ -11128,13 +11128,13 @@ IRAM_ATTR void VIDEO::Border_Blank() {
 static void (*Update_Border)();
 
 // 48K/128K: write 2 uint32_t (8px) at brdptr16[brdcol_cnt] (step=4, brdcol_cnt aligned to 4)
-IRAM_ATTR static void Update_Border_Pair() {
+ZX_OVL_CODE static void Update_Border_Pair() {
     uint32_t color32 = VIDEO::brd | (VIDEO::brd << 16);
     ((uint32_t *)&brdptr16[brdcol_cnt])[0] = color32;
     ((uint32_t *)&brdptr16[brdcol_cnt])[1] = color32;
 }
 
-IRAM_ATTR static void Update_Border_Pair_Gig() {
+ZX_OVL_CODE static void Update_Border_Pair_Gig() {
     uint32_t color32 = VIDEO::brd | (VIDEO::brd << 16);
     // Packed border prev: brdcol_cnt is in uint16-units; in packed (1 byte = 2 px)
     // 8 px occupy 4 bytes → uint32 covers 8 px. Same nibble repeated → 0x11*nib.
@@ -11159,7 +11159,7 @@ IRAM_ATTR static void Update_Border_Pair_Gig() {
 }
 
 // Pentagon: write 1 uint16_t (2px) at brdptr16[brdcol_cnt ^ 1] (step=1)
-IRAM_ATTR static void Update_Border_XOR() {
+ZX_OVL_CODE static void Update_Border_XOR() {
     brdptr16[brdcol_cnt ^ 1] = VIDEO::brd;
 }
 
@@ -11170,7 +11170,7 @@ IRAM_ATTR static void Update_Border_XOR() {
 // ds80_brd_col_off centres the 160 machine T-cols in the 180-col 720x576 row; the
 // 10 pad cols each side repeat the edge tact (ds80_vis_c0 / c1 - 1).
 // Framebuffer col (uint16 units) of fb row `row` owned by an OSD rect.
-IRAM_ATTR __attribute__((noinline)) static bool ds80BrdCarved(int row, int col) {
+ZX_OVL_CODE __attribute__((noinline)) static bool ds80BrdCarved(int row, int col) {
     // Stats box / LED panel: owned by OSD::drawStats / LED::draw. 640x480: only
     // the right-pad part is ever reached here (the content columns are the
     // content renderer's, unless Paper is off); 720x576: the rect is in the
@@ -11186,7 +11186,7 @@ IRAM_ATTR __attribute__((noinline)) static bool ds80BrdCarved(int row, int col) 
 
 // Slot 255 is the drivers' (black, black) border fill byte — the Black edge mode.
 #define DS80_BLACK_PAIR 0xFFFFu
-IRAM_ATTR __attribute__((noinline)) static void ds80Put(int col, uint16_t v, uint16_t bandv) {
+ZX_OVL_CODE __attribute__((noinline)) static void ds80Put(int col, uint16_t v, uint16_t bandv) {
     const int row = brdlin_cnt;
     if (!ds80BrdCarved(row, col)) brdptr16[col ^ 1] = v;
     int r, r1;
@@ -11197,7 +11197,7 @@ IRAM_ATTR __attribute__((noinline)) static void ds80Put(int col, uint16_t v, uin
         if (!ds80BrdCarved(r, col)) ((uint16_t*)VIDEO::vga.frameBuffer[r])[col ^ 1] = bandv;
 }
 
-IRAM_ATTR static void Update_Border_DS80() {
+ZX_OVL_CODE static void Update_Border_DS80() {
     if ((unsigned)(brdcol_cnt - ds80_vis_c0) >= (unsigned)(ds80_vis_c1 - ds80_vis_c0)) return;
     if (brdlin_cnt < ds80_vis_r0 || brdlin_cnt > ds80_vis_r1) return;
     const uint16_t v = (uint16_t)VIDEO::brd;
@@ -11210,7 +11210,7 @@ IRAM_ATTR static void Update_Border_DS80() {
     for (; c <= last; c++) ds80Put(c, pv, pv);
 }
 
-IRAM_ATTR static void Update_Border_XOR_Gig() {
+ZX_OVL_CODE static void Update_Border_XOR_Gig() {
     uint32_t newColor = VIDEO::brd; // 0xCCCCCCCC: 4 copies of palette index byte
     int idx = brdcol_cnt ^ 1;
     uint8_t newNib = newColor & 0x0F;
@@ -11239,13 +11239,13 @@ IRAM_ATTR static void Update_Border_XOR_Gig() {
 
 static void (*Update_Border_Span)(int n);
 
-IRAM_ATTR static void Update_Border_Span_Pair(int n) {
+ZX_OVL_CODE static void Update_Border_Span_Pair(int n) {
     uint32_t color32 = VIDEO::brd | (VIDEO::brd << 16);
     uint32_t* p = (uint32_t*)&brdptr16[brdcol_cnt];   // cnt aligned to 4 (step=4)
     for (int k = 2 * n; k > 0; k--) *p++ = color32;   // n cols × 8 px = 2n words
 }
 
-IRAM_ATTR static void Update_Border_Span_Pair_Gig(int n) {
+ZX_OVL_CODE static void Update_Border_Span_Pair_Gig(int n) {
     uint32_t color32 = VIDEO::brd | (VIDEO::brd << 16);
     uint8_t  nib = VIDEO::brd & 0x0F;
     uint32_t packed32 = nib * 0x11111111u;
@@ -11264,7 +11264,7 @@ IRAM_ATTR static void Update_Border_Span_Pair_Gig(int n) {
     }
 }
 
-IRAM_ATTR static void Update_Border_Span_XOR(int n) {
+ZX_OVL_CODE static void Update_Border_Span_XOR(int n) {
     // Display order is swapped within uint16 pairs (^1); a uniform fill over an
     // even-aligned range is permutation-invariant, so only odd edges need care.
     int c0 = brdcol_cnt, c1 = brdcol_cnt + n;
@@ -11289,7 +11289,7 @@ static inline void xorGigOne(int idx, uint32_t newColor, uint8_t newPacked) {
     }
 }
 
-IRAM_ATTR static void Update_Border_Span_XOR_Gig(int n) {
+ZX_OVL_CODE static void Update_Border_Span_XOR_Gig(int n) {
     int c0 = brdcol_cnt, c1 = brdcol_cnt + n;
     uint32_t newColor = VIDEO::brd;
     uint8_t  nib = (uint8_t)(newColor & 0x0F);
@@ -11324,7 +11324,7 @@ IRAM_ATTR static void Update_Border_Span_Generic(int n) {
 
 // Uniform fill of fb cols [f0, f1) in the (x^2) pair order: the same index set as
 // per-column `[c ^ 1] = v` stores, only the odd edges need the swap (Span_XOR).
-IRAM_ATTR __attribute__((noinline)) static void ds80Fill(uint16_t* row, int f0, int f1, uint16_t v) {
+ZX_OVL_CODE __attribute__((noinline)) static void ds80Fill(uint16_t* row, int f0, int f1, uint16_t v) {
     if (f0 & 1) { row[f0 ^ 1] = v; f0++; }
     if ((f1 & 1) && f1 > f0) { f1--; row[f1 ^ 1] = v; }
     const uint32_t vv = (uint32_t)v | ((uint32_t)v << 16);
@@ -11336,7 +11336,7 @@ IRAM_ATTR __attribute__((noinline)) static void ds80Fill(uint16_t* row, int f0, 
 // Palette Test changes the border twice a line = ~92k per-column calls a frame,
 // 19 ms of core0 through the generic span (hw 2026-11-26). Rows an OSD rect sits
 // on (stats box, LED panel, notify) take the per-column path, which carves.
-IRAM_ATTR static void Update_Border_Span_DS80(int n) {
+ZX_OVL_CODE static void Update_Border_Span_DS80(int n) {
     const int row = brdlin_cnt;
     if (row < ds80_vis_r0 || row > ds80_vis_r1) return;
     int c0 = brdcol_cnt, c1 = brdcol_cnt + n;
@@ -11419,7 +11419,7 @@ void VIDEO::clearNoticeBand() {
     osd_notice_y1    = -1;
 }
 
-IRAM_ATTR void VIDEO::TopBorder_Blank() {
+ZX_OVL_CODE void VIDEO::TopBorder_Blank() {
     if (CPU::tstates >= tStatesBorder) {
         static bool brd_logged = false;
         if (!brd_logged) {
@@ -11445,7 +11445,7 @@ IRAM_ATTR void VIDEO::TopBorder_Blank() {
     }
 }
 
-IRAM_ATTR void VIDEO::TopBorder() {
+ZX_OVL_CODE void VIDEO::TopBorder() {
     while (lastBrdTstate <= CPU::tstates) {
         if (brdcol_cnt < brdcol_retrace) {
             // Paint every column this catch-up covers in the current row at
@@ -11485,7 +11485,7 @@ IRAM_ATTR void VIDEO::TopBorder() {
 // TopBorder with the notification band skipped. Per-column Update_Border() rather
 // than the span optimisation, exactly like BottomBorder_OSD — the span would have
 // to be split around the band anyway, and this only runs while a banner is up.
-IRAM_ATTR void VIDEO::TopBorder_OSD() {
+ZX_OVL_CODE void VIDEO::TopBorder_OSD() {
     const int y0 = osd_notice_y0, y1 = osd_notice_y1;
     const int c0 = osd_notice_c0, c1 = osd_notice_c1;
     while (lastBrdTstate <= CPU::tstates) {
@@ -11519,7 +11519,7 @@ IRAM_ATTR void VIDEO::TopBorder_OSD() {
     }
 }
 
-IRAM_ATTR void VIDEO::MiddleBorder() {
+ZX_OVL_CODE void VIDEO::MiddleBorder() {
     // Debug "Paper off": paint straight through the paper columns — same
     // per-T-state machine as the side borders, so multicolour border effects
     // show what the raster would have carried "under" the paper. The paper
@@ -11630,7 +11630,7 @@ __attribute__((noinline)) void VIDEO::lenBorderRearm(bool walked) {
     lastBrdTstate = t > 0 ? (uint32_t)t : 0u;
 }
 
-IRAM_ATTR void VIDEO::BottomBorder() {
+ZX_OVL_CODE void VIDEO::BottomBorder() {
     while (lastBrdTstate <= CPU::tstates) {
         if (brdcol_cnt < brdcol_retrace) {
             int lim = (brdcol_retrace - brdcol_cnt) / brdcol_step;
@@ -11663,7 +11663,7 @@ IRAM_ATTR void VIDEO::BottomBorder() {
     }
 }
 
-IRAM_ATTR void VIDEO::BottomBorder_OSD() {
+ZX_OVL_CODE void VIDEO::BottomBorder_OSD() {
     const int osd_y_start = osd_bar_y;
     const int osd_y_end = osd_y_start + OSD_BAR_H - 1;
     // Stats box (fb x 160 / 200, OSD_BAR_W px) and/or the LED panel to its left. This

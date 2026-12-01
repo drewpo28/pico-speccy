@@ -221,6 +221,7 @@ SECTIONS
     __etext = LOADADDR(.data);
 
 @AYOVL_SECTION@
+@ZXOVL_SECTION@
     .tbss (NOLOAD) : {
         . = ALIGN(4);
         __bss_start__ = .;

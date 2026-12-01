@@ -1622,3 +1622,21 @@ branches only. The firmware's menu then shows the core as "not yet" flashed agai
   writes on the SAME card left it slow, the guest's next CMD17 outlived its token poll while core1
   was still reading ([SDABN] CMD17 c17=2 as=2, erases of old blocks 230-240 ms). The folder bench
   (and --sd image mode, whose FatFs still uses the folder) cannot show card sharing.
+
+## Beta Disk and Z-Controller are forced off on the Next (2026-12-01, NOT hw-tested; `debug/DVp2w-zxovl3-1.1.4`)
+
+Neither is in the Next's menus, but a pick left on by the machine before the switch survived it:
+ANP2 ran with the Z-Controller decode on (one session) and with Beta Disk + `drive0.file=ANP2.trd`
+mounted (another). **The F8 IDL gap of that day (12 000 vs 17 000) was V-Sync, not these and not a
+firmware build** (owner 2026-12-01: Video > V-Sync on = 17 000, off = 12 000 on ANP2; HEAD, zxovl and
+zxovl2 equal under the same setting). Compare IDL only with the same V-Sync setting.
+- ESPectrum::setup, after the arch is final (next to the eLeMeNt Beta rule): `arch == A_NEXT` ->
+  `Config::betadisk = false`, `Config::zcontroller = false`, UART + SD log line
+  `setup: Next - Beta Disk / Z-Controller off (betadisk=1 zc=1)`. Every way into the Next reboots,
+  so setup is the one place.
+- `Config::loadDiskMounts` does not insert `driveN.file` on the Next (2 KB heap, unreachable), and
+  `save()` writes back the paths read at boot (`s_betaDiskFile`) instead of the empty live drives, so
+  the other machines keep their disks (same rule as `mb02DiskFile`).
+- Host-checked: betadisk/zc on + drive0 = ANP2.trd in the bench nvs -> no `Z-Controller:` line, no
+  `Disk 0 inserted`. MachineSwitch re-enables Beta where it is mandatory (Pentagon, Profi, ...) and
+  ZC where it auto-enables (Karabas, TS-Conf, Evo).

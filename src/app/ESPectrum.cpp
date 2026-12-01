@@ -850,6 +850,13 @@ static void donateZxPagesToFb() {
   // Turbo Esprit title spent 8 ms a frame on Nick lines with the per-byte renderer);
   // with the word renderer the owner put them back in butter like every machine's —
   // 32 KB of heap an EP session had lost. Only 5/7 stay in SRAM.
+  // Next: the classic ZX renderers' window (.zxovl, released on a Next boot) holds FB
+  // rows first. Tag 0x100 is not a ZX page (s_fbPages masks it off). Whole, for good:
+  // ensureMainFB re-lays every donor on a rebuild, so no part of it may go to malloc.
+  {
+    uint8_t* zp = nullptr;
+    if (const size_t zn = CodeOverlay::zxSpare(&zp)) VIDEO::fbDonate(zp, zn, 0x100u);
+  }
   if ((ZX_PSRAM_PAGES & 0x0F) == 0x0F) {
     if (next) VIDEO::fbDonate(p0 + 2u * MEM_PG_SZ, 2u * MEM_PG_SZ, 0x0Cu);   // pages 2/3 only
     else      VIDEO::fbDonate(p0, 4u * MEM_PG_SZ, 0x0Fu);
@@ -1050,6 +1057,17 @@ static void moonSoundInit() {
 }
 #endif
 
+// A boot that freed the classic ZX renderers' window (.zxovl, a certain Next boot) and
+// then fell back to another machine: those renderers are now heap. Reboot with the
+// window requested (CodeOverlay::forceZxNextBoot): the fallback runs again on that
+// boot with the window in, so this cannot loop.
+static void zxWindowOrReboot(const char* why) {
+  if (CodeOverlay::zxResident()) return;
+  Debug::log2SD("setup: %s - the classic ZX renderers were given to malloc, rebooting with them", why);
+  CodeOverlay::forceZxNextBoot();
+  OSD::esp_settings_reboot();   // never returns
+}
+
 void ESPectrum::setup() {
   LastRun::mute(true);   // remounts of remembered media are not "started"; unmuted below
   //=======================================================================================
@@ -1184,13 +1202,24 @@ void ESPectrum::setup() {
     Debug::log2SD("setup: Z80 DMA off - its code window is VDAC2's on this boot");
     OSD::bootNotice("Z80 DMA off: VDAC2 needs its code window");
   }
+  // .zxovl (the classic ZX renderers) goes to malloc only on a boot CERTAIN to come up
+  // as the Next: the arch pick setup makes below (pref_arch over arch when no snapshot is
+  // pending), the 2 MB butter rule it applies after it, and no reload request from a
+  // path that left a Next session without the menu's reboot (zxWindowOrReboot,
+  // Config::requestMachine). A pending snapshot keeps it: its arch is not known yet.
+  const ArchIdx zxBootArch = (Config::ram_file == NO_RAM_FILE && Config::pref_arch != A_LAST)
+                             ? Config::pref_arch : Config::arch;
+  const bool zxForced = CodeOverlay::zxForcedThisBoot();
+  const bool zxWin = zxForced || Config::ram_file != NO_RAM_FILE || zxBootArch != A_NEXT ||
+                     butter_psram_size() < (2u << 20);
   CodeOverlay::apply(Config::arch == A_TSCONF, Config::gs_enabled != 0, dmaWin, dmaClassic,
                      Config::gs_enabled == 2,    // NeoGS-only code/data window
                      vdac2Win,
                      // Next renderer window: same rule as the zxnDMA half of dmaWin
                      Config::arch == A_NEXT ||
                        (Config::ram_file == NO_RAM_FILE && Config::pref_arch == A_NEXT),
-                     elmCodeInPages57());
+                     elmCodeInPages57(), zxWin);
+  if (zxForced) Debug::log2SD("setup: classic ZX renderers loaded on request (a Next session was left without a reboot)");
 #if ELM_CODE_OVERLAY
   // The HGFX SRAM arena NOW, before anything else grows the heap: the sbrk cursor sits
   // in the Next region after apply() (region 0 is the USB / lwIP hole), so every
@@ -1214,7 +1243,7 @@ void ESPectrum::setup() {
   resolveVideoOutput();
   donateZxPagesToFb();
   VIDEO::reserveFrameBuffer();
-  s_fbPages = VIDEO::fbDonorsUsed();
+  s_fbPages = VIDEO::fbDonorsUsed() & 0xFFu;   // bit 8 = the .zxovl donor, not a ZX page
   if (s_elmPages57) s_fbPages |= 0xA0u;   // pages 5/7 to butter even when the FB took none of their tail
   if (s_fbPages) {
     char pg[24]; int n = 0;
@@ -1487,6 +1516,7 @@ void ESPectrum::setup() {
     Config::arch = A_128K;
     Config::romSet = R_128K;
     Config::romSet128 = R_128K;
+    zxWindowOrReboot("Next -> 128K (butter)");   // never fires: zxWin tests the same rule
   }
   // Backstop for the overlay decision above: the Next cannot run without the
   // zxnDMA code. The heap has barely grown by now, so the claim normally
@@ -1498,6 +1528,7 @@ void ESPectrum::setup() {
     Config::arch = A_128K;
     Config::romSet = R_128K;
     Config::romSet128 = R_128K;
+    zxWindowOrReboot("Next -> 128K (code windows)");
   }
   // Next / eLeMeNt ZX: esxDOS is whatever Devices > esxDOS holds. MachineSwitch sets
   // DivSD (raw card) on ENTRY, the mode NextZXOS boots from; a later Off / DivMMC /
@@ -1505,6 +1536,19 @@ void ESPectrum::setup() {
   // eLeMeNt ZX: no Beta; MB-02+ is the SetUp's call (e_zxi_001 = 02, Elm::bootSettings).
   if (Config::isElm()) {
     Config::betadisk = false;
+  }
+  // ZX Next: no Beta Disk and no Z-Controller (neither is in its menus). A pick left on
+  // by the machine before the switch still armed the TR-DOS traps / the #77/#57 decode
+  // and mounted the drives (hw 2026-12-01: ANP2 ran with both). Not persisted as the
+  // user's choice on other machines: MachineSwitch re-enables them where they are
+  // mandatory, and Config keeps the drive paths (s_betaDiskFile).
+  if (Config::arch == A_NEXT && (Config::betadisk || Config::zcontroller)) {
+    Debug::log("setup: Next - Beta Disk / Z-Controller off (betadisk=%d zc=%d)",
+               (int)Config::betadisk, (int)Config::zcontroller);
+    Debug::log2SD("setup: Next - Beta Disk / Z-Controller off (betadisk=%d zc=%d)",
+                  (int)Config::betadisk, (int)Config::zcontroller);
+    Config::betadisk = false;
+    Config::zcontroller = false;
   }
 
   //=======================================================================================
@@ -1606,6 +1650,7 @@ void ESPectrum::setup() {
         Config::arch = A_128K;
         Config::romSet = R_128K;
         Config::romSet128 = R_128K;
+        zxWindowOrReboot("Next -> 128K (RAM carve)");
         for (size_t i = 8; i < (MEM_PG_CNT + 2); ++i)
           assign_ram(i);
       }
