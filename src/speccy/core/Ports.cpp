@@ -1254,7 +1254,10 @@ template<bool PROFI> __attribute__((always_inline)) inline uint8_t Ports::inputI
   // of #7E answers the FM status, as the chip's status port does.
   // Quorum: #7E reads are its extended keyboard (Quorum::ownsMoonRead, flash; only
   // reached with the card on and a Quorum running).
+  // Profi/Karabas: CPM=1 & DOS=0 is the BOOTFDD scheme, the WD1793 on #1F..#7F
+  // (karabas_pro.vhd RT_F1_1): #7F is its DATA register, the card stays off.
   if (moonpcm && (address & 0xFE) == 0x7E && !ESPectrum::trdos
+      && !(PROFI && (portDFFD & 0x20))
       && !(__builtin_expect(g_quorum != 0, 0) && Quorum::ownsMoonRead(address))) {
     if (Tape::tapeStatus != TAPE_LOADING) ESPectrum::OPLGetSample();
     return (address & 1) ? ESPectrum::MoonWaveRead() : (oplfm ? oplfm->status() : 0x00);
@@ -3349,12 +3352,18 @@ template<bool PROFI> __attribute__((always_inline)) inline void Ports::outputImp
   }
   // ZXM-MoonSound wavetable ports #7E/#7F — see the read side. The address
   // write is a latch; data writes go through the OPL queue (MoonWaveData).
-  if (moonpcm && (address & 0xFE) == 0x7E && !ESPectrum::trdos) {
+  // Profi/Karabas: off under CPM=1 (the FDC owns #7F there, see the read side),
+  // and an #xx7E write also reaches the ULA branch below: it is the Profi palette
+  // port, whose index comes from port254 (written here too, with BX0 + border).
+  if (moonpcm && (address & 0xFE) == 0x7E && !ESPectrum::trdos
+      && !(PROFI && (portDFFD & 0x20))) {
     LED::touchW(LED::AY);
     if (address & 1) ESPectrum::MoonWaveData(data);
     else             moonpcm->writeAddr(data);
-    ioContentionLate(MemESP::busContended[rambank]);
-    return;
+    if (!PROFI || (address & 1)) {
+      ioContentionLate(MemESP::busContended[rambank]);
+      return;
+    }
   }
   // YM2413/OPLL (VGM-player card): address port #C0, data port #C1 (VGM cmd
   // 0x51). Write-only silicon — no input decode. Both ports are even and sit
@@ -4101,7 +4110,10 @@ template<bool PROFI> __attribute__((always_inline)) inline void Ports::outputImp
         // RTC indexes 0A/09/08/07/04/02/00 to #BF every few frames — routed
         // here they flipped the drive select and pulsed the WD reset (bench
         // 2026-11-19, docs/notes/boards.md "Karabas PQDOS").
-        if (!PROFI || MemESP::romLatch || (ESPectrum::trdos && !(portDFFD & 0x20)))
+        // Karabas romsets only: the stock Profi ROM (classic Profi decode) sets
+        // the drive/side through #FF in that same state — see case 0xe3.
+        if (!PROFI || MemESP::romLatch
+            || (ESPectrum::trdos && !(portDFFD & 0x20) && isKarabasRomset(Config::romSet)))
           break;
         // SYS register write — housekeeping, not counted as disk access.
         FDDStep(true);
@@ -4118,8 +4130,12 @@ template<bool PROFI> __attribute__((always_inline)) inline void Ports::outputImp
         // track register mid-boot and made MBOOTHDD mis-seek (530.pro hang).
         // So gate out CP/M mode: only the standard TR-DOS scheme uses #FF as SYS.
         // Nor with DOS=1 & ROM14=0: RT_F2_3 (#FF -> SYS) needs ROM14=1; in the
-        // PQDOS state #FF is RTC AS (see case 0xa3).
-        if (PROFI && ((portDFFD & 0x20) || (ESPectrum::trdos && !MemESP::romLatch)))
+        // PQDOS state #FF is RTC AS (see case 0xa3). That is the Karabas-Pro RTL:
+        // the stock Profi ROM's "Запуск с FDD" loader (SYS ROM, DOS=1 ROM14=0)
+        // writes #3F=00 (track) then #FF=1C (side 0); with #FF dropped the
+        // head stayed on side 1 and T0 S9 (the .pro boot sector) was never found.
+        if (PROFI && ((portDFFD & 0x20)
+            || (ESPectrum::trdos && !MemESP::romLatch && isKarabasRomset(Config::romSet))))
           break;
         // SYS register write (#FF: drive/side/motor select) — housekeeping,
         // recurs continuously while TR-DOS is paged in; not counted as access.

@@ -459,6 +459,12 @@ even with a byte-copy of pqdos1.fdi in B:. Two separate findings:
    0x2618..0x2699, register indexes 0A 09 08 07 04 02 00 every few frames) flipped the drive select
    and pulsed the WD reset (07/04 have bit2=0). The CPM=1 schemes (BOOTFDD #BF, MBOOTHDD #3F) are
    unchanged. Found with `FDD_PORT_TRACE` on the bench: `[FDC SYS] ... pc=261A..2699`.
+   **Karabas romsets only since 2026-12-01** (host bench, NOT hw-tested; `isKarabasRomset`):
+   the stock Profi ROM is a classic Profi and boots floppies through the Beta ports in this
+   same state — "Загрузка CP/M → Запуск с FDD" writes `#3F=00` (track, but SYS for us: side 1)
+   then `#FF=1C` (side 0). With #FF dropped the head stayed on side 1, RDSEC T0 S9 (the .pro
+   boot sector, IDs {1,2,3,4,9} on cyl 0 side 0 only) got RNF and the menu came back for every
+   .pro (`!4TEST/CPM/20260509-333.pro`, owner: "точно работал"). Broken 7b352925..2026-12-01.
 2. **Not emulation — the BIOS 0.41h1 serves one floppy.** After the fix B: still fails, and the trace
    shows NO FDC access at all when DN opens B:. Our bank0 is byte-identical to karabas-pro
    `firmware/src/fpga/profi/rom/bios_pqdos.rom`. Its disk entry (bank0 0x010E): physical drive A=0 →

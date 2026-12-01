@@ -657,6 +657,28 @@ only SDCC 4.6 fits its code into 0x8000..0xB8D0), patch for the author
   `join` at 576p/480p, the plugin's OPL3 detect (status read → sync), OPL3 off/on in
   the menu under a playing track (attach/detach), F11 mid-track.
 
+### MoonSound on Profi/Karabas: #7E/#7F overlap (2026-12-01, fixed, host bench only, NOT hw-tested; `debug/DVp2w-profimoon-1.1.4`)
+
+The card's branch was gated on `!ESPectrum::trdos` only, and sits before the Profi FDC
+decode and the ULA branch in both `inputImpl<PROFI>` and `outputImpl<PROFI>`. Two ports clash:
+
+- **#7F = WD1793 DATA in the BOOTFDD scheme** (CPM=1, DOS=0, ROM14=0; `karabas_pro.vhd`
+  RT_F1_1). Stock Profi "Загрузка CP/M → Запуск с FDD" with `!4TEST/CPM/20260509-333.pro`:
+  the CP/M loader reads sectors with `IN (#7F)` at pc=8092 (romU=2), the card took them and
+  the boot hung on a black screen (card off: the disk's picture). Fix: the card is off on
+  Profi while CPM=1. Card on, frames 1000/2000 now pixel-identical to card off. (This needed
+  the "Запуск с FDD" regression fixed first: boards.md "Karabas PQDOS", item 1.)
+- **#xx7E = Profi palette (A0=A7=0)**. The palette write runs first, but the card's `return`
+  skipped the ULA branch: no `port254`, no `profi_bx0_latch`, no border. CP/M from
+  `CP_M_2GB_CF.hdd` (ide_scheme=2), BIOS palette init at pc=9ABA/9AC4: card off, `port254`
+  follows 0F/0E/0D; card on, it stayed 07. No visible effect there (DS80 not yet on). Fix: on
+  Profi an #7E write also falls through to the ULA (`if (!PROFI || (address & 1)) return;`).
+
+Both gates are compile-time `PROFI` in the template: DVp2w RAM symbols byte-identical,
+`inputProfi` +98 B, `outputProfi` +16 B (flash). Host runs with the card on: 333.pro via FDD
+boot and via TR-DOS 128K + RUN, PQ-DOS + `pqdos1.fdi` to DN, CP/M from the HDD image to NC.
+Hw owed: the same four, plus a MoonSound player under Profi 128 mode (card still on there).
+
 ## PI-CARD MUSICA emulation (#63/#67) — the esxDOS "Tracker player" plugin (2026-10-23; hw-confirmed DVp2w on `debug/DVp2w-pimusica2-1.1.0`, owner: IT, MID, MOD, S3M and XM all play)
 
 AlexZor's `Tracker player 0.2` (five identical 3356-byte plugins in `/BIN/BPLUGINS`,
