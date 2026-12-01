@@ -613,6 +613,21 @@ blanking** (fp 16 / hsync 32 / bp 32; CEA 576p has 144).
   (gap max 51 us at 252, i.e. well inside the 66 us pair). The mutes were heard on an
   older m2p2 image (which one unknown); not reproduced since. The Session rows stay in
   for the next report.
+- **2026-12-01, owner: ms audio dropouts on SOME sinks, 720x576 only, PIO and HSTX,
+  emulator AND Pico-Zx-Player alike; 640 clean.** Speed Test clean throughout (11998-12000
+  pkt/s, q 64..66, und/skip/dup 0, ACR 6144/25200, Session bad 0; `hold` is the guest's
+  late frames/OSD time, and the player does not use that path at all, so the producer is
+  out). "48.999 Hz measured" against 48.852 calc is NOT a clock error: the window counts
+  whole frames over ~1 s (49 / 1.00002 s), 1-frame granularity. The structural 720 vs 640
+  difference: ACR went out only in vblank (every 4th blanking line), so 720x576 had
+  ~11 ACRs packed into 44 lines (1.45 ms) followed by **19 ms with none** (576 active
+  lines); 640x480@50 spreads its ACRs over 164 blanking lines and its gap is 480 lines.
+  Real sources send one ACR per CTS period (N/128fs = 1 ms at 48 kHz), evenly. Fix
+  (`HDMI_ACR_ACTIVE_LINES`, default 32, 0 = off): on an active line (vbl 0) a Null slot
+  carries the ACR when 32 lines have passed since the last one, in both `hdmi_di_load`
+  (PIO/RAW) and `hdmi_di_fill` (expander). Only Nulls are replaced, so no audio packet
+  moves; +2 B .bss, ISR/SCRATCH_X untouched. Images `debug/{DVp2w,m2p2-hstx,m2p2-pio}-acr32-1.1.4`.
+  NOT hw-tested.
 
 ## VGA per-pixel PWM: a runtime setting, on the PIO as well as HSTX (2026-09-23; the HSTX half hw-confirmed on m2p2, the PIO half NOT hw-tested)
 

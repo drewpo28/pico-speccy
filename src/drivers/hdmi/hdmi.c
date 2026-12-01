@@ -436,6 +436,20 @@ static bool aq_set_audio[2] = { false, false };
 // ~250 ms every ~600 ms. Two extra instructions per ISR pair for the 64-bit add.
 static uint64_t hdmi_au_cap = (8u << 24);
 
+// ACR in the ACTIVE area too: a Null slot on an active line (vbl 0) carries an ACR when
+// HDMI_ACR_ACTIVE_LINES lines have passed since the last one there. The vblank cadence
+// alone (every 4th blanking line) leaves the whole active area without one: 576 lines =
+// 19 ms on the 720x576 modes, where 640x480@50 spreads its ACRs over a 164-line blanking
+// and has a 480-line gap. Real sources send one per CTS period (N/128fs = 1 ms at 48 kHz,
+// N 6144), evenly. Owner 2026-12-01: ms dropouts on some sinks in 720x576 only (PIO and
+// HSTX, emulator and Pico-Zx-Player alike), every source counter clean; 640 clean.
+// Only a Null is replaced, so no audio packet moves. Logical-line numbers: the uint16
+// difference wraps huge at the frame wrap, so the first active Null of a frame takes one.
+#ifndef HDMI_ACR_ACTIVE_LINES
+#define HDMI_ACR_ACTIVE_LINES 32
+#endif
+static uint16_t hdmi_acr_last_line;
+
 // Per-character ch0 TERC4 base (sync levels + D3 first-char flag), mode-baked.
 // _vs variant has VSYNC=0 (Null packets transmitted on vsync lines).
 static uint8_t di_ch0_data[32];
@@ -3814,6 +3828,11 @@ static bool __not_in_flash_func(hdmi_di_fill)(uint32_t *chars, uint logical_line
         else { src = blob_null; hdmi_au_und_ct++; }
     }
     else src = blob_null;
+    if (src == blob_null && vbl == 0 && HDMI_ACR_ACTIVE_LINES
+        && (uint16_t)(logical_line - hdmi_acr_last_line) >= HDMI_ACR_ACTIVE_LINES) {
+        src = blob_acr;
+        hdmi_acr_last_line = (uint16_t)logical_line;
+    }
     if (qpkt) {
         // HDMI_BLOB_SW makes HDMI_CHAR_AT the identity: 32 contiguous words.
         hdmi_pack_blob(chars, NULL, qpkt->hdr, qpkt->sp, HDMI_BLOB_SW);
@@ -3939,6 +3958,11 @@ static void __not_in_flash_func(hdmi_di_load)(uint set, uint logical_line) {
         else { src = blob_null; hdmi_au_und_ct++; }
     }
     else src = blob_null;
+    if (src == blob_null && vbl == 0 && HDMI_ACR_ACTIVE_LINES
+        && (uint16_t)(logical_line - hdmi_acr_last_line) >= HDMI_ACR_ACTIVE_LINES) {
+        src = blob_acr;
+        hdmi_acr_last_line = (uint16_t)logical_line;
+    }
     aq_set_audio[set] = from_q;
 
     // Both palette pages: the island sits at line bytes [0..21], so consecutive
