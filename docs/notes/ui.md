@@ -1282,3 +1282,13 @@ retry=0/0 fallback=1 att=3`, `last fail st=09 res=02`: behind the hub the device
 descriptor STALLs on all 7 re-asks (never comes, VID:PID shows 0000:0000), but after
 those ~2 s the configuration reads and SET_CONFIGURATION pass. Still owed: keyboard
 hot-plug next to the dongle, several cold boots.
+
+## F8 IDL is sampled before the idle is spent (2026-12-01, hw-confirmed DVp2w `debug/DVp2w-idl-1.1.4`)
+
+The F8 "IDL" printed `ESPectrum::idle` at its final value, and that variable keeps shrinking after
+`idle = target - elapsed` on some paths only: the Next's core0 row help (`NEXTVID::c0Help`) and the
+overrun payback (`s_debt`) run there with V-Sync OFF but inside the V-Sync wait with it ON, plus the
+deferred disk I/O (`wdIdleIO`, Profi). Same work, ~5 ms apart: ANP2 on the Next read 12 000 without
+V-Sync and 17 000 with it (owner). Now F8 shows `s_idleShown`, taken right after `target - elapsed`,
+the frame's own slack, for every machine and both modes; the pacing still uses `ESPectrum::idle`.
+`[NXNEG]` / `[NEG2]` already used the early value. hw 2026-12-01 (owner): ANP2 IDL equal with and without V-Sync.

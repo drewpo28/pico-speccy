@@ -433,6 +433,13 @@ extern "C" volatile bool g_ts_c1_live;   // Video.cpp: TS-Conf core1 line queue 
 int64_t ESPectrum::ts_start;
 int64_t ESPectrum::elapsed;
 int64_t ESPectrum::idle;
+// F8 "IDL": the frame's own slack, target - elapsed, taken before anything spends it.
+// ESPectrum::idle goes on shrinking after that point on some paths only - the Next's
+// core0 row help (c0Help) and the overrun payback run there with V-Sync OFF but inside
+// the V-Sync wait with it ON, and the deferred disk I/O - so the old figure read ~5 ms
+// lower without V-Sync for the same work (ANP2 on the Next: 12 000 vs 17 000, owner
+// 2026-12-01). One sampling point, the same for every machine and both modes.
+static int32_t s_idleShown;
 uint8_t ESPectrum::multiplicator = 0;
 uint8_t ESPectrum::multUser = 0;
 uint32_t ESPectrum::lastBeeperTstates = 0;
@@ -5744,7 +5751,7 @@ void ESPectrum::loop() {
         } else if (VIDEO::OSD == 2) {
           snprintf(OSD::stats_lin1, sizeof(OSD::stats_lin1),
                    "TST: %05d / IDL: %05d ", CPU::tstates_active,
-                   (int)(ESPectrum::idle));
+                   (int)s_idleShown);
           // A rolling 50-frame window, redrawn every 10 frames (this block's period, which
           // the other F8 pages share): over 10 frames one 25-35 ms frame that the pacing
           // pays back over the next ones read as ~40 FPS (eLeMeNt, hw 2026-11-22).
@@ -5774,7 +5781,7 @@ void ESPectrum::loop() {
         } else if (VIDEO::OSD == 3) {
           snprintf(OSD::stats_lin1, sizeof(OSD::stats_lin1),
                    "TST: %05d / IDL: %05d ", CPU::tstates_active,
-                   (int)(ESPectrum::idle));
+                   (int)s_idleShown);
 
           if (MB02::enabled) {
             snprintf(OSD::stats_lin2, sizeof(OSD::stats_lin2),
@@ -5878,6 +5885,7 @@ void ESPectrum::loop() {
     // frameSkipDecide's tail: this frame's work after its EndFrame (0 when none ran).
     s_postLast = s_efAt >= (uint64_t)ts_start ? (int64_t)(ts_start + elapsed - s_efAt) : 0;
     idle = target - elapsed;
+    s_idleShown = (int32_t)idle;
     // [NXNEG] (machines/Next/NextNeg.cpp, flash): the worst overrun frame of each second
     if (__builtin_expect(Z80Ops::isNext, 0)) {
       NextNeg::frame((int32_t)idle, (uint32_t)elapsed, g_aud_write_us, g_mix_us, g_kbd_us);
