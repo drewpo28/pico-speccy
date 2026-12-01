@@ -1684,8 +1684,13 @@ static int ds80_vis_c0 = 0, ds80_vis_c1 = 160;
 static int ds80_vis_r0 = 0, ds80_vis_r1 = 1 << 30;
 static bool ds80_pad_black = false;
 
+// tStatesBorder - DS80_ROW_BASE = line phase 0 of fb row 0 (absolute T 10560 at
+// 640x480, unchanged since the VHDL fit). The border moved 1 T later on 2026-11-30
+// (Video.h: 10573 -> 10572), so the base went 13 -> 12 to keep the row assignment
+// of the hw-ok Palette Test where it was.
+#define DS80_ROW_BASE 12
 // One #7E write into the row table (see s_lpRows). The beam's fb row: border col 0
-// of row 0 is at tStatesBorder, line phase 13 (Update_Border_DS80); a write in the
+// of row 0 is at tStatesBorder, line phase 12 (Update_Border_DS80); a write in the
 // first 88 T of a line holds for that line, a later one from the next (the Palette
 // Test writes at phases 12 and 177 — both in h-blank, both meant for the next pixels).
 // Flash: once per DS80 session. The driver starts from the palette it holds (the
@@ -1717,7 +1722,7 @@ static __attribute__((noinline)) bool lpalStart(int yres) {
 IRAM_ATTR __attribute__((noinline)) static void lpalRecord(uint8_t idx, uint8_t profi_color) {
     if (!ds80_border_geom || s_lpRefused || !VIDEO::vga.frameBuffer) return;
     const int yres = (int)VIDEO::vga.yres;
-    const int32_t rel = (int32_t)CPU::tstates - ((int32_t)VIDEO::tStatesBorder - 13) + 104;
+    const int32_t rel = (int32_t)CPU::tstates - ((int32_t)VIDEO::tStatesBorder - DS80_ROW_BASE) + 104;
     int row = rel < 0 ? 0 : rel / TSTATES_PER_LINE_PROFI_DS80;
     if (row >= yres) return;            // below the picture: it is the next frame's base
     s_lpWrote |= (uint16_t)(1u << (idx & 15));   // ds80MutTick: a row effect on this cell?
@@ -1993,7 +1998,7 @@ static void applyDS80BorderGeometry(bool on) {
         // row the beam reaches (280), as Black repeats its crop edge.
         {
             const int lastRow = ((int)(CPU::statesInFrame >> ESPectrum::multiplicator)
-                                 - ((int)VIDEO::tStatesBorder - 13))
+                                 - ((int)VIDEO::tStatesBorder - DS80_ROW_BASE))
                                 / TSTATES_PER_LINE_PROFI_DS80 - 1;
             if (lastRow < ds80_vis_r1) ds80_vis_r1 = lastRow;
         }

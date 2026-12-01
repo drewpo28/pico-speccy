@@ -1641,6 +1641,16 @@ Unknown: CPU clock vs h_cnt phase inside a T (+-0.75 T).
 Host bench (one launch, deterministic there): mcprofi2016 and profi515v5 border 1 T (4 px) left
 of the old fit, paper unchanged. Test build `debug/DVp2w-ds80vhdl-1.1.4` (build 23:15:18).
 
+### DS80 border 1 T later: 10573 -> 10572 (2026-11-30, hw-confirmed DVp2w)
+
+prof_v12fin.trd (author synchronises the 0..3 T HALT phase, calibrated on the 59904 T Karabas
+frame — see "DS80 clock") draws squares across the border/paper edge. On the VHDL fit they were
+offset; with the border 1 T (4 px) later they line up (owner video `debug/2026-11-30 17-04-15.mp4`,
+test build `debug/DVp2w-ds80brd1-1.1.4`). `TS_BORDER_PROFI_DS80_240` = 10572, `_288` = 5964;
+`TS_SCREEN_PROFI_DS80` (paper) unchanged at 10585. This settles the "+-0.75 T unknown" of the VHDL fit.
+lpalRecord / the last-row clamp keep their absolute T through `DS80_ROW_BASE` 13 -> 12, so the
+Palette Test row assignment is unchanged (not re-checked on hw).
+
 ### DS80 clock: 3.0 MHz, 59904 T, AY 1.5 MHz (2026-11-30, hw-run DVp2w on prof_v11fin; Palette Test, AY pitch, CP/M disk NOT hw-checked)
 
 Karabas-Pro VHDL: `#DFFD.7` (DS80) drives `clk_ctrl` (karabas_pro.vhd:583), the whole bus goes

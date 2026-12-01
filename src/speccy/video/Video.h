@@ -135,9 +135,13 @@ static constexpr size_t GIGASCREEN_PREVFB_HEADROOM = 16 * 1024;
 // line phase 17..168, lines 39..310 = machine cols [4, 156) (paper cols 16..143), window
 // rows 8..279 (paper rows 24..263), black outside: 56 px each side, 16 px top and bottom.
 #define TSTATES_PER_LINE_PROFI_DS80 192
-#define TS_SCREEN_PROFI_DS80   10585  // TS_BORDER_240 + 12 (VHDL, see above)
-#define TS_BORDER_PROFI_DS80_240 10573 // VHDL: border col 0 at line phase 13
-#define TS_BORDER_PROFI_DS80_288 5965  // TS_BORDER_240 - 24*192 (24-row top band)
+// 2026-11-30: border 1 T (4 px) later than the VHDL fit — prof_v12fin (HALT phase synced by
+// its author, 59904 T frame) shows its border/paper squares aligned only so (hw-confirmed
+// DVp2w, owner video 17-04-15). Paper unchanged. The ±0.75 T "unknown" above, resolved by hw.
+#define TS_SCREEN_PROFI_DS80   10585  // TS_BORDER_240 + 13 (paper unchanged)
+#define TS_BORDER_PROFI_DS80_240 10572 // border col 0 at line phase 12 (VHDL fit 10573 - 1)
+#define TS_BORDER_PROFI_DS80_288 5964  // TS_BORDER_240 - 24*192 (24-row top band)
+// The #7E row-palette base and the last-row clamp keep their absolute T (Video.cpp DS80_ROW_BASE).
 #define DS80_VIS_C0   4
 #define DS80_VIS_C1   156
 #define DS80_VIS_ROW0 8
