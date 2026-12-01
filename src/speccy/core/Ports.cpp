@@ -1376,15 +1376,17 @@ template<bool PROFI> __attribute__((always_inline)) inline uint8_t Ports::inputI
           (Config::Issue2)) { // Issue 2 behaviour only on Spectrum 48K
         if (port254 & 0x18)
           data |= 0x40;
-      } else if (Z80Ops::isPentagon || Z80Ops::isTsconf || Z80Ops::isAtm) {
-        // Pentagon: the EAR input comes from the tape amplifier and idles
-        // HIGH with nothing connected — real hardware reads bit 6 = 1 (no
-        // port-254 feedback path on Pentagon). Software probes rely on it:
-        // Neo8Tracker's PentEvo/TS-Conf/Pent1024v2 memory driver detects a
-        // ZXEVO with `IN A,(#04BE); CP 255` — an idle-0 EAR made every even
-        // port read 0xBF and misdetected ZXEVO on P512/P1024. Tape pulses
-        // still toggle via the tapeEarBit XOR below (edge-based loaders are
-        // polarity-insensitive).
+      } else if (Z80Ops::isTsconf || Z80Ops::isAtm ||
+                 (Z80Ops::isPentagon && (Z80Ops::is512 || Z80Ops::is1024))) {
+        // P512 / P1024 / TS-Conf / ATM: the EAR input idles HIGH with nothing
+        // connected. Neo8Tracker's PentEvo/TS-Conf/Pent1024v2 memory driver
+        // detects a ZXEVO with `IN A,(#04BE); CP 255` — an idle-0 EAR made
+        // every even port read 0xBF and misdetected ZXEVO on P512/P1024. Tape
+        // pulses still toggle via the tapeEarBit XOR below.
+        // Pentagon 128 is NOT here (2026-12-01): a real one reads bit 6 = 0 in
+        // Slava Strunov's Port Demonstration 3.2 (owner's hw), so it takes the
+        // Issue-3 rule below, as ZXMAK2 (TapeDevice.cs) and the Sinclair FAQ
+        // 48K reference do: EAR = last OUT #FE bit 4.
         data |= 0x40;
       } else {
         // Spectrum Next: NR 08 bit 0 = issue 2 keyboard, MIC (bit 3) feeds the

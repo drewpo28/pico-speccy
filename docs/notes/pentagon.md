@@ -232,3 +232,25 @@ none of it should be unpicked without re-testing Pentagon + 32 MB on a boot log.
 - UI: `Machine → Murmuzavr mode >` is a submenu (`kMurmuzavr`, one `Extra RAM`
   radio), indented under the three Pentagon rows. The menu subheader appends
   `+ MZ[8MB]` from `murmuzavrTag()` (staged value — the setting is F_BOOTONLY).
+
+## Pentagon 128: #FE bit 6 (EAR in) with no tape = last OUT #FE bit 4, like ZXMAK2 (2026-12-01, NOT hw-tested)
+
+- Slava Strunov's Port Demonstration 3.2 (`!4TEST/Tests/portdemo_v3.2.TRD`) shows
+  `Port #FE %10111111` on the owner's real Pentagon; we showed `%11111111`, because
+  Ports.cpp forced bit 6 = 1 on Pentagon/TS-Conf/ATM ("EAR idles high").
+- References disagree: ZXMAK2 `TapeDevice.cs` sets EAR from OUT #FE bit 4 on every
+  machine when no tape plays (starts 0); Unreal returns `0xBF | (tape_bit() & 0x40)`
+  with `tape_bit = -1` idle = always 1. The Sinclair FAQ 48K reference (Port FE: ULA
+  pin 28 shared by MIC/EAR/speaker; Issue 3 bit 6 = OUT bit 4, Issue 2 = bit 3 OR bit 4;
+  "always 191 or always 255 = you are on an emulator") sides with ZXMAK2. The owner's hw decides:
+  Pentagon 128 only (`isPentagon && !is512 && !is1024`, so eLeMeNt's Pentagon 128 mode
+  and Quorum 128 too) takes the Issue-3 rule (the `else` branch). P512, P1024, TS-Conf
+  and ATM keep the idle-high EAR (owner's call), so Neo8Tracker's ZXEVO probe
+  `IN A,(#04BE); CP 255` still reads #FF there.
+- Why P512/P1024 keep bit 6 = 1 (disassembled 2026-12-01, `neo8tr.trd` file `pentevo` =
+  the default `memdrv`, ORG #BB00): `OUT (#BF),1` (Evo shadow on), `LD BC,#04BE: IN A,(C):
+  CP #FF`; not #FF = ZX-Evo (pages via #BF/#3FF7), #FF = probe TS-Conf (#21AF/#10AF, RAM at
+  #0000 write test), else Pentagon 1024 (#EFF7,#88). On a Pentagon #04BE is the ULA port
+  (only A0 decoded; #04 high byte = all rows but Q-T), so EAR = 0 reads #BF -> "Evo" ->
+  crash. An emulator workaround, not hardware: on a real P1024 the `pentv2` driver
+  (setup, or `neo8tr-pentv2.trd`) has no probe and goes straight to #EFF7.
