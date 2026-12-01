@@ -17,6 +17,10 @@
 // poke16 are single out-of-line IRAM functions and cover every guest data
 // access, so one test each is all this needs.
 extern volatile uint8_t g_ngs_zxdma;
+// The card firmware's dispatcher is up (second OUT (03) / its idle-loop poll); false
+// from any card reset until then. CPU::tsFrameLoop slices its frame only while a
+// NeoGS boots (the loader's SD trips are served between slices).
+extern volatile bool g_gs_main_loop;
 
 namespace Pss { struct W; struct R; }
 
@@ -129,6 +133,14 @@ public:
     // NPL's CMD 0x10 — fw took a stale byte as the port number and NPL hung
     // waiting for its real byte to be consumed). Flush them + status D7/D0.
     static void    hostIfaceFlush();
+    // F5 launch (ESPectrum::resetForLoad) with NeoGS: the card is NOT rebooted (its
+    // boot walk cost ~6 s per TS demo), but whatever the previous program left it
+    // playing is stopped with the fw's own #F3 (warm reset: channels/modules off, no
+    // SD walk), and ~300 ms later its activity is forgotten so the TS line renderer
+    // goes back to core1 at once (borntro12's module under fishbone kept it on core0
+    // at 38 FPS, hw 2026-11-30; owner chose this over "keep playing as hw does").
+    // Only while the fw's own dispatcher idles: uploaded card code is left alone.
+    static void    launchStop();
 
     // NeoGS ZX-DMA (DMA_MOD 1) — the card programs a linear RAM address and
     // opens the window (DMA_CST b7), then the ZX streams bytes through its own

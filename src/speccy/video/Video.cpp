@@ -1418,6 +1418,13 @@ void VIDEO::tsRenderDrainOverlap(uint32_t addr, uint32_t len) {
 // slow return). Cost of the core0 placement: ~7 ms of core0 a frame here.
 #define TS_C1_GS_QUIET_FRAMES 250            // ~5 s at 48.8 fps
 static uint32_t ts_c1_gs_quiet = TS_C1_GS_QUIET_FRAMES;   // frames GS::hostActive() has been false (starts "quiet")
+// OUR card reset is over (GS: the fw dispatcher is up again after F11 / a machine
+// reset): whatever the last program made the card do has ended, so the renderer
+// goes back to core1 at the next EndFrame instead of after TS_C1_GS_QUIET_FRAMES of
+// silence (fishbone loaded after borntro12's music ran ~5 s at 38 FPS, hw
+// 2026-11-30). Flash, called once per card boot from core1; kept out of the poll
+// because the poll is inlined into the RAM EndFrame.
+void VIDEO::tsC1GsForget() { ts_c1_gs_quiet = TS_C1_GS_QUIET_FRAMES; }
 static void tsC1PlacementPoll() {
     if (!ts_c1_ring || ts_c1_stuck) return;
     const bool gs = GS::enabled && GS::hostActive();

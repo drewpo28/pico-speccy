@@ -56,6 +56,7 @@ visit https://zxespectrum.speccy.org/contacto
 #include "speccy/devices/storage/DivMMC.h"
 #include "speccy/devices/disk/PlusD.h"
 #include "speccy/devices/disk/Opus.h"
+#include "speccy/devices/gs/NgsSd.h"   // NgsSd::pending (TS frame loop: the SD mailbox)
 #include "speccy/devices/gs/GS.h"      // g_ngs_zxdma + GS::zxDmaRead/zxDmaWrite (ZX-DMA window)
 #include "speccy/machines/TsConf/TsConf.h"     // g_tsconf_wr + TsConf::cpuWriteGate (FMAddr window, W0_WE)
 #include "speccy/machines/If2.h"
@@ -811,6 +812,15 @@ TS_OVL_CODE void CPU::tsFrameLoop(uint64_t _loop_t0, bool pbbp, int nbp, uint32_
             // it. Per-instruction execute() here was 3x the cost of
             // exec_nocheck() on TMNT (100% of its frame ran checked).
             uint32_t next = Z80::isIFF1() ? TsConf::nextIntEvent() : statesInFrame;
+            // NeoGS BOOTING: the slice can be a whole frame (DI, or EI with one INT a
+            // frame), and the loader's SD requests are served between slices (below).
+            // Cut it at 7000 T (0.5 ms at 14 MHz) until the fw dispatcher is up:
+            // ending early is safe, checkINT only takes a raised line. Without it a
+            // guest C_GRST reboot (148 sector trips on the owner's card) took 542 ms
+            // and borntro12's detect found no card (hw 2026-11-30). Boot only: cutting
+            // EVERY frame slowed fishbone badly (hw 2026-11-30).
+            if (__builtin_expect(!g_gs_main_loop, 0) && GS::neogs && next > tstates + 7000u)
+                next = tstates + 7000u;
             if (next <= tstates) next = tstates + 1;
             stFrame = next;
             Z80::exec_nocheck();
@@ -827,6 +837,11 @@ TS_OVL_CODE void CPU::tsFrameLoop(uint64_t _loop_t0, bool pbbp, int nbp, uint32_
             zifi_pump_due = tstates + 3500;
             ZiFi::cdcPump();
         }
+        // NeoGS SD mailbox: at 14 MHz a TS frame leaves no pacing idle, and the
+        // card's loader then waited a whole frame per sector — a guest
+        // OUT (#33),#80 reboot took 551 ms and borntro12's detect (#23 at +374 ms,
+        // 13 ms to answer) found no card (hw 2026-11-30).
+        if (__builtin_expect(NgsSd::pending(), 0)) NgsSd::service();
         BREAKPOINTS
     }
     TsConf::endFrame();

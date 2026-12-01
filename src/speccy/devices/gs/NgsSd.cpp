@@ -32,7 +32,7 @@ static uint8_t  s_cid[16] = { 0x01, 'P','I','C','O','S','P','C','N','G','S',
                               0x10, 0x00, 0x00, 0x01, 0x00 };
 
 // Sector mailbox core1 → core0. One request in flight; core1 never blocks —
-// the FSM emits busy filler until s_req_op returns to 0.
+// the FSM emits busy filler until g_ngs_sd_req returns to 0.
 //
 // s_req_gen guards against a REPOST racing an in-flight service: the CMD18
 // block-complete used to prefetch sector X+1 into the mailbox, and when the
@@ -43,7 +43,7 @@ static uint8_t  s_cid[16] = { 0x01, 'P','I','C','O','S','P','C','N','G','S',
 // math; only bit with a hot mailbox — the original slow path never raced).
 // service() re-runs until the generation it served is still the live one.
 enum { REQ_NONE = 0, REQ_READ = 1, REQ_WRITE = 2 };
-static volatile uint8_t  s_req_op = REQ_NONE;
+volatile uint8_t g_ngs_sd_req = REQ_NONE;   // NgsSd.h: core0 loops poll it (NgsSd::pending)
 static volatile uint32_t s_req_sector = 0;
 static volatile uint32_t s_req_gen = 0;
 static volatile bool     s_req_ok = false;
@@ -219,14 +219,14 @@ static inline void post_read(uint32_t sector) {
     s_req_sector = sector;
     s_req_gen = s_req_gen + 1;
     __dmb();
-    s_req_op = REQ_READ;
+    g_ngs_sd_req = REQ_READ;
 }
 
 static inline void post_write(uint32_t sector) {
     s_req_sector = sector;
     s_req_gen = s_req_gen + 1;
     __dmb();
-    s_req_op = REQ_WRITE;
+    g_ngs_sd_req = REQ_WRITE;
 }
 
 // Command frame complete — queue the response / start a data phase. NCR
@@ -412,7 +412,7 @@ static uint8_t __not_in_flash_func(fsm_out)() {
                 return 0xFE;
             }
             // Waiting for the sector from core0 — busy filler until done.
-            if (s_req_op != REQ_NONE) return 0xFF;
+            if (g_ngs_sd_req != REQ_NONE) return 0xFF;
             __dmb();  // cache/s_req_ok must be read after observing REQ_NONE
             if (!s_req_ok) { s_rd_idx = -1; return 0x08; }  // data error token (I/O failure)
             s_rd_buf = cache_has(s_rd_sector) ? cache_line(s_rd_sector) : s_secbuf;
@@ -449,7 +449,7 @@ static uint8_t __not_in_flash_func(fsm_out)() {
         return 0xFF;
     }
     if (s_wr_busy) {
-        if (s_req_op != REQ_NONE) return 0x00;    // busy while core0 flushes
+        if (g_ngs_sd_req != REQ_NONE) return 0x00;    // busy while core0 flushes
         s_wr_busy = false;
         return 0xFF;
     }
@@ -511,7 +511,7 @@ void NgsSd::reset() {
     s_cs_active = false;
     s_idle = true;
     s_rx = 0xFF;
-    s_req_op = REQ_NONE;
+    g_ngs_sd_req = REQ_NONE;
     s_dbg_logged = 0;
     cache_flush();   // card may have been swapped
     // LBA_t: with FF_LBA64 the USB ioctl (and the host build's) writes 8 bytes - a
@@ -574,13 +574,13 @@ bool NgsSd::cardPresent() {
 }
 
 void NgsSd::service() {
-    uint8_t op = s_req_op;
+    uint8_t op = g_ngs_sd_req;
     if (op == REQ_NONE) return;
     uint32_t gen, sector;
     bool ok;
     do {
         gen    = s_req_gen;
-        op     = s_req_op;
+        op     = g_ngs_sd_req;
         sector = s_req_sector;
         __dmb();
         {
@@ -682,7 +682,7 @@ void NgsSd::service() {
 #endif
     s_req_ok = ok;
     __dmb();
-    s_req_op = REQ_NONE;
+    g_ngs_sd_req = REQ_NONE;
 }
 
 void NgsSd::getStats(Stats& out) {
@@ -752,7 +752,7 @@ void NgsSd::snapLoad(const uint8_t* in, uint32_t n) {
     memcpy(s_resp, resp, 24); s_resp_len = rl; s_resp_pos = rp;
     s_rd_idx = ri; s_rd_sector = rsec;
     s_wr_idx = wi; s_wr_sector = wsec;
-    s_req_op = REQ_NONE;
+    g_ngs_sd_req = REQ_NONE;
     s_req_ok = !(fl & 128);
     cache_flush();
     // A read in its data phase (or whose data had arrived) serves from s_secbuf now.

@@ -20,6 +20,7 @@ extern "C" {
 #include <string.h>
 #include "app/CodeOverlay.h"   // GS_OVL_BSS / NGS_OVL_CODE / NGS_OVL_BSS
 #include "app/TryAlloc.h"      // tryMalloc: the NeoGS SRAM page cache
+#include "speccy/video/Video.h"         // VIDEO::tsC1GsForget (our card reboot done)
 extern size_t getFreeHeap(void);
 
 // Atomic byte OR/AND via GCC __atomic builtins — compile to LDREXB/STREXB on
@@ -332,7 +333,7 @@ static uint32_t s_pump_frac_t = 0;
 // its own) — pump() advances GS time at 1/2^GS_IDLE_SHIFT of wall clock. The
 // first host access ends it on the next pump() call (microseconds), long before
 // the card would have answered a command anyway. Boot is excluded (turbo-boot
-// gate is s_gs_main_loop, same as here); a player polling status keeps the card
+// gate is g_gs_main_loop, same as here); a player polling status keeps the card
 // at full speed by definition.
 static constexpr uint32_t GS_IDLE_US    = 500000;   // both silences required, wall time
 static constexpr unsigned GS_IDLE_SHIFT = 3;        // 1/8 wall clock while idle
@@ -356,11 +357,11 @@ static constexpr uint32_t GS_IDLE_BACKOFF_US = 100; // throttled: sleep between 
 static uint32_t          s_idle_next_us = 0;        // core1: next pump() entry while throttled
 static inline void gs_host_touch() { s_host_last_us = time_us_32(); }
 // s_gs_booted: set on first GS OUT(03) (end of RAM test).
-// s_gs_main_loop: set on second GS OUT(03) (end of C000 init — command
+// g_gs_main_loop: set on second GS OUT(03) (end of C000 init — command
 // dispatch table ready). Also set if GS polls port 4 from main loop PCs.
-// hostWriteBB spinwaits on s_gs_main_loop before asserting D0.
+// hostWriteBB spinwaits on g_gs_main_loop before asserting D0.
 static volatile bool s_gs_booted    = false;
-static volatile bool s_gs_main_loop = false;
+volatile bool g_gs_main_loop = false;   // GS.h: the TS frame loop reads it (NeoGS boot slicing)
 
 #ifdef GS_DEBUG_TRACE
 // Dedup: status-poll reads (BBr) repeat tens of thousands of times in tight
@@ -752,6 +753,8 @@ static volatile bool s_ngs_nmi_pending  = false;
 static volatile uint32_t s_fw_idle_polls   = 0;
 static volatile bool s_ngs_grst_pending = false;
 static volatile bool s_grst_by_guest    = false;   // the pending/running reboot was the GUEST's OUT (#33),#80
+static void ngs_fw_ready();             // below hostWriteB3: the dispatcher is up after a reboot
+static uint32_t s_forget_at_us = 0;   // launchStop: when to drop the old activity (0 = none)
 // Cold-boot hold (see GS::pump): GS-Z80 stays parked until ESPectrum::loop
 // starts pumping the SD mailbox. Set in init() for NeoGS, cleared once by
 // ngsBootRelease() from core0.
@@ -1487,8 +1490,8 @@ static zuint8 __not_in_flash_func(gs_cb_in)(void* ctx, zuint16 port) {
             // 0x027F → PC=0x0281 (steady-state path, always reached after C000)
             // Either means C000 init is done and work_ram dispatch table ready.
             if (pc == 0x0270 || pc == 0x0281) s_fw_idle_polls++;
-            if (!s_gs_main_loop && !s_ngs_grst_pending && (pc == 0x0270 || pc == 0x0281)) {
-                s_gs_main_loop = true;
+            if (!g_gs_main_loop && !s_ngs_grst_pending && (pc == 0x0270 || pc == 0x0281)) {
+                g_gs_main_loop = true;
                 gs_trace_gs(TR_MAIN, 0, GS::reg_status);
 #ifdef GS_DEBUG_TRACE
                 s_trace_dump_pending = true;
@@ -1541,9 +1544,9 @@ static void __not_in_flash_func(gs_cb_out)(void* ctx, zuint16 port, zuint8 value
                 Debug::log("GS: RAM test found %u pages (of 63)", (unsigned)value);
             }
             bool first_main = false;
-            if (s_gs_booted && !s_gs_main_loop && !s_ngs_grst_pending) {
+            if (s_gs_booted && !g_gs_main_loop && !s_ngs_grst_pending) {
                 // Second OUT(03) = C000 init done, command dispatch ready.
-                s_gs_main_loop = true;
+                g_gs_main_loop = true;
                 first_main = true;
             }
             bool first_boot = !s_gs_booted;
@@ -2005,7 +2008,7 @@ static NGS_OVL_CODE __attribute__((noinline)) void ngs_warm_reset() {
     if (s_host_fifo_w - s_host_fifo_r > 1) s_host_fifo_r = s_host_fifo_w - 1;
     if (s_g2h_w       - s_g2h_r       > 1) s_g2h_r       = s_g2h_w       - 1;
     s_gs_booted    = false;
-    s_gs_main_loop = false;
+    g_gs_main_loop = false;
     // A reset cancels a pending NMI. This could not matter while z80_nmi() was
     // called the moment the request arrived; now that step() may DEFER it (the
     // core's reject latch would otherwise swallow it — see the NMI note there),
@@ -2124,7 +2127,7 @@ static NGS_OVL_CODE __attribute__((noinline)) void ngs_cb_out(void* ctx, zuint16
             gs_trace_gs(TR_OUT02, value, GS::reg_status);
             return;
         case 0x03:  // ZXDATWR
-            if (!s_gs_main_loop && !s_ngs_grst_pending) {
+            if (!g_gs_main_loop && !s_ngs_grst_pending) {
                 // The fw's INIT writes port 03 twice before its dispatcher exists
                 // (`XOR A / OUT (ZXDATWR)` and NUMPG) and nobody reads them: on
                 // hardware INITVAR's closing `IN (ZXDATRD)` drops data_bit and
@@ -2158,12 +2161,12 @@ static NGS_OVL_CODE __attribute__((noinline)) void ngs_cb_out(void* ctx, zuint16
             } else if (!s_gs_booted) {
                 s_gs_booted = true;
                 Debug::log("NGS: first ZXDATWR %02X (fw alive)", (unsigned)value);
-            } else if (!s_gs_main_loop) {
-                s_gs_main_loop = true;
+            } else if (!g_gs_main_loop) {
+                g_gs_main_loop = true;
                 // (A boot-boundary #B3 drain lived here too — same story as
                 // the one in hostWriteBB: a symptom fix for the step()
                 // deadlock. Reverted.)
-                Debug::log("NGS: fw dispatcher ready");
+                ngs_fw_ready();   // flash: log + (our reboot) forget the old activity
             }
             gs_trace_gs(TR_OUT03, value, GS::reg_status);
             return;
@@ -2755,7 +2758,7 @@ static void gs_reset_state() {
     s_cmd_fifo_w = 0;
     s_cmd_fifo_r = 0;
     s_gs_booted    = false;
-    s_gs_main_loop = false;
+    g_gs_main_loop = false;
 #ifdef GS_DEBUG_TRACE
     s_trace_pos    = 0;
     s_trace_dump_pending = false;
@@ -2775,6 +2778,12 @@ void __not_in_flash_func(GS::topUpBudget)(int tstates) {
 }
 
 void GS::pollPerf() {
+    if (s_forget_at_us && (int32_t)(time_us_32() - s_forget_at_us) >= 0) {
+        s_forget_at_us = 0;
+        s_host_last_us = s_out_change_us = time_us_32() - 2u * GS_IDLE_US;
+        if (Config::arch == A_TSCONF) VIDEO::tsC1GsForget();
+        Debug::log("NGS: launch: old card activity dropped");
+    }
     // Idle-throttle transitions, logged from core0 (pump() lives on core1).
     {
         static bool s_idle_logged = false;
@@ -2847,7 +2856,7 @@ void GS::pollPerf() {
     //    is alive (or at least not crashed to ROM) but GS comms have stopped
     //    — typically means a deadlock between host and GS, or ZP4 entered
     //    a passive state waiting for something that never happens.
-    if (enabled && s_gs_main_loop && !s_trace_dumped_on_reset) {
+    if (enabled && g_gs_main_loop && !s_trace_dumped_on_reset) {
         static uint8_t  s_low_pc_count = 0;
         static uint32_t s_last_trace_pos = 0;
         static uint8_t  s_no_activity_count = 0;
@@ -3192,7 +3201,7 @@ void __not_in_flash_func(GS::pump)() {
     // WC desktop took 15+ s — hostActive() is the same "the guest is talking to
     // it" test the render-priority rule uses, so a card rebooting under a demo
     // that ignores it still boots on the slack (2026-09-21).
-    if (s_ngs && !s_gs_main_loop && (!g_ts_c1_live || GS::hostActive())) {   // turbo-boot: 8x wall clock
+    if (s_ngs && !g_gs_main_loop && (!g_ts_c1_live || GS::hostActive())) {   // turbo-boot: 8x wall clock
         q16 <<= 3;
         cap <<= 3;
         // 8x the rate needs 8x the headroom before dt_us * q16 overflows 32
@@ -3211,7 +3220,7 @@ void __not_in_flash_func(GS::pump)() {
         // does, whatever its ports and DAC look like.
         static uint32_t fw_idle_last = 0, fw_idle_seen_us = 0;
         if (s_fw_idle_polls != fw_idle_last) { fw_idle_last = s_fw_idle_polls; fw_idle_seen_us = now; }
-        const bool idle = s_gs_main_loop
+        const bool idle = g_gs_main_loop
                        && (uint32_t)(now - fw_idle_seen_us)   <= 100000u
                        && (uint32_t)(now - s_host_last_us)  > GS_IDLE_US
                        && (uint32_t)(now - s_out_change_us) > GS_IDLE_US;
@@ -3331,7 +3340,7 @@ static bool     s_lk_turbo = false;
 static inline uint32_t gs_lk_q16() {
     uint32_t q16 = s_t_per_us_q16;
     s_lk_turbo = false;
-    if (s_ngs && !s_gs_main_loop) {            // turbo-boot, as in pump()
+    if (s_ngs && !g_gs_main_loop) {            // turbo-boot, as in pump()
         const uint64_t now = time_us_64();
         if (s_lk_bucket_t) s_lk_bucket_us += (int64_t)((now - s_lk_bucket_t) * 2 / 5);
         if (s_lk_bucket_us > 8000) s_lk_bucket_us = 8000;
@@ -3933,6 +3942,21 @@ uint8_t GS::hostReadBB() {
 static uint32_t s_b3_seen_r   = 0;
 static uint32_t s_b3_drain_us = 0;
 
+// The fw dispatcher is up after a card reboot. In FLASH on purpose: the caller lives
+// in .ngsovl, whose window has no room for it.
+static void __attribute__((noinline)) ngs_fw_ready() {
+    if (!s_grst_by_guest) {
+        // OUR reboot (F11 / a machine reset) is done: the previous program's port
+        // traffic and music are history, and hostActive() must not keep the TS
+        // renderer on core0 for them (fishbone ran ~5 s at 38 FPS after borntro12's
+        // music, hw 2026-11-30). Taken at the END of the boot so the reset's own DAC
+        // step and the boot-gate spin are behind it.
+        s_host_last_us = s_out_change_us = time_us_32() - 2u * GS_IDLE_US;
+        if (Config::arch == A_TSCONF) VIDEO::tsC1GsForget();
+    }
+    Debug::log("NGS: fw dispatcher ready");
+}
+
 void GS::hostWriteB3(uint8_t data) {
     GS_LK_SYNC();
     GS_PERF(s_perf_h_b3w++);
@@ -4069,7 +4093,7 @@ void GS::hostWriteBB(uint8_t data) {
     // the RAM test. Commands arriving before this completes jump into
     // uninitialized work_ram (NOP sled → ROM reboot → D7=1 stuck forever).
     //
-    // s_gs_main_loop is set on the second GS OUT(03) (end of C000 init).
+    // g_gs_main_loop is set on the second GS OUT(03) (end of C000 init).
     // On real hardware GS is fully booted before ZX software starts; our
     // emulator runs them concurrently so fast loaders can beat GS init.
     // C000 init can take >200 ms at emulated speed; cap at 2 s.
@@ -4095,10 +4119,10 @@ void GS::hostWriteBB(uint8_t data) {
     // INIT's CLRCBIT through gsio_clr_cbit's unread-command re-raise and is
     // dispatched by COMINT. The spin stays for OUR resets (F11 / a launch), where
     // the guest has no idea the card is rebooting.
-    if (!s_gs_main_loop && !(s_ngs && s_grst_by_guest)) {
+    if (!g_gs_main_loop && !(s_ngs && s_grst_by_guest)) {
         const uint32_t boot_cap_us = s_ngs ? 3000000 : 2000000;
         uint32_t t0 = time_us_32();
-        while (!s_gs_main_loop && (time_us_32() - t0) < boot_cap_us) {
+        while (!g_gs_main_loop && (time_us_32() - t0) < boot_cap_us) {
 #if HOST_BUILD
             gs_lk_run_free();      // lockstep: nothing else runs the card now
 #endif
@@ -4109,7 +4133,7 @@ void GS::hostWriteBB(uint8_t data) {
             __dmb();
         }
         const uint32_t held_ms = (time_us_32() - t0) / 1000u;
-        if (!s_gs_main_loop) {
+        if (!g_gs_main_loop) {
             Debug::log("GS: hostWriteBB timeout waiting for GS boot (cmd %02X held %lu ms)",
                        (unsigned)data, (unsigned long)held_ms);
         } else {
@@ -4226,6 +4250,30 @@ void GS::hostIfaceFlush() {
     gs_status_and(&reg_status, ~0x81u);   // D7 (data pending) + D0 (command)
 }
 
+void GS::launchStop() {
+    if (!enabled || !neogs || !g_gs_main_loop || s_ngs_grst_pending) return;
+    // The fw dispatcher is polling ZXSTAT (PC 0x0270/0x0281, once per card INT
+    // period, ~200 us apart even throttled): it will take #F3. A card running
+    // uploaded code (TheLink) never reaches those PCs — leave it. Watched here for
+    // up to 2 ms: the main loop (and with it any older observation) stood still
+    // while the F5 browser was open.
+    const uint32_t polls0 = s_fw_idle_polls, t0 = time_us_32();
+    bool idle = false;
+    while ((uint32_t)(time_us_32() - t0) < 2000u) {
+#if HOST_BUILD
+        gs_lk_run_free();      // lockstep: nothing else runs the card now
+#endif
+        if (s_fw_idle_polls != polls0) { idle = true; break; }
+    }
+    if (!idle) {
+        Debug::log("NGS: launch: card not in its fw dispatcher, left running");
+        return;
+    }
+    hostWriteBB(0xF3);
+    s_forget_at_us = (time_us_32() + 300000u) | 1u;
+    Debug::log("NGS: launch: #F3 sent (stop the previous program's playback)");
+}
+
 void GS::ngsReset() {
     if (!enabled || !neogs) return;
     s_grst_by_guest    = false;  // OUR reset (F11 / launch): the guest does not know, so the boot gate spins
@@ -4257,12 +4305,12 @@ void GS::hostWriteCtrl(uint8_t data) {
         // the player reads a stale latch as the page count — "GS not found"
         // (hw log 2026-09-21: `first ZXDATWR 00` / `fw dispatcher ready` with
         // the card already `unobserved`, no `hostWriteBB timeout`). The setters
-        // of s_gs_main_loop check s_ngs_grst_pending so the OLD firmware's
+        // of g_gs_main_loop check s_ngs_grst_pending so the OLD firmware's
         // idle loop cannot raise it again before core1 consumes the reset.
         s_ngs_grst_pending = true;
         s_grst_by_guest    = true;   // hostWriteBB must NOT spin on this boot, see there
         __dmb();
-        s_gs_main_loop = false;
+        g_gs_main_loop = false;
         s_gs_booted    = false;
         // ...and the host's view of the card->host DATA register collapses to
         // its last byte HERE, not in ngs_warm_reset on core1 (which also does
@@ -4680,7 +4728,7 @@ bool GS::snapSave(Pss::W& w) {
     for (int i = 0; i < 8; i++) o.b8(reg_vol[i]);
     for (int i = 0; i < 8; i++) o.b8(reg_ch[i]);
     o.b8((uint8_t)((s_card_reply_bit ? 1 : 0) | (s_host_d7_off ? 2 : 0) | (s_int_pending ? 4 : 0) |
-                   (s_gs_booted ? 8 : 0) | (s_gs_main_loop ? 16 : 0) | (s_ngs_boot_hold ? 32 : 0)));
+                   (s_gs_booted ? 8 : 0) | (g_gs_main_loop ? 16 : 0) | (s_ngs_boot_hold ? 32 : 0)));
     o.b32(s_int_timer_ts);
     // NeoGS
     if (s_ngs) {
@@ -4799,7 +4847,7 @@ void GS::snapLoadState(Pss::R& r, uint32_t size) {
     s_host_d7_off    = (fl & 2) ? 1 : 0;
     s_int_pending    = (fl & 4) != 0;
     s_gs_booted      = (fl & 8) != 0;
-    s_gs_main_loop   = (fl & 16) != 0;
+    g_gs_main_loop   = (fl & 16) != 0;
     s_ngs_boot_hold  = (fl & 32) != 0;
     s_int_timer_ts = in.g32();
     if (s_ngs) {

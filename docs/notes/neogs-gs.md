@@ -1255,3 +1255,64 @@ or the limit. Built on the same day's memory fast path (`GS_Z80_INLINE_MEM`, Z80
   I/O). A/B twins `debug/DVp2w-wd{off,on}-1.1.3` (PERF + PERF_HIST + GS_PERF, builds
   00:09:18 / 00:09:19), awaiting hw. If RAM wins but 6.8 KB on every machine is too dear,
   the other lever is a TR-DOS status-poll fast-forward (keyWaitSkip-style) for this loop.
+
+## Guest C_GRST reboot slow under TS-Conf 14 MHz: borntro12 finds no GS (2026-11-30, fix hw-confirmed)
+
+`borntro12.spg` (nq/skrju, TS-Conf, 14 MHz, own GS driver #6418-#654F, no AY/beeper):
+`OUT (#33),#80`, ~3.3M T pause (~0.24 s), 256 equal reads of #B3, `#23` with ~13 ms
+(0x0F00 x 48 T) for D0 to clear, then NUMPG >= 3; a failure sets #654F=1 and skips the
+module upload (#30/#D1, 16 KB from page 7, #D2); SPACE then sends #31 to an empty card.
+Host bench passes (lockstep, fw ready +3 ms). **hw gsdiag log 2026-11-30 (DVp2w):** `cmd 23
++374 ms fw booting`, `cmd F3 +424 ms` (no 30/D1 = detect failed), `fw alive +551 ms`.
+**gsfix (round 1) did NOT help on hw (2026-11-30 21:28: fw alive +542 ms)**: the
+inline `NgsSd::pending()` check sat between `exec_nocheck` slices, and under DI (or EI with
+one INT a frame) the TS slice IS the whole frame. Host: the whole reboot is ~1.65M card T
+and 26 sector reads (~70 ms at 24 MHz), so 542 ms = ~26 mailbox trips x one frame. Round 2
+(`debug/DVp2w-gsfix2-1.1.4`): with `GS::neogs` the TS slice is capped at 7000 T (0.5 ms at
+14 MHz; checkINT only takes a raised line, so an early end is safe). The diagnostic lived
+in a flash helper (log calls inline overflowed `.gsovl` by 56 B on 32 B of slack — keep any
+future one out of the overlay windows).
+**hw 2026-11-30 21:34 (DVp2w, gsfix2):** `fw alive +273 ms / 7530 kT, SD 171257 xfers 148
+reads` (the owner's card: 148 reads vs 26 on the host folder), `cmd 23 +372 ms fw ready`,
+then `6A 6B F3 30 D1` (detect passed, module uploaded); after SPACE the idle throttle went
+off and stayed off (the DAC moves). Margin ~100 ms on that card: a card with a longer
+NEOGS.ROM walk could still lose. **hw-confirmed 2026-11-30 (owner, DVp2w): borntro12 plays
+its GS music** (a "no sound" report in between was HDMI audio switched off). **The every-frame
+cap was BAD: fishbone slowed down badly with NeoGS on (owner, hw 2026-11-30).** gsfix4: the
+cap applies only while `!g_gs_main_loop` (the fw dispatcher not up yet = a card boot; the
+flag is now a global, GS.h), so steady-state TS frames run as before the fix. Host:
+borntro12 unchanged. `debug/DVp2w-gsfix4-1.1.4`, NOT hw-tested (fishbone FPS + borntro12). Host reference from the
+(removed) gsfix3 diagnostic: borntro12 uploads a 64 KB module (#D1 .. #D2 = 65536 #B3
+bytes), the DAC moves within 20-40 ms after #31.
+Cause: the NgsSd core1->core0 mailbox was served only in the frame-pacing idle and once a
+frame; a 14 MHz TS frame has no idle, so every loader sector cost ~one frame. Fix:
+`g_ngs_sd_req` exported, `NgsSd::pending()` inline, `CPU::tsFrameLoop` calls
+`NgsSd::service()` when a request is pending (+32 B `.tsovl`, no heap change). The
+`+N ms after guest C_GRST` diagnostic lines used for this were removed at the commit
+(owner 2026-12-01); re-add them as a flash helper if the class returns. Other machines' loops (frameRest, Next) still serve the mailbox only at
+the frame edge — same class if a 14+ MHz title resets the card itself. Test ELF
+`debug/DVp2w-gsfix-1.1.4`. The idle-throttle "ON" right after #31 was a symptom (flat DAC).
+
+### TS renderer stuck on core0 after a GS title (2026-12-01, gsfix5, hw-confirmed 2026-12-01)
+
+hw 2026-11-30: fishbone launched after borntro12's music ran at 38 FPS, ~5 s to 48 when
+the card had been reset (F11 / machine reset), FOREVER when launched by F5 while the music
+played. Cause: `tsC1PlacementPoll` (Video.cpp) keeps the whole-line renderer on core0
+while `GS::hostActive()` and returns it after `TS_C1_GS_QUIET_FRAMES` = 250 quiet frames;
+an F5 launch (`resetForLoad`) does not reboot the card (the boot walk cost ~6 s per TS
+demo), so borntro12's module kept playing under fishbone. Fixes:
+- OUR reboot done (`ngs_fw_ready()`, fw dispatcher ready after `ngsReset`): host/DAC
+  stamps set stale + `VIDEO::tsC1GsForget()` (quiet counter full) — renderer back at
+  the next EndFrame. Kept OUT of the poll: it is inlined into the RAM `EndFrame`
+  (+100..156 B measured for an in-poll generation check).
+- **F5 launch: `GS::launchStop()` (owner 2026-12-01: "тихий стоп" over keeping the music
+  as hardware would, or a full reboot)**: if the fw dispatcher idle loop polls within
+  2 ms (s_fw_idle_polls; uploaded card code is left alone), `hostWriteBB(0xF3)` (fw warm
+  reset: playback off, no SD walk), then `pollPerf` drops the activity 300 ms later
+  (`NGS: launch: old card activity dropped`). Host: borntro12 music -> F5 fishbone:
+  `#F3 sent`, `dropped`, `[TSC1] -> core1 queue`, no return to core0 in 25 s.
+- The every-frame 7000 T slice cap is boot-only now (`!g_gs_main_loop`).
+RAM vs gsfix4: +4 B .bss; .gsovl unchanged, .ngsovl -24 B. **hw-confirmed 2026-12-01
+(owner, DVp2w, build 09:28): "работает"** — log: borntro12 detect + music (fw alive +246/+250
+ms), F5 fishbone: `#F3 sent` -> `activity dropped` -> `[TSC1] -> core1 queue`; fishbone ->
+borntro12 -> fishbone cycles repeat cleanly.

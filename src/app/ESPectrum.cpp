@@ -2670,6 +2670,7 @@ void ESPectrum::reset(uint8_t romInUse) {
     if (GS::neogs) {
       GS::hostIfaceFlush();
       if (!s_reset_keeps_card) { GS::ngsReset(); NgsMp3::releaseNow(); }
+      else GS::launchStop();   // F5 launch: stop the old playback, no reboot (owner 2026-12-01)
     }
     else GS::reset();
   }

@@ -17,6 +17,8 @@
 
 #include <stdint.h>
 
+extern volatile uint8_t g_ngs_sd_req;   // NgsSd.cpp: the pending sector request (0 = none)
+
 namespace NgsSd {
 
 // Core0 (GS::init / GS::reset): reset FSM, probe card size for CSD/SDDET.
@@ -34,6 +36,11 @@ bool    cardPresent();            // SSTAT B_SDDET (1 = card in slot)
 
 // Core0: execute a pending sector request; cheap no-op when idle.
 void service();
+
+// The core1 -> core0 mailbox has a request waiting (g_ngs_sd_req, NgsSd.cpp). A
+// frame loop that runs a whole frame without idle (TS-Conf at 14 MHz) checks this
+// inline: every SD request otherwise costs the card up to one frame.
+static inline bool pending() { return g_ngs_sd_req != 0; }
 
 // .pss (PSNS block, written by GS::snapSave): the SPI protocol machine — CS, the
 // command frame being assembled, a queued response, a read or write in its data
