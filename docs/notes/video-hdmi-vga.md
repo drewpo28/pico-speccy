@@ -1738,3 +1738,39 @@ in a row, and stops being one after 50 frames without that. Host (DI): profi515v
 SPACEs, every dog frame 0 px off; dots gone by the first finished frame (780). ROMain Palette
 Test: rows solid at both edges, 5 rebuilds at start then quiet. .bss now +38 B, lpalRecord
 +24 B. Test build `debug/DVp2w-ds80pair2-1.1.4` (build Nov 29 00:15:34).
+
+Round 3 (2026-12-01, owner hw on 1.1.4 / `NY2026-332.pro`, Profi CP/M slide show, HDMI audio:
+single-pixel dark-purple stripes over skin). The hw log said `pair table static` for every
+picture: 15-16 distinct colours = 210-240 class pairs, more than the 194 free slots, so the
+index merge (bright paper -> paper-8) came back, and with a guest palette paper-8 is an
+unrelated colour. Now the table is built by colour even then, lossy (`ds80AwareLossy`): a
+surplus class pair is drawn through the pair that changes ONE pixel to the nearest colour
+(weighted RGB²; the other class's diagonal slot is always a candidate), cheapest stand-ins
+first, a stand-in is locked (no chains); one sorted pass. `ds80AwareCurrent` then also
+compares the palette (non-LPAL cells) against `s_awarePal`, since the merges follow the
+colours. Log: `[DS80] pair table by colour (..., lossy N)`. Host (DI) NY2026 frame 2000 vs the
+lossless 250-slot table: static 13690 px off, lossy 1012 px off (neighbour shades), no
+stripes. Also covers 16 distinct colours without HDMI audio (240 > 234: 6 pairs, was the
+paper-8 -> 0 merge). Cost: .bss +66 B, ds80PairPrepare frame 2980 -> 3172 B, all flash.
+Test build `debug/DVp2w-ds80lossy-1.1.4` (build Dec 1 11:50:24). NOT hw-tested.
+Level scale (owner's call, same day): `profi_color_to_rgb888` was {0,43,85,128,170,213,255,255}
+(6 and 7 one colour, so the default palette read AA/FF); the RTL DAC is linear (video.vhd
+VIDEO_R/G/B = the palette bits), now n*255/7 = {0,36,73,109,146,182,219,255}. Guest-written
+standard colours read 146/219 like the board; the reset palette constants are unchanged.
+NY2026 332 and 333 (3:3:2 / 3:3:3 with BX0) now have 16 distinct colours each (were 15: a 6/7
+pair collapsed) -> lossy 46 pairs under HDMI audio, 6 without (240 > 234). Host, frame 2000,
+DI vs the no-audio table: 332 2652 px, 333 7464 px (of 307200), neighbour shades, no stripes.
+Test build `debug/DVp2w-ds80lin-1.1.4` (build Dec 1 12:05:54, lossy table + linear scale).
+NOT hw-tested.
+Round 4 (owner hw on ds80lin: "colours better, stripes still there" on the globe picture,
+5th in the slide show): the rebuild rate guard. Each picture costs 2 forced rebuilds under
+the row palette (palette blanked to one colour, then the picture's), and the decay (1 per 25
+quiet frames) ran only in the LPAL branch, which goes off after 100 idle frames between
+pictures: the count only grew, the 5th picture tripped it (> 8) and the static table stayed
+for the session. Same family as round 2 (dog test), where SPACE came faster than LPAL went
+idle. The decay now runs every frame (`profiPaletteApplyPending`); tripping logs
+`[DS80] pair table: N rebuilds without 25 quiet frames, static for this session` once.
+Host (DI): 8 pictures, the count stays <= 2, every picture by colour, no stripes on the globe
+face. RAM symbols unchanged. Test build `debug/DVp2w-ds80lin2-1.1.4` (build Dec 1 12:19:34).
+hw-confirmed DVp2w 2026-12-01 on ds80lin2 (owner: NY2026 332/333, HDMI audio, all pictures clean;
+covers rounds 3 + 4 and the linear scale).

@@ -657,7 +657,7 @@ only SDCC 4.6 fits its code into 0x8000..0xB8D0), patch for the author
   `join` at 576p/480p, the plugin's OPL3 detect (status read → sync), OPL3 off/on in
   the menu under a playing track (attach/detach), F11 mid-track.
 
-### MoonSound on Profi/Karabas: #7E/#7F overlap (2026-12-01, fixed, host bench only, NOT hw-tested; `debug/DVp2w-profimoon-1.1.4`)
+### MoonSound on Profi/Karabas: #7E/#7F overlap (2026-12-01, fixed, hw-confirmed DVp2w 2026-12-01 on `debug/DVp2w-profimoon-1.1.4`, committed 0343c7cc)
 
 The card's branch was gated on `!ESPectrum::trdos` only, and sits before the Profi FDC
 decode and the ULA branch in both `inputImpl<PROFI>` and `outputImpl<PROFI>`. Two ports clash:

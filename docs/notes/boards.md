@@ -459,7 +459,7 @@ even with a byte-copy of pqdos1.fdi in B:. Two separate findings:
    0x2618..0x2699, register indexes 0A 09 08 07 04 02 00 every few frames) flipped the drive select
    and pulsed the WD reset (07/04 have bit2=0). The CPM=1 schemes (BOOTFDD #BF, MBOOTHDD #3F) are
    unchanged. Found with `FDD_PORT_TRACE` on the bench: `[FDC SYS] ... pc=261A..2699`.
-   **Karabas romsets only since 2026-12-01** (host bench, NOT hw-tested; `isKarabasRomset`):
+   **Karabas romsets only since 2026-12-01** (hw-confirmed DVp2w 2026-12-01, 0343c7cc; `isKarabasRomset`):
    the stock Profi ROM is a classic Profi and boots floppies through the Beta ports in this
    same state — "Загрузка CP/M → Запуск с FDD" writes `#3F=00` (track, but SYS for us: side 1)
    then `#FF=1C` (side 0). With #FF dropped the head stayed on side 1, RDSEC T0 S9 (the .pro

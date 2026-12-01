@@ -284,11 +284,13 @@ uint32_t VIDEO::profi_palette_live[16] = {
 // hardware combines it with BX2:1 to form a full 3-bit blue component, giving a
 // genuine 3:3:3 (512-color) palette instead of the 3:3:2 (256-color) subset that
 // bx0=0 software (which never touches #FE bit7) reduces to.
-// G/R/B: 3-bit scale — levels 0..6 map to 0,43,85,128,170,213,255; level 7 clamps
-// to 255. Standard palette bytes (bit5=bit2=0, bx0=0) decode identically to the
-// old 3:3:2-only table: dim=170 (0xAA), bright=255.
+// G/R/B: 3-bit linear scale n*255/7, as the Karabas-Pro DAC (video.vhd: VIDEO_R/G/B
+// are the palette bits). Until 2026-12-01 levels 0..6 were stretched to 0..255 and 7
+// clamped to 255 so the standard palette read AA/FF: 6 and 7 were one colour, which a
+// 3:3:3 picture (BX0, NY2026-333) uses as two. Standard bytes now give the board's
+// own dim 146 / bright 219; the reset palette (profi_palette_live) is unchanged.
 static inline uint32_t profi_color_to_rgb888(uint8_t c, uint8_t bx0) {
-    static const uint8_t gr[8] = {0, 43, 85, 128, 170, 213, 255, 255};
+    static const uint8_t gr[8] = {0, 36, 73, 109, 146, 182, 219, 255};
     uint8_t R = gr[(c >> 2) & 0x07];                 // bits[4:2] = RX2:0
     uint8_t G = gr[(c >> 5) & 0x07];                 // bits[7:5] = GX2:0
     uint8_t B = gr[((c & 0x03) << 1) | (bx0 & 1)];   // BX2:1 (bits[1:0]) + BX0
@@ -349,6 +351,9 @@ static volatile uint16_t s_lpWrote = 0;           // cells written mid-frame thi
 static uint16_t s_lpWrotePrev = 0;                // ... the frame before
 static uint8_t  s_mutAge[16];                     // frames a cell stays in s_awareMut
 static uint8_t  s_awareCanon[16];                 // each cell's class representative
+static bool     s_awareLossy = false;             // the classes did not fit: merged by colour
+static uint8_t  s_awareDropped = 0;               // ... class pairs drawn through a neighbour (log)
+static uint32_t s_awarePal[16];                   // the palette a lossy table was built for
 static uint8_t  s_awareRebuilds = 0;              // recent rebuilds forced under the row palette
 static uint8_t  s_awareCalm = 0;                  // frames since the last one (decays the count)
 static bool     s_awareGaveUp = false;            // ... too many: static for this session
@@ -531,6 +536,12 @@ void VIDEO::profiPaletteApplyPending() {
     // machine's own ZX palette with Profi's.
     if (timex_hires_live || bl_pair_live || sam_pair_live) { profi_palette_dirty = false; return; }
     ds80MutTick();
+    // The rebuild rate guard decays on EVERY frame, row palette or not: a slide show
+    // loads each picture's palette mid-frame (2 rebuilds: blank, then the picture) and
+    // the row palette goes idle in between; decaying only under it, the count never
+    // went down and the 5th picture left the static table for the session (NY2026,
+    // hw 2026-12-01: the stripes again). A rebuild below resets the calm count.
+    if (s_awareRebuilds && ++s_awareCalm >= 25) { s_awareCalm = 0; s_awareRebuilds--; }
     if (s_lpOn) {
         // Row palette: the rows the beam did not reach since the last write carry
         // nothing this frame; the next frame starts from the palette as it is now.
@@ -552,13 +563,16 @@ void VIDEO::profiPaletteApplyPending() {
             // would lose its rows on every push: 8 rebuilds without 25 quiet frames
             // between them and the static table stays (one less per 25 quiet frames,
             // so a user flipping screens now and then never gets there).
-            if (++s_awareRebuilds > 8) s_awareGaveUp = true;
+            if (++s_awareRebuilds > 8 && !s_awareGaveUp) {
+                s_awareGaveUp = true;
+                Debug::log("[DS80] pair table: %u rebuilds without 25 quiet frames, static for this session",
+                           (unsigned)s_awareRebuilds);
+            }
             s_awareCalm = 0;
             profi_ds80_driver_set(true, profi_palette_live, &profi_pair_lookup[0][0]);
             profi_palette_dirty = false;
             return;
         } else {
-            if (s_awareRebuilds && ++s_awareCalm >= 25) { s_awareCalm = 0; s_awareRebuilds--; }
             __sync_synchronize();
 #ifdef VGA_HDMI
             extern bool SELECT_VGA;
@@ -690,7 +704,11 @@ static void init_profi_pair_lookup() {
 // often has equal entries (profi515v5: 12..15 all white -> 13 colours, 169 pairs for
 // 210 slots), so the pairs are allocated per COLOUR class instead: indices with the
 // same colour share their slots, every class pair gets its own slot, nothing is lost.
-// Only when the classes do not fit (k*(k-1) > slots - 16) the static table stays.
+// When the classes do not fit (k*(k-1) > slots - 16: a picture with 15-16 distinct
+// colours under HDMI audio, 210 slots) the table is still built by colour, lossy: the
+// surplus class pairs are drawn through the pair that differs in ONE pixel by the
+// nearest colour (ds80AwareLossy). The static table's index merge (bright paper ->
+// paper-8) drew skin as dark purple on such pictures (NY2026, hw 2026-12-01).
 // Diagonal slots ([c][c]: border, LEDs, OSD dots, slot 0 = black) are always the static
 // ones. Cells a row effect keeps changing mid-frame (two frames in a row, ds80MutTick)
 // are kept out of the merging (s_awareMut): a merged cell changed on some rows would
@@ -724,6 +742,61 @@ static bool ds80AwareWanted(const uint32_t* pal) {
         && !VIDEO::bl_pair_live && !VIDEO::sam_pair_live;
 }
 
+// Weighted squared RGB distance (G > R > B), 0..585225.
+static int ds80Dist(uint32_t p, uint32_t q) {
+    const int dr = (int)((p >> 16) & 0xFF) - (int)((q >> 16) & 0xFF);
+    const int dg = (int)((p >> 8) & 0xFF) - (int)((q >> 8) & 0xFF);
+    const int db = (int)(p & 0xFF) - (int)(q & 0xFF);
+    return 3 * dr * dr + 4 * dg * dg + 2 * db * db;
+}
+
+// The k classes need k*(k-1) off-diagonal slots, `drop` more than there are. A dropped
+// class pair (a,b) is drawn through (a,c) or (c,b), whichever changes its one pixel
+// the least; c == the other class = that class's diagonal slot, always there. The pairs
+// whose best stand-in costs least go first; a stand-in is never dropped after it
+// (locked), so no chains. One pass over a sorted list: cheap enough for every push.
+static void ds80AwareLossy(const uint32_t* pal, const int* reps, int k, int drop,
+                           uint8_t to[16][16]) {
+    uint8_t st[16][16];                            // 0 kept, 1 dropped, 2 a stand-in
+    memset(st, 0, sizeof(st));
+    uint32_t key[240];                             // cost << 8 | a << 4 | b
+    int nk = 0;
+    for (int a = 0; a < k; a++)
+        for (int b = 0; b < k; b++) {
+            if (a == b) continue;
+            int best = 0x7FFFFFFF;
+            for (int c = 0; c < k; c++) {
+                if (c != b) { const int d = ds80Dist(pal[reps[b]], pal[reps[c]]); if (d < best) best = d; }
+                if (c != a) { const int d = ds80Dist(pal[reps[a]], pal[reps[c]]); if (d < best) best = d; }
+            }
+            uint32_t v = ((uint32_t)best << 8) | (uint32_t)(a << 4 | b), j = nk++;
+            while (j && key[j - 1] > v) { key[j] = key[j - 1]; j--; }   // insertion sort
+            key[j] = v;
+        }
+    int done = 0;
+    for (int i = 0; i < nk && done < drop; i++) {
+        const int a = (key[i] >> 4) & 15, b = key[i] & 15;
+        if (st[a][b]) continue;                    // a stand-in already
+        int best = 0x7FFFFFFF, t = 0;
+        for (int c = 0; c < k; c++) {
+            // (a,c): the right pixel b -> c; c == a is a's diagonal slot.
+            if (c != b && (c == a || st[a][c] != 1)) {
+                const int d = ds80Dist(pal[reps[b]], pal[reps[c]]);
+                if (d < best) { best = d; t = (c == a) ? (a << 4 | a) : (a << 4 | c); }
+            }
+            // (c,b): the left pixel a -> c; c == b is b's diagonal slot.
+            if (c != a && (c == b || st[c][b] != 1)) {
+                const int d = ds80Dist(pal[reps[a]], pal[reps[c]]);
+                if (d < best) { best = d; t = (c == b) ? (b << 4 | b) : (c << 4 | b); }
+            }
+        }
+        st[a][b] = 1;
+        to[a][b] = (uint8_t)t;
+        if ((t >> 4) != (t & 15)) st[t >> 4][t & 15] = 2;
+        done++;
+    }
+}
+
 static bool ds80AwareBuild(const uint32_t* pal) {
     int safe[256], p8_inks;
     bool reserve_di;
@@ -733,14 +806,29 @@ static bool ds80AwareBuild(const uint32_t* pal) {
     const int k = ds80Classes(pal, canon, reps);
     bool diag[256] = {};
     for (int c = 0; c < 16; c++) diag[VIDEO::profi_pair_lookup[c][c]] = true;
-    int pool[256], np = 0;
-    for (int i = 0; i < ns; i++) if (!diag[safe[i]]) pool[np++] = safe[i];
-    if (k * (k - 1) > np) return false;
+    int np = 0;                                    // the pool, compacted into safe[]
+    for (int i = 0; i < ns; i++) if (!diag[safe[i]]) safe[np++] = safe[i];
+    // to[a][b] (class indices): 0xFF = own slot, else the class pair (ta<<4|tb) whose
+    // slot it shares; ta == tb = that class's diagonal slot.
+    uint8_t to[16][16];
+    memset(to, 0xFF, sizeof(to));
+    const int drop = k * (k - 1) - np;
+    if (drop > 0) ds80AwareLossy(pal, reps, k, drop, to);
     uint8_t off[16][16];
     int n = 0;
     for (int a = 0; a < k; a++)
         for (int b = 0; b < k; b++)
-            if (a != b) off[reps[a]][reps[b]] = (uint8_t)pool[n++];
+            if (a != b && to[a][b] == 0xFF) off[reps[a]][reps[b]] = (uint8_t)safe[n++];
+    for (int a = 0; a < k; a++)
+        for (int b = 0; b < k; b++) {
+            if (a == b || to[a][b] == 0xFF) continue;
+            const int ta = to[a][b] >> 4, tb = to[a][b] & 15;
+            off[reps[a]][reps[b]] = (ta == tb) ? VIDEO::profi_pair_lookup[reps[ta]][reps[ta]]
+                                               : off[reps[ta]][reps[tb]];
+        }
+    s_awareLossy = drop > 0;
+    s_awareDropped = drop > 0 ? (uint8_t)drop : 0;
+    for (int i = 0; i < 16; i++) s_awarePal[i] = pal[i];
     uint16_t shared = 0;
     for (int x = 0; x < 16; x++)
         if (canon[x] != x) shared |= (uint16_t)((1u << x) | (1u << canon[x]));
@@ -766,8 +854,14 @@ static bool ds80AwareCurrent(const uint32_t* pal) {
     bool reserve_di;
     const int k = ds80Classes(pal, canon, reps);
     const int ns = pairSafeSlots(safe, p8_inks, reserve_di);
-    if (k * (k - 1) > ns - 16) return !s_awareOn;         // would stay static
-    return s_awareOn && !memcmp(canon, s_awareCanon, 16);
+    if (!s_awareOn || memcmp(canon, s_awareCanon, 16)) return false;
+    if (k * (k - 1) <= ns - 16) return !s_awareLossy;     // fits: lossless table wanted
+    // Lossy: the merges follow the colours, so a new palette with the same classes
+    // (the next picture of a slide show) wants a new table. Row-effect cells are
+    // left out: their colour at the frame end says nothing about the merges.
+    for (int i = 0; i < 16; i++)
+        if (!((s_awareMut >> i) & 1) && ((pal[i] ^ s_awarePal[i]) & 0x00FFFFFF)) return false;
+    return s_awareLossy;
 }
 
 // Called by profi_ds80_driver_set before every push with the standard table.
@@ -786,7 +880,7 @@ static void ds80PairPrepare(bool active, const uint32_t* pal, const uint8_t* lut
     memcpy(old, &VIDEO::profi_pair_lookup[0][0], 256);
     init_profi_pair_lookup();
     s_awareOn = want && ds80AwareBuild(pal);
-    if (!s_awareOn) s_awareShared = 0;
+    if (!s_awareOn) { s_awareShared = 0; s_awareLossy = false; }
     const uint8_t* now = &VIDEO::profi_pair_lookup[0][0];
     if (!profi_ds80_active || !VIDEO::vga.frameBuffer || !memcmp(old, now, 256)) return;
     uint8_t t[256];
@@ -798,8 +892,9 @@ static void ds80PairPrepare(bool active, const uint32_t* pal, const uint8_t* lut
         uint8_t* row = (uint8_t*)VIDEO::vga.frameBuffer[y];
         if (row) for (int x = 0; x < (int)VIDEO::vga.xres; x++) row[x] = t[row[x]];
     }
-    Debug::log("[DS80] pair table %s (merged cells %04X, LPAL cells %04X)",
-               s_awareOn ? "by colour" : "static", (unsigned)s_awareShared, (unsigned)s_awareMut);
+    Debug::log("[DS80] pair table %s (merged cells %04X, LPAL cells %04X, lossy %u)",
+               s_awareOn ? "by colour" : "static", (unsigned)s_awareShared, (unsigned)s_awareMut,
+               s_awareOn && s_awareLossy ? (unsigned)s_awareDropped : 0u);
 }
 
 bool VIDEO::isProfiDS80() {
