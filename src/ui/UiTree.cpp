@@ -164,7 +164,12 @@ static const Option opt_boost[] = {              // stored value is the gain its
     { "+16", 16 }, { "+32", 32 }, { "+64", 64 },
 };
 static const Option opt_audio_driver[] = {
+#if defined(VGA_HDMI)
+    // Auto on an HDMI display: the analog output it finds AND HDMI (Config::hdmiAudio).
+    { "Auto (DAC or PWM, and HDMI)", 0, "Auto" },
+#else
     { "Auto",     0 },
+#endif
     { "PWM",      1 },
     { "I2S",      2 },
     { "AY 595",   3 },

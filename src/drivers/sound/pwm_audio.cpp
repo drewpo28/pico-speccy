@@ -347,6 +347,11 @@ void inInit(uint gpio) {
 #endif
 
 extern uint8_t audio_driver_running;
+#if defined(VGA_HDMI)
+// The tick's own copy of Config::hdmiAudio(), latched by init_sound: the menu stages
+// a new driver into Config::audio_driver before the reboot that applies it.
+static bool s_hdmi_au = false;
+#endif
 void init_sound() {
     audio_driver_running = Config::audio_driver;
 #ifdef LOAD_WAV_PIO
@@ -365,12 +370,15 @@ void init_sound() {
     }
 #endif
 #if defined(VGA_HDMI)
-    // Buffers (~36.9 KB) are allocated/freed by HdmiAudioSubsys::apply() at
+    // Buffers (3 KB) are allocated/freed by HdmiAudioSubsys::apply() at
     // the next Subsystems::applyPending() — both init_sound() call sites are
     // followed by one. With the VGA output active, Data Islands can't be
     // emitted at all — don't waste the SRAM on a stale audio_driver=4 config.
     extern bool SELECT_VGA;
-    HdmiAudioSubsys::request(Config::audio_driver == 4 && !SELECT_VGA);
+    // Auto on an HDMI display feeds HDMI too, beside the analog output picked below
+    // (Config::hdmiAudio); only the HDMI driver itself skips the analog setup.
+    s_hdmi_au = Config::hdmiAudio();
+    HdmiAudioSubsys::request(s_hdmi_au && !SELECT_VGA);
     if (Config::audio_driver == 4) {
         Debug::log("init_sound: HDMI audio mode");
         return;
@@ -745,9 +753,9 @@ mixed:
     }
 #endif
 #if defined(VGA_HDMI)
-    if (Config::audio_driver == 4) {
+    if (s_hdmi_au) {
         hdmi_audio_write_sample((int16_t)sL, (int16_t)sR);
-        return;
+        if (Config::audio_driver == 4) return;   // HDMI only; Auto plays the analog output too
     }
 #endif
     if (Config::audio_driver == 3) {

@@ -91,7 +91,7 @@ SUBSYSTEM_DECL(OpllSubsys);    // YM2413/OPLL (VGM-player card): ~5 KB chip + 12
 SUBSYSTEM_DECL(MidiSubsys);    // MIDI synth (adds into the frame mix)
 SUBSYSTEM_DECL(DmaSubsys);     // Z80/zxnDMA per-scanline attr shadow (~7 KB heap)
 #ifdef VGA_HDMI
-SUBSYSTEM_DECL(HdmiAudioSubsys); // ~36.9 KB HDMI audio packet queue + sample rings
+SUBSYSTEM_DECL(HdmiAudioSubsys); // ~3 KB HDMI audio packet queue + sample rings (128 x 16 B + 2 x 256 x 2 B)
 #endif
 // MB-02 8 KB EPROM composite buffer + extra sync helper for boot path.
 struct Mb02Subsys {

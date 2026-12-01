@@ -5564,7 +5564,9 @@ void ESPectrum::loop() {
           // We have no internal speaker, so it is simply not heard.
           nx_beep_off = (NextReg::reg[0x06] & 0x40) && (NextReg::reg[0x08] & 0x10);
           // NR 09 bit 2 = HDMI audio off (o_AUDIO_HDMI_AUDIO_EN). Only HDMI is muted
-          // on the board; here that is our output when the audio driver is HDMI.
+          // on the board; here that is our output when the audio driver is HDMI
+          // (Auto plays the analog output too, which the bit leaves alone, and the
+          // tick feeds both from one mix — so Auto ignores it).
           nx_mute = (NextReg::reg[0x09] & 0x04) && Config::audio_driver == 4;
         }
         // VDAC2 (FT812) MJPEG player: the AVI's 8-bit PCM track, resampled to our rate,
@@ -6319,13 +6321,13 @@ void ESPectrum::loop() {
     }
 #if !HDMI_LIVE_AUDIO_DIAG && defined(VGA_HDMI)
     // Speed Test "Session" rows: the HDMI audio counters folded once a second (hdmi.c).
-    if (Config::audio_driver == 4) {
+    if (Config::hdmiAudio()) {
       extern volatile uint32_t g_pcm_hold_ct;
       hdmi_audio_session_tick(g_pcm_hold_ct);
     }
 #endif
 #if HDMI_LIVE_AUDIO_DIAG && defined(VGA_HDMI)
-    if (Config::audio_driver == 4 && !CPU::paused) {
+    if (Config::hdmiAudio() && !CPU::paused) {
       static uint64_t last_us = 0;
       static uint32_t last_pcm = 0, last_pkt = 0, last_hold = 0, last_late = 0;
       static uint32_t last_gs_int = 0;

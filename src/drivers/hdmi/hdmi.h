@@ -81,7 +81,7 @@ extern "C" {
 #define TEXTMODE_ROWS 30
 
 // HDMI audio support (RP2350 only)
-// Allocates the packet queue + sample rings (~36.9 KB) on first call and
+// Allocates the packet queue + sample rings (3 KB) on first call and
 // brings the audio hardware tables up. Returns false on OOM or if the video
 // mode can't carry Data Islands. Managed by HdmiAudioSubsys — prefer
 // HdmiAudioSubsys::request() over calling this directly.

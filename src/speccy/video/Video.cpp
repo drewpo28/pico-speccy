@@ -641,7 +641,7 @@ static int pairSafeSlots(int* safe, int& p8_inks, bool& reserve_di) {
     // The HSTX command-expander build keeps its islands in the line buffer, so the
     // pair table has all 250 slots whatever the audio driver.
     extern bool SELECT_VGA;
-    reserve_di = !SELECT_VGA && Config::audio_driver == 4;
+    reserve_di = !SELECT_VGA && Config::hdmiAudio();
     // The x3 modes (1280x720 / 1440x576 / 1024x768 x3 on the PIO/RAW path) keep
     // line structure in slots 245..249 of their own palette page; a pixel on one of
     // those is a control/preamble symbol in active video = lost sync (hw 2026-10-12).
@@ -10418,7 +10418,7 @@ extern uint16_t g_brd_col_v[], g_brd_col_n[]; extern uint8_t g_brd_col_used;
                 g_pcm_tick_ct = 0; g_pcm_hold_ct = 0; g_aud_flat_frames = 0;
                 uint32_t und = 0, skip = 0, dup = 0, qmin = 0, qmax = 0;
 #if defined(VGA_HDMI)
-                if (Config::audio_driver == 4) hdmi_audio_health_snapshot(&und, &skip, &dup, &qmin, &qmax);
+                if (Config::hdmiAudio()) hdmi_audio_health_snapshot(&und, &skip, &dup, &qmin, &qmax);
 #endif
                 Debug::log("[PERF] aud: ticks=%u hold=%u flat=%u/60 hdmi: und=%u skip=%u dup=%u q=%u..%u",
                     (unsigned)ticks, (unsigned)hold, (unsigned)flat,

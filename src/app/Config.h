@@ -945,6 +945,18 @@ public:
     // Palette: 0=Default, 1=Grayscale
     static uint8_t palette;
     static uint8_t audio_driver;
+    // Does the sound go out over HDMI? Driver HDMI (4) always (HDMI only, no analog
+    // output); Auto (0) on an HDMI display as well, BESIDE the analog output it picks
+    // (PCM5122 / I2S DAC / PWM) — as pico-amiga's Audio > Output Auto. The analog
+    // half stays gated on audio_driver != 4 alone.
+#if defined(VGA_HDMI)
+    static bool hdmiAudio() {
+        extern bool SELECT_VGA;
+        return audio_driver == 4 || (audio_driver == 0 && !SELECT_VGA);
+    }
+#else
+    static bool hdmiAudio() { return false; }
+#endif
     // Audio > Driver shows this value while a Bluetooth A2DP sink is connected
     // (PICOSPECCY_WIFI). It is a RUNTIME state, never stored in audio_driver: the
     // wired driver stays configured underneath and comes back on disconnect.

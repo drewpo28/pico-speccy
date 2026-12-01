@@ -291,7 +291,7 @@ static inline uint32_t hdmi_scanline_gray(void) {
 #define HDMI_AUDIO_RING_MASK (HDMI_AUDIO_RING_SIZE - 1)
 // Heap-allocated together with aq_blob (3072 B total) by hdmi_audio_init();
 // freed by hdmi_audio_deinit() via the HdmiAudio subsystem so the SRAM is
-// spent only when audio_driver == HDMI.
+// spent only when Config::hdmiAudio() (driver HDMI, or Auto on an HDMI display).
 static volatile int16_t *hdmi_audio_ring_L = NULL;
 static volatile int16_t *hdmi_audio_ring_R = NULL;
 static volatile uint32_t hdmi_audio_wr = 0;

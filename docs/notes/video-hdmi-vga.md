@@ -1789,3 +1789,23 @@ Host (DI): 8 pictures, the count stays <= 2, every picture by colour, no stripes
 face. RAM symbols unchanged. Test build `debug/DVp2w-ds80lin2-1.1.4` (build Dec 1 12:19:34).
 hw-confirmed DVp2w 2026-12-01 on ds80lin2 (owner: NY2026 332/333, HDMI audio, all pictures clean;
 covers rounds 3 + 4 and the linear scale).
+
+## Audio > Driver = Auto plays HDMI too (2026-12-01, hw-confirmed same day by the owner: HDMI + headphones at once)
+
+As pico-amiga's Audio > Output Auto: on an HDMI display, Auto now feeds the HDMI data
+islands AND the analog output it picks (PCM5122 / I2S DAC by testPins / PWM). The
+HDMI driver (4) stays HDMI only. One predicate, `Config::hdmiAudio()` (driver 4, or
+driver 0 with `!SELECT_VGA`), replaces every "is HDMI audio on" `audio_driver == 4`:
+the HdmiAudioSubsys request, the DI palette reserve (`reserve_di`, PIO/RAW), the
+Speed Test Session tick, the live diag, `FEAT_HDMI_AUDIO`. The tick latches it in
+`s_hdmi_au` at init_sound (the menu stages the driver before the reboot) and returns
+before the analog write only for driver 4. Kept on `== 4` on purpose: the analog
+setup/cleanup branches and the Next NR 09 bit 2 mute (it mutes HDMI only on the board;
+in Auto the one mix feeds both outputs, so the bit is ignored there).
+Costs that now apply to Auto on HDMI, where they used to need the HDMI driver: the
+3 KB of HDMI audio buffers (128 x 16 B queue + 2 x 256 x 2 B rings; the old
+"~36.9 KB" comments predated the 16-B queue entries of 2026-09-22; an OOM leaves Auto analog-only — hdmi_audio_write_sample
+returns on `!hdmi_audio_enabled`), ~16% of core1 in the line ISR, and on PIO/RAW the
+210-slot pair palette. Budget off (`FEAT_HDMI_AUDIO` false) now goes to the analog
+driver running (I2S if found, else PWM), never back to Auto. +16 B .data, +1 B .bss.
+Images `debug/{DVp2w,m2p2-hstx}-autohdmi-1.1.4`.

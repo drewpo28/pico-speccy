@@ -570,12 +570,14 @@ void DivMmcSubsys::syncFromState() {
 }
 
 // ----------------------------------------------------------------------------
-// HdmiAudioSubsys — HDMI audio packet queue + sample rings (~36.9 KB), used
-// only when audio_driver == 4 (HDMI). The driver choice itself changes only
+// HdmiAudioSubsys — HDMI audio packet queue + sample rings (3 KB: 128 x 16 B + 2 x 256 x 2 B), used
+// only when Config::hdmiAudio() (driver HDMI, or Auto on an HDMI display). The driver choice itself changes only
 // via reboot today, so apply() effectively runs once at setup; the disable
 // path keeps the contract complete for a future hot toggle.
 // ----------------------------------------------------------------------------
 #ifdef VGA_HDMI
+
+extern bool is_i2s_enabled;   // pwm_audio.cpp: the analog output init_sound picked
 
 volatile bool HdmiAudioSubsys::enabled = false;
 bool HdmiAudioSubsys::wanted = false;
@@ -805,7 +807,7 @@ bool featureEnabled(FeatureId f) {
         case FEAT_SAA:           return Config::SAA1099;
         case FEAT_COVOX:         return Config::covox != 0 || Config::soundrive != 0;
 #ifdef VGA_HDMI
-        case FEAT_HDMI_AUDIO:    return Config::audio_driver == 4;
+        case FEAT_HDMI_AUDIO:    return Config::hdmiAudio();
 #endif
         case FEAT_ULAPLUS:       return Config::ulaplus;
         case FEAT_TIMEX:         return Config::timex_video;
@@ -895,10 +897,12 @@ void featureSetEnabled(FeatureId f, bool on) {
             break;
 #ifdef VGA_HDMI
         case FEAT_HDMI_AUDIO:
-            // Budget tradeoff: freeing HDMI audio means leaving the HDMI audio driver.
-            // Fall back to PWM (driver 1, available on every board) so the reboot
-            // doesn't re-pick HDMI via "auto". Enabling restores the HDMI driver.
-            Config::audio_driver = on ? 4 : 1;
+            // Budget tradeoff: freeing HDMI audio means leaving HDMI out of the audio
+            // path. Off: the analog output running now (I2S if that is what Auto or
+            // the driver found, else PWM) — never Auto, which would re-pick HDMI on an
+            // HDMI display. On: the HDMI driver.
+            if (on) Config::audio_driver = 4;
+            else Config::audio_driver = is_i2s_enabled ? 2 : 1;
             break;
 #endif
         case FEAT_ULAPLUS:
