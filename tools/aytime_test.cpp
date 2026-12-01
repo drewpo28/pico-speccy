@@ -103,6 +103,7 @@ int main(int argc, char** argv) {
         fclose(fp);
         if (m.size() < 16 || m.size() > 65536) { skip++; continue; }
         if (f == aytime::PT3 && memcmp(m.data(), "Vortex Tracker II", 17) && memcmp(m.data(), "ProTracker 3.", 13)) { skip++; continue; }
+        if (f == aytime::STP) aytime::stpFixInitId(m.data(), (uint32_t)m.size());   // as PlayerAyZ80::open
         std::vector<uint8_t> M(65536 + 16, 0);
         memcpy(M.data(), m.data(), m.size());
         const long w = aytime::frames(f, M.data());

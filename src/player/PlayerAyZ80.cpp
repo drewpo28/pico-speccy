@@ -188,6 +188,7 @@ bool AyZ80Decoder::open(const char* path) {
     if (!ok) return false;
 
     const uint8_t* m = ram_ + p_->modAt;
+    if (kind_ == K_STP) aytime::stpFixInitId(ram_ + p_->modAt, size_);   // before the length walk too
     if (kind_ == K_PT3) {
         const bool vt = !memcmp(m, "Vortex Tracker II", 17), pt = !memcmp(m, "ProTracker 3.", 13);
         if (!vt && !pt) { err = "Not a PT3 module"; return false; }

@@ -885,3 +885,17 @@ only), `AySound` field widths, and fewer MIDI voices. The PI-CARD ring could go
 4096 → 2048 frames (−8 KB while playing) only after underruns are counted (`C0_MIDI_AHEAD`
 1600 + FEED 256 is close).
 
+
+## Pico-Zx-Player: STP with init id 0 (2026-12-01; hw-confirmed 2026-12-01 DVp2w, owner: plays right)
+"Voxon - Shockk.stp" played garbled and far too fast and never ended. STP header byte 9
+is the count of pointer words (pattern table + 16 ornaments + 15 samples, contiguous)
+that mborik's Z80 player adds the module address to at INIT; it then zeroes the byte.
+NextPlayer (perrada69, NextPlayer.asm `module stp`) has the same player and no fix-up, so
+it would play such a file just as badly. Byte 9 = 0 means ABSOLUTE pointers (a rip
+of an initialised module). Ay_Emul (Players.pas, STP detector + LoadTrackerModule) takes
+the address as W(first pattern) - 10 (- 63 for "KSA SOFTWARE COMPILATION OF " + title),
+subtracts it from those words, and its compiler writes patterns*3+16+15 into byte 9.
+`aytime::stpFixInitId` (AyTime.h) does the same and sets byte 9 to the count; it runs
+in `PlayerAyZ80::open` before the length walk and in `tools/aytime_test.cpp`. This
+file: address 0, count 64, z80 == walk = 9925 frames (before: no end in 15 min); a
+synthetic copy relocated to #8000 gives the same. Test ELF `debug/DVp2w-stpfix2-1.1.4`.

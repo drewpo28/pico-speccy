@@ -313,6 +313,37 @@ struct Walker {
     }
 };
 
+// STP byte 9 ("init id") is the count of pointer words the Z80 player (mborik's,
+// the same one NextPlayer uses) adds the module address to at INIT: pattern table
+// (3 per pattern) + 16 ornaments + 15 samples, contiguous; the player zeroes it
+// after relocating. 0 = the pointers are ABSOLUTE (a rip of a module already
+// initialised at some address), and the player uses them as they are. Ay_Emul
+// (Players.pas: the STP detector and LoadTrackerModule) then takes the address
+// as the first pattern pointer - 10 (- 63 after "KSA SOFTWARE COMPILATION OF "
+// + title) and subtracts it from those words; its own compiler writes
+// patterns * 3 + 16 + 15 into byte 9. Done here the same way, with byte 9 set to
+// the count so our player relocates to where WE loaded it. "Voxon - Shockk.stp":
+// byte 9 = 0, address 0 (relative pointers): it played garbled, too fast, no end.
+inline void stpFixInitId(uint8_t* m, uint32_t size) {
+    if (size < 10 || m[9] != 0) return;
+    const uint32_t pat = m[3] | (m[4] << 8), end = (m[7] | (m[8] << 8)) + 15u * 2;
+    if (end <= pat || end > size || (end - pat) & 1 || (end - pat) / 2 > 255) return;
+    static const char ksa[] = "KSA SOFTWARE COMPILATION OF ";
+    bool isKsa = size >= 38;
+    for (int i = 0; isKsa && i < 28; i++) isKsa = m[10 + i] == (uint8_t)ksa[i];
+    const int32_t base = (int32_t)(m[pat] | (m[pat + 1] << 8)) - (isKsa ? 0x0A + 53 : 0x0A);
+    if (base < 0) return;
+    for (uint32_t a = pat; a < end; a += 2) {
+        const int32_t w = (int32_t)(m[a] | (m[a + 1] << 8)) - base;
+        if (w < 0 || w >= (int32_t)size) return;
+    }
+    for (uint32_t a = pat; a < end; a += 2) {
+        const uint16_t w = (uint16_t)((m[a] | (m[a + 1] << 8)) - base);
+        m[a] = (uint8_t)w; m[a + 1] = (uint8_t)(w >> 8);
+    }
+    m[9] = (uint8_t)((end - pat) / 2);
+}
+
 inline long frames(Fmt f, uint8_t* M, long* loop = nullptr) {
     Walker w;
     w.M = M;
