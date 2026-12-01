@@ -2542,7 +2542,7 @@ distribution). Name in the UI and notes: **Plus D** (owner's request, not "+D").
 - Not done: printer output, the snapshot button as a hotkey (an NMI from the usual NMI
   key reaches 0x0066 and pages G+DOS in), DISCiPLE (same G+DOS, other ports), UNI-DOS.
 
-## Opus Discovery disk interface (2026-11-25, host-tested, NOT hw-tested)
+## Opus Discovery disk interface (2026-11-25; 128K + QuickDOS 2.31 2026-12-01)
 
 `src/speccy/devices/disk/Opus.*`, model = Fuse 1.6.0 `peripherals/disk/opus.c`; ROM
 `src/speccy/roms/opus.h` = Opus 2.22 ("(c) 1984-86 Dave Corne"), supplied by the owner
@@ -2570,16 +2570,38 @@ OpusDiscovery_Manual.pdf (Microdrive syntax: `FORMAT "m";1;"name"`, `CAT 1`,
   pending command like a status read, no lost-data poll count) — and `nmiTick` calls
   `Z80::doNMI` at an instruction start with no DD/FD prefix pending. 12 > any handler,
   so a second NMI never lands before the RETN (NMIs are not masked by an NMI).
-- **48K only** (`Opus::machineOk`): on a 128K the IM1 path through ROM 0 returns to ROM 0's
-  0x0048 (POP HL) after ROM 1's 0x0048, the trap fires twice and the Opus handler's
-  PUSH BC emulation breaks the stack (128 ROM 0 disassembly). MachineSwitch turns it off.
+- **48K, 128K and grey +2** (`Opus::machineOk`, same gate as the Plus D; 2026-12-01,
+  hw-confirmed DVp2w 2026-12-01 (owner, QuickDOS 2.31: BASIC boots, the power-on icon
+  bottom right = the QuickDOS sign, manual p.1). The old "48K only" reason was WRONG: the Opus handler at
+  0x0049 does not emulate PUSH BC, it pushes HL/DE/BC/AF, then `LD HL,#0049 / EX (SP),HL /
+  JP #1748` and the RET pages out back to the SPECTRUM ROM's 0x0049. On a 128K the IM1
+  path meets 0x0048 twice (ROM 1 PUSH BC, then ROM 0 POP HL after the #5B00 swap) and both
+  pass through untouched. 0x1708 / 0x1748 in 128 ROM 0 are table data (never fetched),
+  0x0008 is mid-instruction. Both 2.22 and 2.31 already read BANK_M at #1810 when FLAGS
+  bit 4 (128 BASIC) is set. A tester (Spezzi63, 2026-11-30) runs 2.31 + 128K in Fuse.
+  Bench, 128 BASIC: CAT 1, `RUN` (QuickDOS disk's loader + manual reader), Exolon menu
+  with 2.22 and 2.31; QuickDOS FORMAT 1;"test" -> SAVE *1;"run" LINE 10 -> LOAD *1;"run"
+  autoruns (red border, 0 OK 10:1) -> CAT 1 = test/run/177K.
+- **ROM choice** `Config::opus_rom` (key `opus_rom`, snapshot reboot-class key; Devices >
+  Opus Discovery > ROM version): 0 = 2.22 (default), 1 = QuickDOS 2.31
+  (`roms/opus_quickdos.h`, speccy4ever.speccy.org rom/quickdos.rom, md5
+  81fc5997a35bc0f138d6fcb73df0f14a; manual doc/quickdos.pdf). QuickDOS = 2.22 + Victor
+  Vogelpoel's fast LOAD/SAVE/MERGE: FORMAT 1/2 = QuickDisc (skew 1/13), 3/4 = standard,
+  `FORMAT "q";n` = QuickDOS / 3-column CAT (state in the 6116 at #277E), "QuickDOS" text at
+  #0FF0; tables #06/#08/#12 moved, so `Opus::init` zeroes the 2K RAM on a ROM change.
+  1277 bytes differ from 2.22 (0x0051 call, #0C9x-#0CEx, #1B1x-#1FFx). Live: the row's hook
+  re-inits, F_ZXRESET restarts the Z80. Menu switch NOT bench-tested (config-set only).
+  Cost (DVp2w 16 MB, GCC 13.2): flash +8.5 KB, SRAM +6 B (s_rom 4, opus_rom 1, g_seq 1).
+  Test ELF `debug/DVp2w-opus128-1.1.4`.
 - **Media:** SamFdc `K_OPD` by extension (.opd/.opu): 184320 = 40x1, 368640 = 80x1 (Fuse:
   the size cannot tell 40x2), 737280 = 80x2; 18 x 256 B, sector IDs 0-17, sides
   interleaved per cylinder; WRITE TRACK accepts base-0 IDs. `createEmptyOpd` (40x1, #E5).
   Drives = the SAM pair (samDiskFile/samWP), Devices > Opus Discovery > Drives 1-2.
 - F5 on .opd/.opu -> `Opus::launchDisk`: drive 1, Opus on (Plus D / esxDOS / MB-02+ /
-  Betadisk off), the running machine when it carries the Opus (a 48K romset), else a 48K
-  (`romSet48` if usable), reset. No autorun since 2026-11-25 (owner): the user types RUN.
+  Betadisk off), the running machine when it carries the Opus (a 48K, 128K or grey +2
+  romset; owner 2026-12-01: no switch, as the Plus D), else a 48K (`romSet48` if usable),
+  reset. Bench 2026-12-01: 128K (Opus off) -> stays 128K, Opus on, 128 BASIC RUN = Exolon;
+  48K stays; Pentagon -> 48K. No autorun since 2026-11-25 (owner): the user types RUN.
   As for the Plus D: Opus already on = a disk change (no reset); a machine switch or a
   launch that turns it on = a power-on, `Opus::powerOn()` zeroes the 2K RAM (F11 keeps
   it). hw-confirmed DVp2w 2026-11-25 (owner).

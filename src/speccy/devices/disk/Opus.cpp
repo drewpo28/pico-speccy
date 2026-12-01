@@ -20,6 +20,7 @@
 #include "speccy/devices/storage/DivMMC.h"
 #include "speccy/machines/Sam/SamFdc.h"
 #include "speccy/roms/opus.h"
+#include "speccy/roms/opus_quickdos.h"
 #include "speccy/z80/z80.h"
 
 #define OPUS_HOT __attribute__((noinline)) __not_in_flash("opus")
@@ -35,6 +36,7 @@ uint8_t nmiCnt  = 0;
 // 0x2000-0x3FFF while paged: 2K RAM, then #FF (the I/O goes through memRead/memWrite;
 // these bytes are only what a fetch from there would see).
 static uint8_t* s_hi = nullptr;
+static const uint8_t* s_rom = gb_rom_opus;     // Config::opus_rom: 2.22 / QuickDOS 2.31
 static uint8_t  s_drive = 0;
 static uint8_t  s_dra, s_ddra, s_cra, s_drb, s_ddrb, s_crb;   // 6821 PIA
 
@@ -47,7 +49,7 @@ static OPUS_HOT void pageIn() {
     if (!enabled) return;
     paged = true;
     g_opus_io = 1;
-    MemESP::page0_lo = const_cast<uint8_t*>(gb_rom_opus);
+    MemESP::page0_lo = const_cast<uint8_t*>(s_rom);
     MemESP::page0_hi = s_hi;
     MemESP::divmmc_lo_rom   = true;
     MemESP::divmmc_lo_dirty = nullptr;
@@ -121,9 +123,15 @@ void memWrite(uint16_t a, uint8_t v) {
     else if (reg == 0) nmiCnt = 0;       // a new command (Force Interrupt included)
 }
 
+// A 48K or a 128K / grey +2 bus (not the +2A/+3: their own ROMs and paging). The 128's
+// IM1 path meets 0x0048 twice (ROM 1's PUSH BC, then ROM 0's POP HL after the swap
+// stub): harmless, the Opus handler pushes everything it uses and returns through
+// 0x1748 to the SPECTRUM ROM's 0x0049, so the opcode the ROM ran at 0x0048 stands.
+// Both ROMs read BANK_M when FLAGS bit 4 says 128 BASIC. Host-checked 2026-12-01.
 bool machineOk(uint8_t arch, uint8_t romset) {
     const RomsetIdx r = (RomsetIdx)romset;
-    return arch == A_48K && !isTimexRomset(r) && !isHobbitRomset(r) && !isQuorum64Romset(r);
+    if (arch != A_48K && arch != A_128K) return false;
+    return !isPlus3Romset(r) && !isTimexRomset(r) && !isHobbitRomset(r) && !isQuorum64Romset(r);
 }
 
 bool init() {
@@ -145,8 +153,16 @@ bool init() {
         memset(s_hi, 0, 2048);
         memset(s_hi + 2048, 0xFF, 8192 - 2048);
     }
+    const uint8_t* rom = Config::opus_rom ? gb_rom_opus_qd : gb_rom_opus;
+    if (rom != s_rom) {
+        // Another ROM: its 6116 tables differ (QuickDOS moved tables #06/#08/#12), so
+        // the RAM starts as at power-on, and the window follows if it is paged.
+        s_rom = rom;
+        memset(s_hi, 0, 2048);
+        if (paged) MemESP::page0_lo = const_cast<uint8_t*>(s_rom);
+    }
     enabled = true;
-    Debug::log("[Opus] on");
+    Debug::log("[Opus] on, ROM %s", Config::opus_rom ? "QuickDOS 2.31" : "2.22");
     return true;
 }
 
@@ -170,7 +186,7 @@ void frameEnd() { SamFdc::frameEnd(); }
 // ---------------------------------------------------------------------------
 // Disk launch, as on the real interface (owner 2026-11-25): the Opus already on this
 // machine = a disk change (drive 1, no reset); otherwise a power-on: the interface on,
-// a 48K, reset. No RUN typed: RUN loads "run" from drive 1 when the user types it.
+// a 48K (a 128K or grey +2 keeps it), reset. No RUN typed: RUN loads "run" from drive 1 when the user types it.
 
 bool launchDisk(const char* path) {
     DiskSlots::slotMount(IFACE_SAM, 0, path);

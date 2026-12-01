@@ -418,8 +418,13 @@ const char* romsetName(int32_t composite);
     /* APPEND ONLY.                                                                    */ \
     X(SET_PLUSD,          AC_LIVE,   F_ZXRESET,             get_plusd,      put_plusd,     hook_plusd,     -1) \
     /* Additional hardware > Opus Discovery (Config::opus): ROM + 2K RAM + memory-mapped */ \
-    /* WD1770/6821 over page 0, 48K only. Same shape as the Plus D. APPEND ONLY.        */ \
-    X(SET_OPUS,           AC_LIVE,   F_ZXRESET,             get_opus,       put_opus,      hook_opus,      -1)
+    /* WD1770/6821 over page 0, 48K / 128K / grey +2. Same shape as the Plus D.        */ \
+    /* APPEND ONLY.                                                                    */ \
+    X(SET_OPUS,           AC_LIVE,   F_ZXRESET,             get_opus,       put_opus,      hook_opus,      -1) \
+    /* Additional hardware > Opus Discovery > ROM (Config::opus_rom: 2.22 / QuickDOS    */ \
+    /* 2.31). Live: Opus::init swaps the ROM and clears the 6116 (other table layout), */ \
+    /* then the Z80 restarts (F_ZXRESET). APPEND ONLY.                                  */ \
+    X(SET_OPUS_ROM,       AC_LIVE,   F_ZXRESET,             get_opusRom,    put_opusRom,   hook_opusRom,   -1)
 
 #define NM_X_ENUM(id, cls, flags, g, p, h, f) id,
 enum SettingId : uint16_t {

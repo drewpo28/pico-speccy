@@ -233,7 +233,7 @@ bool commit(ArchIdx arch, RomsetIdx romset) {
         }
         PlusD::init();
         PlusD::powerOn();   // a machine switch is a power cycle: a resident G+DOS is gone
-        // Opus Discovery: the 48K only (Opus.h: the 128's IM1 path trips 0x0048 twice).
+        // Opus Discovery: a 48K / 128K / grey +2 bus only (Opus::machineOk).
         if (Config::opus && !Opus::machineOk(arch, romset)) {
             Config::opus = 0;
             Debug::log("[MACH switch] Opus Discovery disabled: not available on %s", archToStr(arch));

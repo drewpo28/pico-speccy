@@ -209,6 +209,7 @@ NM_INT_ACCESS (ideScheme, ide_scheme)
 NM_INT_ACCESS (mb02,      mb02)
 NM_INT_ACCESS (plusd,     plusd)
 NM_INT_ACCESS (opus,      opus)
+NM_INT_ACCESS (opusRom,   opus_rom)
 NM_BOOL_ACCESS(zc,        zcontroller)
 NM_INT_ACCESS (gsMode,    gs_enabled)
 NM_INT_ACCESS (gsClock,   gs_clock)
@@ -821,6 +822,11 @@ static bool hook_opus(int32_t nv, int32_t) {
             SamFdc::mount(i, Config::samDiskFile[i]);
         if (!nv && Config::arch != A_SAM && !Config::plusd) SamFdc::eject(i);
     }
+    return true;
+}
+// Opus ROM: init() picks the ROM from Config::opus_rom (and clears the 6116 on a change).
+static bool hook_opusRom(int32_t, int32_t) {
+    if (Config::opus) Opus::init();
     return true;
 }
 static bool hook_zc(int32_t nv, int32_t) {
@@ -1549,13 +1555,13 @@ static void resolveConstraints(CommitReport& rep) {
 
         // MGT Plus D: a 48K / 128K bus only, and it owns page 0 and #E3/#EB, so esxDOS,
         // MB-02+ and Betadisk go off with it. Whichever the user touched LAST wins.
-        // Opus Discovery: the 48K only, and the same page-0 owner as the Plus D.
+        // Opus Discovery: a 48K / 128K / grey +2, and the same page-0 owner as the Plus D.
         if (staged(SET_OPUS)) {
             const int32_t m = staged(SET_MACHINE);
             const uint8_t ar = m >= 0 ? (uint8_t)((m >> 8) & 0xFF) : (uint8_t)Config::arch;
             const uint8_t rs = m >= 0 ? (uint8_t)(m & 0xFF) : (uint8_t)Config::romSet;
             if (!Opus::machineOk(ar, rs)) {
-                changed |= force(SET_OPUS, 0, rep, "Opus Discovery needs a 48K");
+                changed |= force(SET_OPUS, 0, rep, "Opus Discovery needs a 48K or 128K");
             } else {
                 static const uint16_t other[4] = { SET_ESXDOS, SET_MB02, SET_BETADISK, SET_PLUSD };
                 for (int i = 0; i < 4 && staged(SET_OPUS); i++) {

@@ -1331,7 +1331,7 @@ static bool p_mb02On()  { return Stage::get(SET_MB02) != 0; }
 // MGT Plus D: a 48K / 128K / +2 bus (PlusD::machineOk), its drives the SAM pair.
 static bool p_plusdRow() { return PlusD::machineOk(devArch(), devRomset()); }
 static bool p_plusdOn()  { return Stage::get(SET_PLUSD) != 0; }
-// Opus Discovery: the 48K (Opus::machineOk), the same drives.
+// Opus Discovery: a 48K / 128K / grey +2 (Opus::machineOk), the same drives.
 static bool p_opusRow() { return Opus::machineOk(devArch(), devRomset()); }
 static bool p_opusOn()  { return Stage::get(SET_OPUS) != 0; }
 static bool p_ideOn()   { return Stage::get(SET_IDE_SCHEME) != 0; }
@@ -1462,8 +1462,14 @@ static const Node kMb02[] = {
     NM_DYN_EN  (TXT_MB02_DRIVES,   slots_buildMb02, slots_keyMb02, p_hasSD, p_mb02On),
     NM_RADIO_EN(TXT_MB02_SNDLED,   SET_MB02_LED,   opt_sndled, nullptr, p_mb02On),
 };
+// Opus ROM: the value IS Config::opus_rom.
+static const Option opt_opus_rom[] = {
+    { "2.22", 0 },
+    { "QuickDOS 2.31", 1 },
+};
 static const Node kOpus[] = {
     NM_BOOL    (TXT_OPUS,          SET_OPUS, nullptr),
+    NM_RADIO_EN(TXT_HW_ESX_ROM,    SET_OPUS_ROM, opt_opus_rom, nullptr, p_opusOn),
     NM_DYN_EN  (TXT_PLUSD_DRIVES,  slots_buildSam, slots_keySam, p_hasSD, p_opusOn),
 };
 static const Node kPlusD[] = {

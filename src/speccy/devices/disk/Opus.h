@@ -1,7 +1,8 @@
 // pico-speccy — Opus Discovery disk interface (Opus Supplies, 1984-86).
 //
 // Model: Fuse 1.6.0 peripherals/disk/opus.c (GPL-2.0+), the semantics ported; ROM =
-// Opus 2.22 (8K, src/speccy/roms/opus.h).
+// Opus 2.22 (8K, src/speccy/roms/opus.h) or QuickDOS 2.31 (roms/opus_quickdos.h),
+// Config::opus_rom.
 //   - While paged: 8K ROM at 0x0000-0x1FFF, 2K RAM at 0x2000-0x27FF, the WD1770 at
 //     0x2800-0x2803 (command/status, track, sector, data) and a 6821 PIA at
 //     0x3000-0x3003 (port A: bit 1 drive 2, bit 4 side, bit 6 printer busy; port B:
@@ -15,8 +16,8 @@
 //     polls BUSY. Here the NMI is raised a few instructions after DRQ rises (status
 //     poll / data byte), so the handler's RETN is always out first (an NMI is not
 //     masked by an NMI in progress).
-//   - 48K only: on a 128K the IM1 path through ROM 0 returns to ROM 0's 0x0048 (POP HL)
-//     after ROM 1's 0x0048, the trap fires twice and the stack breaks.
+//   - 48K, 128K and the grey +2 (machineOk). On a 128K the IM1 path meets 0x0048 in
+//     both ROMs; the Opus handler is transparent to the opcode the ROM ran there.
 // The controller and the drives are the SAM Coupe's (machines/Sam/SamFdc), .opd/.opu
 // images (18 x 256 B sectors numbered from 0). Shares MemESP's page-0 window with
 // Plus D / DivMMC / MB-02+, which are off while the Opus is on.
@@ -45,7 +46,7 @@ namespace Opus {
     void frameEnd();
     bool machineOk(uint8_t arch, uint8_t romset);
 
-    // F5 launch of an .opd/.opu: drive 1, the interface on (a 48K), reset. No autorun:
+    // F5 launch of an .opd/.opu: drive 1, the interface on (a 48K / 128K), reset. No autorun:
     // RUN typed by the user loads the file "run".
     bool launchDisk(const char* path);
 
