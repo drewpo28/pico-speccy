@@ -42,6 +42,9 @@ extern "C" {
 #include "drivers/graphics/graphics.h"
 void ESPectrum_vsync(void);
 void host_sd_flush(void);   // host_disk.cpp
+#ifdef HOST_COVERAGE
+void __gcov_dump(void);     // a --coverage twin: _exit() below skips the atexit dump
+#endif
 void ts_render_core1_pump(void);
 bool ts_render_core1_prio(void);
 bool ts_render_core1_busy(void);
@@ -1046,5 +1049,8 @@ int main(int argc, char** argv) {
     }
     host_sd_flush();   // the guest's last writes into the folder card
     SDL_Quit();
+#ifdef HOST_COVERAGE
+    __gcov_dump();
+#endif
     _exit(0);
 }
