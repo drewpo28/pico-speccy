@@ -199,7 +199,7 @@ volatile static fabgl::VirtualKey last_key_pressed = fabgl::VirtualKey::VK_NONE;
 fabgl::VirtualKey get_last_key_pressed(void) { return last_key_pressed; }
 
 void close_all(void) {
-#ifdef BUTTER_PSRAM_GPIO
+#ifdef BUTTER_PSRAM
   if (butter_psram_size()) {
     memset((void *)PSRAM_DATA, 0, butter_psram_size());
   }

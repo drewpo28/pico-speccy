@@ -250,7 +250,7 @@ soft-knee gain on every board, MIDI soft-sat in the player, yrw801.rom out of gi
 | GPIO | Function | Notes |
 |------|----------|-------|
 | 0/1 | UART0 (UEXT1), DBG console TX on 0 | ZiFi pair 0/1 or 38/39 (UEXT2) |
-| 8 | PSRAM APS6404L, QMI CS1 | `PSRAM_CS1_GPIO=8`: the RP2350B probe would otherwise try 47 |
+| 8 | PSRAM APS6404L, QMI CS1 | `BUTTER_PSRAM_PINS 8` only: 47 is BAT sense here, never probed |
 | 9/10/11/24 | SD on spi1: CS/SCK/MOSI/MISO | CD# on 41 (not read) |
 | 12-19 | HDMI, HSTX ONLY | D0 12/13, **CK 14/15**, D2 16/17, D1 18/19, P on the even pin. Data pins are not contiguous -> no PIO TMDS, no VGA (`hdmi_pinmap_t::lane_off`) |
 | 20/21 | HDMI CEC / HPD | unused |
@@ -829,7 +829,7 @@ Nothing above the two network facades knows which radio it is on:
   2026-09-06 (`+PSRAM on GP47 : 8 MB (QSPI)` on a tester's module).** The U1 pads are
   an SOP-8 on the RP2350's own QSPI bus (SD0-3 + SCLK shared with the flash, CS =
   GPIO47 = XIP CS1) — the butter/QMI memory-mapped path, identical to PICO_DV and
-  ZERO2, NOT the MURM1 PIO-SPI path. Both W arms already set `BUTTER_PSRAM_GPIO 47`;
+  ZERO2, NOT the MURM1 PIO-SPI path. Both W arms list 47 first in `BUTTER_PSRAM_PINS`;
   on RP2350B `main()` probes pin 47 (`psram_init` → `butter_psram_size`),
   `psram_retiming` runs at the cpu_mhz switch, Buffer pools / GS / prevFB all key on
   `butter_psram_size()`. Chip: **APS6404L-3SQR-SN** (8 MB, 3.3 V, SOP-8, the Pico
@@ -990,8 +990,8 @@ so). `debug/*p2w-*.elf` files from before 2026-10-12 are Waveshare builds.
   `PSRAMROMS_ABSENT`, `intact()` elsewhere), the PSRAM-only machines keep
   `romsUsable()`. DVp2w 4 MB: 3.35 -> 3.79 MB (~400 KB free); other images unchanged.
   `debug/DVp2w-4mb-eprof-1.1.4`, NOT hw-tested.
-- `BUTTER_PSRAM_GPIO` = the carrier's plain value (probed only on an RP2350A; the
-  Plus 2 W is B → GPIO47).
+- `BUTTER_PSRAM_PINS` = 47 first, then the carrier's own pins (47 is skipped on an
+  RP2350A; the Plus 2 W is B → GPIO47).
 - **User LED (checked 2026-11-21 against the SDK's pimoroni_pico_plus2_w_rp2350.h;
   the Pimoroni schematic PDF host is blocked from the cloud session): the only user
   LED is the radio's WL_GPIO0** (`CYW43_WL_GPIO_LED_PIN 0`), GP25 is WL_CS, user
@@ -1043,3 +1043,29 @@ so). `debug/*p2w-*.elf` files from before 2026-10-12 are Waveshare builds.
   a dead screen, try the plain image on the same module: if THAT works, check the
   board's own pins/soldering before the radio — a diagnostic `WIFI_RADIO_OFF` build
   (skip `cyw43_arch_init`) was made for the bisect and reverted unused.
+
+## Butter PSRAM pin autodetect (2026-12-01, hw-confirmed 2026-12-01 on DVp2w (47) and m2p2 (8); GPIO0 and PC NOT hw-tested)
+
+`BUTTER_PSRAM_GPIO` / `PSRAM_CS1_GPIO` are gone. XIP_CS1n exists on GPIO 0, 8, 19, 47
+only; each board arm in `cmake/board.cmake` sets `BUTTER_PSRAM_PINS`, the candidates in
+probe order, and `main.cpp butter_psram_autodetect()` takes the first whose chip answers
+the Read ID (`psram_detect`), returning the losers to their reset function (else two CS1
+outputs). `psram_pin` = 0xFF when none (it stays in .bss, set before any reader).
+A pin is listed only where nothing drives it at power-up:
+
+| Board | Pins | Why not the others |
+|---|---|---|
+| m1 (all) | 47 19 | 0 = PS/2 clock, 8 = TMDS/VGA |
+| m2 (all) | 47 8 0 | 19 = TFT clock |
+| PC / PC W / PC WS | 47 8 0 | keyboard is USB only; the idle PS/2 SM moves 0/1 -> 10/11 when the chip is on 0 |
+| PC2 | 8 | 47 = BAT sense (ADC), 0 = UEXT1/console |
+| DV (all) | 47 0 | 8 = NESPAD clock, 19 = SD MISO |
+| ZERO2 | 47 0 | 8 = NESPAD data2, 19 = PCM LRCK |
+
+GPIO0 there is otherwise the ZiFi {0,1} pair / UART console TX: with a chip on it,
+`BoardPins::butterOwnsPin` drops the pair from the ZiFi list (the default moves to the
+next pair, a stored 0/1 pair resolves to off), `dbgUartBlockedByPsram` keeps the console
+off with a boot notice, `testPins` skips it, `kbd_want_pin` moves the PS/2 pair to
+`DBG_UART_KBD_CLOCK_PIN` (PICO_PC; m1 never probes 0, its spare pair is the NESPAD's). A `DBG_UART_DEFAULT` console already on the
+candidate stops for the probe and restarts only if the pin stayed free. A warm reboot
+reuses the saved pin only when a chip was found (`butter_size > 0`).

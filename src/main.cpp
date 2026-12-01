@@ -910,7 +910,10 @@ static uint kbd_want_pin(void) {
     if (s_kbd_alt) return KBD_ALT_CLOCK_PIN;
 #endif
 #if defined(DBG_UART_KBD_CLOCK_PIN)
-    if (BoardPins::dbgUartOwnsPin(KBD_CLOCK_PIN)) return DBG_UART_KBD_CLOCK_PIN;
+    // The butter PSRAM's CS1 on the clock pin (PICO_PC GP0, butter_psram_autodetect)
+    // sends the pair to the same spare as the console does.
+    if (BoardPins::dbgUartOwnsPin(KBD_CLOCK_PIN) || BoardPins::butterOwnsPin(KBD_CLOCK_PIN))
+        return DBG_UART_KBD_CLOCK_PIN;
 #endif
     return KBD_CLOCK_PIN;
 }
@@ -934,8 +937,9 @@ extern "C" void board_kbd_set_alt_pins(bool alt) {
 // the next warm reboot starts (or does not start) the early console accordingly.
 extern "C" void osd_boot_notice(const char* msg);
 extern "C" void board_dbg_uart_apply(void) {
-    const bool blocked = Config::dbg_uart && BoardPins::dbgUartBlockedByZifi();
-    const bool want    = Config::dbg_uart && !blocked;
+    const bool psram   = Config::dbg_uart && BoardPins::dbgUartBlockedByPsram();
+    const bool blocked = Config::dbg_uart && !psram && BoardPins::dbgUartBlockedByZifi();
+    const bool want    = Config::dbg_uart && !blocked && !psram;
     const int  inst    = BoardPins::dbgUartInstance();
     if (want && !Debug::uartActive()) {
         if (inst < 0 || !Debug::uartStart((unsigned)inst, BoardPins::dbgUartTxPin())) {
@@ -945,10 +949,16 @@ extern "C" void board_dbg_uart_apply(void) {
                        (unsigned)BoardPins::dbgUartTxPin(), inst, BoardPins::dbgUartNote());
         }
     } else if (!want && Debug::uartActive()) {
-        Debug::log("dbg uart: console off (%s)", blocked ? "ZiFi owns this UART" : "disabled in Config");
+        Debug::log("dbg uart: console off (%s)", blocked ? "ZiFi owns this UART"
+                   : psram ? "butter PSRAM on its pin" : "disabled in Config");
         Debug::uartStop();
     }
     Debug::uartSetWanted(want && Debug::uartActive());
+    if (psram) {
+        Debug::log2SD("dbg uart: GP%u is the butter PSRAM's CS1, console off",
+                      (unsigned)BoardPins::dbgUartTxPin());
+        osd_boot_notice("UART console off: PSRAM uses its pin");
+    }
     if (blocked) {
         Debug::log2SD("dbg uart: yielded to ZiFi (same UART instance or pins)");
         osd_boot_notice("UART console off: ZiFi uses the same UART");
@@ -1249,6 +1259,8 @@ bool toggle_color() {
 }
 #endif
 
+// Butter PSRAM CS1 pin, 0xFF = none. .bss on purpose (a .data byte moves .bss across
+// the SRAM bank groups): main() sets it before anything reads it (butter_psram_autodetect).
 uint8_t psram_pin;
 #include <hardware/exception.h>
 #include <hardware/structs/qmi.h>
@@ -1268,7 +1280,7 @@ uint8_t psram_pin;
 // touches the chip afterwards, because every size query returns 0.
 static bool psram_disabled_runtime = false;
 
-#ifdef BUTTER_PSRAM_GPIO
+#ifdef BUTTER_PSRAM
 #define MB16 (16ul << 20)
 #define MB8 (8ul << 20)
 #define MB4 (4ul << 20)
@@ -1305,9 +1317,6 @@ static void __not_in_flash_func(psram_retiming)() {
                           divisor << QMI_M1_TIMING_CLKDIV_LSB;
 }
 static uint32_t __not_in_flash_func(butter_psram_probe)() {
-#if BUTTER_PSRAM_GPIO == 255
-    return 0;   // PSRAM disabled via CMake kill-switch (set(PSRAM OFF))
-#else
     if (BUTTER_PSRAM_SIZE != -1) return BUTTER_PSRAM_SIZE;
     for(register int i = MB8; i < MB16; i += 4096)
         PSRAM_DATA[i] = 16;
@@ -1330,7 +1339,6 @@ static uint32_t __not_in_flash_func(butter_psram_probe)() {
         res = 0;
     BUTTER_PSRAM_SIZE = res << 20;
     return BUTTER_PSRAM_SIZE;
-#endif
 }
 
 // What every consumer asks: usable butter PSRAM. 0 while the runtime kill-switch is on.
@@ -1464,6 +1472,31 @@ void __no_inline_not_in_flash_func(psram_init)(uint cs_pin) {
     // init size
     butter_psram_size();
 }
+
+// Which QMI CS1 pin the butter PSRAM hangs off: XIP_CS1n exists on GPIO 0, 8, 19 and
+// 47 only, and the board's BUTTER_PSRAM_PINS (cmake/board.cmake) lists those that are
+// safe to drive at power-up, in probe order. The first one whose chip answers the Read
+// ID (psram_detect) wins; a pin that does not answer goes back to its reset function,
+// or it would stay a second CS1 output beside the winner. psram_pin = 0xFF: no chip.
+static void butter_psram_autodetect() {
+    static const uint8_t cand[] = { BUTTER_PSRAM_PINS };
+    const bool a = chip_is_rp2350a();
+    // A console started at main() entry (DBG_UART_DEFAULT image) may sit on a candidate
+    // (GP0): it steps aside for the probe and comes back only if the pin stayed free.
+    const uint8_t dbg_pin = Debug::uartActive() ? BoardPins::dbgUartTxPin() : 0xFF;
+    psram_pin = 0xFF;
+    for (uint8_t p : cand) {
+        if (a && p > 29) continue;                     // GPIO47: QFN-80 only
+        if (p == dbg_pin) Debug::uartStop();
+        BUTTER_PSRAM_SIZE = -1;
+        psram_init(p);
+        if (BUTTER_PSRAM_SIZE != 0) { psram_pin = p; break; }
+        gpio_deinit(p);
+        Debug::log("main: no butter PSRAM on GP%u", (unsigned)p);
+    }
+    if (dbg_pin != 0xFF && !Debug::uartActive() && psram_pin != dbg_pin)
+        Debug::uartStart((unsigned)BoardPins::dbgUartInstance(), dbg_pin);
+}
 #else
 uint8_t* PSRAM_DATA = (uint8_t*)0;
 uint32_t __not_in_flash_func(butter_psram_size)()   { return 0; }
@@ -1546,7 +1579,7 @@ extern "C" __attribute__((noreturn, noinline, used)) void warm_tail(void) {
     uptime_refresh();            // the timer restarts from 0; the scratch keeps the total
     WarmState& w = s_warm_state;
     for (uint i = 0; i < CLK_COUNT; i++) w.clk_hz[i] = clock_get_hz((clock_handle_t)i);
-#ifdef BUTTER_PSRAM_GPIO
+#ifdef BUTTER_PSRAM
     w.butter_size = BUTTER_PSRAM_SIZE;
 #else
     w.butter_size = 0;
@@ -1560,7 +1593,7 @@ extern "C" __attribute__((noreturn, noinline, used)) void warm_tail(void) {
     // next boot's multicore_launch_core1 starts it from the bootrom as after a reset.
     multicore_reset_core1();
     // The butter arena, as close_all() clears it for the hard reboot — the QMI keeps CS1.
-#ifdef BUTTER_PSRAM_GPIO
+#ifdef BUTTER_PSRAM
     if (w.butter_size > 0 && !psram_disabled_runtime) memset((void*)PSRAM_DATA, 0, (size_t)w.butter_size);
 #endif
     // Interrupts: nothing may fire between here and the new runtime's vector table.
@@ -2032,7 +2065,7 @@ void __not_in_flash_func(board_set_clock_and_timing)(uint32_t mhz) {
     if (!try_set_sys_clock_khz(mhz * KHZ))
         set_sys_clock_khz(mhz * KHZ, true);
     flash_timings((int)mhz);
-#if defined(BUTTER_PSRAM_GPIO) && BUTTER_PSRAM_GPIO != 255
+#ifdef BUTTER_PSRAM
     psram_retiming();
 #endif
     xip_cache_invalidate_all();
@@ -2132,6 +2165,11 @@ int main() {
         Debug::uartStart((unsigned)BoardPins::dbgUartInstance(), BoardPins::dbgUartTxPin());
     Debug::log("main: entry, wd_reboot=%d warm=%d", (int)watchdog_caused_reboot(), (int)board_warm_boot());
     const bool warm = board_warm_boot();
+#ifdef BUTTER_PSRAM
+    // The kept CS1 pin, before anything that asks butterOwnsPin(): the PS/2 init below
+    // would gpio_init() a GP0 the live chip still uses (PICO_PC). Cold: none yet.
+    psram_pin = (warm && s_warm_state.butter_size > 0) ? s_warm_state.psram_pin : 0xFF;
+#endif
     // Decode WHY the chip reset (hw-traced 2026-07-21: "wd_reboot=0 mid-ZIP-extract"
     // reboots were undiagnosable — POR/BOR here means the supply sagged, RUN means
     // the reset button / debug probe, WDG means our own esp_hard_reset/crash path).
@@ -2241,29 +2279,19 @@ int main() {
     }
     #endif
 
-    #ifdef BUTTER_PSRAM_GPIO
-    #if BUTTER_PSRAM_GPIO == 255
-        psram_pin = 255;   // PSRAM disabled via CMake kill-switch (set(PSRAM OFF))
-    #else
-        #if defined(PSRAM_CS1_GPIO)
-        // Per-board QMI CS1 pin (cmake/board.cmake): the Olimex RP2350pc's 8 MB
-        // APS6404L hangs off CS1/GPIO8 — NOT the Pico-carrier GPIO47 pads the
-        // historic `: 47` fallback assumes. Same QMI bus as the flash on CS0.
-        psram_pin = chip_is_rp2350a() ? BUTTER_PSRAM_GPIO : PSRAM_CS1_GPIO;
-        #else
-        psram_pin = chip_is_rp2350a() ? BUTTER_PSRAM_GPIO : 47;
-        #endif
-        if (warm) {
+    #ifdef BUTTER_PSRAM
+        if (warm && s_warm_state.butter_size > 0) {
             // CS1 stayed XIP's, M1 kept its timing / QPI formats, the chip its QPI mode.
             psram_pin = s_warm_state.psram_pin;
             BUTTER_PSRAM_SIZE = s_warm_state.butter_size;
         } else {
-        Debug::log("main: psram_init begin");
-        psram_init(psram_pin);
+            Debug::log("main: psram autodetect begin");
+            butter_psram_autodetect();
+            kbd_apply_pins();   // PS/2 SM already on a pin the chip took (PICO_PC GP0)
         }
         butter_psram_size();
-        Debug::log("main: butter=%u KB", butter_psram_size() >> 10);
-    #endif
+        Debug::log("main: butter=%u KB on GP%d", butter_psram_size() >> 10,
+                   psram_pin == 0xFF ? -1 : (int)psram_pin);
     #endif
     exception_set_exclusive_handler(HARDFAULT_EXCEPTION, sigbus);
 
@@ -2271,14 +2299,12 @@ int main() {
 // NESPAD init moved below ESPectrum::setup() so Config (and thus the ZiFi pin
 // selection) is loaded first — see the guarded nespad_begin() after setup().
 
-#if !defined(BUTTER_PSRAM_GPIO) || BUTTER_PSRAM_GPIO != 255   // skip when PSRAM kill-switch on (set(PSRAM OFF))
     if (butter_psram_size() == 0 || psram_pin != PSRAM_PIN_SCK) {
     #ifndef MURM2
         Debug::log("main: init_psram begin");
         init_psram();
     #endif
     }
-#endif
     { extern size_t getFreeHeap(void); Debug::log("main: psram init done, freeHeap=%u largest=%u", (unsigned)getFreeHeap(), (unsigned)getLargestAllocatable()); }
     // send kbd reset only after initial process passed
 #ifndef KBDUSB
@@ -2427,7 +2453,7 @@ int main() {
             // Re-apply flash/PSRAM timing for the now-active clock BEFORE re-enabling
             // interrupts, so the next flash/PSRAM access (incl. the audio ISR) is safe.
             flash_timings(applied_mhz);
-#if defined(BUTTER_PSRAM_GPIO) && BUTTER_PSRAM_GPIO != 255
+#ifdef BUTTER_PSRAM
             psram_retiming();
 #endif
             // Recalculate PIO SPI PSRAM clkdiv for the now-active sys_clk.

@@ -24,7 +24,7 @@
 //      already overflowed once, see rp2350-memmap.ld) against ~14.3 MB here.
 //   3. QSPI PSRAM pads with CS on GPIO47 — the same pin PICO_DV/ZERO2 already use
 //      for butter PSRAM. The chip is NOT fitted from the factory; the board arms
-//      in CMakeLists.txt set BUTTER_PSRAM_GPIO 47 and butter_psram_size() answers
+//      in CMakeLists.txt set BUTTER_PSRAM_PINS 47 ... and butter_psram_size() answers
 //      0 until one is soldered on.
 //   4. The user LED (LED2) is GPIO23, a real RP2350 GPIO — not GPIO25 as on a
 //      Pico, and not a CYW43 GPIO. (LED1 is on the radio module's own GPIO0.)

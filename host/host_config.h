@@ -61,7 +61,8 @@
 #define VGA_BASE_PIN 6
 #define HDMI_BASE_PIN 6
 #define PICO_DEFAULT_LED_PIN 25
-#define BUTTER_PSRAM_GPIO 47
+#define BUTTER_PSRAM 1
+#define BUTTER_PSRAM_PINS 47
 
 // Memory-layout switches: no code overlays, nothing pinned to SRAM.
 #define TSCONF_CODE_OVERLAY 0

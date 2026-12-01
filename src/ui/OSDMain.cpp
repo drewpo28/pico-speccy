@@ -6474,7 +6474,7 @@ static void buildHWInfoText() {
         }
     }
 #endif
-#ifdef BUTTER_PSRAM_GPIO
+#ifdef BUTTER_PSRAM
     if (butter_psram_size()) {
         uint32_t psram32 = butter_psram_size();
         if (psram32)
@@ -6640,7 +6640,7 @@ void OSD::ChipInfo() {
         }
     }
 #endif
-#ifdef BUTTER_PSRAM_GPIO
+#ifdef BUTTER_PSRAM
     {
         uint32_t psram32 = butter_psram_size();
         if (psram32) {
@@ -6831,9 +6831,13 @@ void OSD::BoardInfo() {
         "  PSRAM CS/CK/IO: %d/%d/%d/%d\n",
         PSRAM_PIN_CS, PSRAM_PIN_SCK, PSRAM_PIN_MOSI, PSRAM_PIN_MISO);
 #endif
-#ifdef BUTTER_PSRAM_GPIO
-    pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos,
-        "  Butter PSRAM  : %d\n", BUTTER_PSRAM_GPIO);
+#ifdef BUTTER_PSRAM
+    if (psram_pin != 0xFF)
+        pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos,
+            "  Butter PSRAM  : %d\n", psram_pin);
+    else
+        pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos,
+            "  Butter PSRAM  : none\n");
 #endif
 #ifdef MIDI_TX_PIN
     pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos,
@@ -6942,7 +6946,7 @@ void OSD::MemoryInfo() {
     if (!Config::psram_enabled && (butter_psram_probed() || psram_probed_size()))
         pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos,
                         " PSRAM          : off (Debug menu)\n");
-#ifdef BUTTER_PSRAM_GPIO
+#ifdef BUTTER_PSRAM
     // The whole butter chip, top to bottom: what the running machine holds (its RAM
     // pages and any ROM pages flattened out of flash overlays), the fixed regions
     // around the Buffer arena (DivMMC banks above the pages, GS sample RAM at the

@@ -206,7 +206,7 @@ ELSEIF(PICO_PC2)
         SDCARD_PIN_SPI0_MOSI=11
         SDCARD_PIN_SPI0_MISO=24
 
-        #PSRAM: butter QMI on CS1/GPIO8 (PSRAM_CS1_GPIO in cmake/board.cmake).
+        #PSRAM: butter QMI on CS1/GPIO8 (BUTTER_PSRAM_PINS in cmake/board.cmake).
         # PIO-SPI PSRAM off — no pins, no PIO programs.
         PSRAM_SPINLOCK=255
         PSRAM_ASYNC=255

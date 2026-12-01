@@ -149,59 +149,65 @@ add_compile_definitions(GM_BANK_BUILTIN=${GM_BANK_BUILTIN})
 
 # Board tag: prefix of the firmware file name and the per-board NVS config dir.
 # No chip suffix anymore — every target is RP2350.
+#
+# BUTTER_PSRAM_PINS: the QMI CS1 pins main() probes for a butter PSRAM, in order; the
+# first that answers the Read ID wins (src/main.cpp butter_psram_autodetect). XIP_CS1n
+# exists on GPIO 0, 8, 19 and 47 only; 47 is skipped at runtime on an RP2350A. A pin
+# goes on a board's list only if nothing on the board drives it at power-up: GPIO0 is
+# the PS/2 clock on MURM1 (never probed there); elsewhere it is the ZiFi / UART-console
+# pair, which yield it when a chip answers there (BoardPins::butterOwnsPin). PICO_PC's
+# keyboard is USB only: the idle PS/2 SM on its GP0/1 moves to GP10/11 then.
+# 8 is TFT/NESPAD/TMDS on DV and ZERO2, 19 is SD MISO / PCM LRCK there: not listed.
 IF(MURM2_WS)
     set(BOARD_TAG "m2p2ws")
-    set (BUTTER_PSRAM_GPIO 47)      # module pads; 0 until a chip is soldered on
+    set (BUTTER_PSRAM_PINS 47 8 0)  # module pads; none until a chip is soldered on
 ELSEIF(PICO_PC2)
     # Olimex RP2350pc (Rev.A1): 8 MB APS6404L on QMI CS1 = GPIO8 — the SAME QMI
-    # bus as the 16 MB flash on CS0 (netlist: GPIO8/QMI_CS1n). PSRAM_CS1_GPIO is
-    # what main() passes to psram_init() on the RP2350B package: the generic
-    # `: 47` fallback is the Pico-Plus-2 pads, NOT this board's chip.
+    # bus as the 16 MB flash on CS0 (netlist: GPIO8/QMI_CS1n). 47 is not probed: it
+    # is not the Pico-Plus-2 pads here.
     set(BOARD_TAG "PC2p2")
-    set (BUTTER_PSRAM_GPIO 8)
-    set (PSRAM_CS1_GPIO 8)
+    set (BUTTER_PSRAM_PINS 8)
 ELSEIF(MURM_WS)
     set(BOARD_TAG "m1p2ws")
-    set (BUTTER_PSRAM_GPIO 47)
+    set (BUTTER_PSRAM_PINS 47 19)
 # Before the plain carrier arms on purpose: a W/WS option turns its carrier on, so
 # the carrier arm would otherwise claim the tag. (The board header is not a risk
 # here — that is picked by PICOSPECCY_WIFI(_WS), further up.)
 ELSEIF(PICO_DV_WS)
     set(BOARD_TAG "DVp2ws")
-    set (BUTTER_PSRAM_GPIO 47)      # the one pin PICO_DV and the module agree on
+    set (BUTTER_PSRAM_PINS 47 0)
 ELSEIF(PICO_PC_WS)
     set(BOARD_TAG "PCp2ws")
-    set (BUTTER_PSRAM_GPIO 47)      # module pads, not the Pico 2 carrier's GP8
-# Pimoroni Pico Plus 2 W (stock W layout): the carrier's own PSRAM pin, as on the
-# plain board. main() probes BUTTER_PSRAM_GPIO only on an RP2350A; on the RP2350B
-# Pico Plus 2 W it probes GPIO47, where its 8 MB chip is.
+    set (BUTTER_PSRAM_PINS 47 8 0)
+# Pimoroni Pico Plus 2 W (RP2350B): its 8 MB chip is on GPIO47, probed first; a
+# Pico 2 W (RP2350A) never sees 47 and goes on to the carrier's pins.
 ELSEIF(MURM2_W)
     set(BOARD_TAG "m2p2w")
-    set (BUTTER_PSRAM_GPIO 8)
+    set (BUTTER_PSRAM_PINS 47 8 0)
 ELSEIF(MURM_W)
     set(BOARD_TAG "m1p2w")
-    set (BUTTER_PSRAM_GPIO 19)
+    set (BUTTER_PSRAM_PINS 47 19)
 ELSEIF(PICO_DV_W)
     set(BOARD_TAG "DVp2w")
-    set (BUTTER_PSRAM_GPIO 47)
+    set (BUTTER_PSRAM_PINS 47 0)
 ELSEIF(PICO_PC_W)
     set(BOARD_TAG "PCp2w")
-    set (BUTTER_PSRAM_GPIO 8)
+    set (BUTTER_PSRAM_PINS 47 8 0)
 ELSEIF(MURM2)
     set(BOARD_TAG "m2p2")
-    set (BUTTER_PSRAM_GPIO 8)
+    set (BUTTER_PSRAM_PINS 47 8 0)
 ELSEIF(PICO_PC)
     set(BOARD_TAG "PCp2")
-    set (BUTTER_PSRAM_GPIO 8)
+    set (BUTTER_PSRAM_PINS 47 8 0)
 ELSEIF(PICO_DV)
     set(BOARD_TAG "DVp2")
-    set (BUTTER_PSRAM_GPIO 47)
+    set (BUTTER_PSRAM_PINS 47 0)
 ELSEIF(ZERO2)
     set(BOARD_TAG "z0p2")
-    set (BUTTER_PSRAM_GPIO 47)
+    set (BUTTER_PSRAM_PINS 47 0)
 ELSE()
     set(BOARD_TAG "m1p2")
-    set (BUTTER_PSRAM_GPIO 19)
+    set (BUTTER_PSRAM_PINS 47 19)
 ENDIF()
 SET(BUILD_NAME "${BOARD_TAG}-${PROJECT_NAME}")
 set(CONFIG_BOARD_TAG "${BOARD_TAG}")

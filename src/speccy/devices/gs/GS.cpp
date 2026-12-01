@@ -536,7 +536,7 @@ static inline void __not_in_flash_func(gs_end_reset)() {
 // SRAM to avoid PSRAM latency on every stack push/pop and tight-loop variable
 // access.  Banked sample pages (CPU 0x8000-0xFFFF, page>0) stay in PSRAM.
 // Heap-allocated in GS::init() only when PSRAM is actually present at runtime.
-// Boards with BUTTER_PSRAM_GPIO defined but no PSRAM populated (e.g. ZERO2
+// Boards with BUTTER_PSRAM support but no PSRAM populated (e.g. ZERO2
 // without the optional PCM5122/PSRAM module) skip the allocation — saving
 // ~24 KB SRAM on configurations where GS cannot run anyway.
 #define GS_WORK_RAM_SIZE 0x4000

@@ -271,14 +271,11 @@ ELSE()
     target_compile_definitions(${PROJECT_NAME} PRIVATE KBDPS2)
 ENDIF()
 
-if (BUTTER_PSRAM_GPIO)
-    target_compile_definitions(${PROJECT_NAME} PRIVATE BUTTER_PSRAM_GPIO=${BUTTER_PSRAM_GPIO})
-    if (PSRAM_CS1_GPIO)
-        # Per-board QMI CS1 pin for butter PSRAM on RP2350B silicon (main.cpp).
-        # Unset on the Pico-carrier boards: their RP2350B PSRAM is always on the
-        # Pico's GPIO47 pads (the historic `: 47` fallback stays authoritative).
-        target_compile_definitions(${PROJECT_NAME} PRIVATE PSRAM_CS1_GPIO=${PSRAM_CS1_GPIO})
-    endif()
+if (BUTTER_PSRAM_PINS)
+    # Butter PSRAM on QMI CS1: BUTTER_PSRAM marks the support, BUTTER_PSRAM_PINS is
+    # the probe order (cmake/board.cmake); main() picks the pin at boot.
+    list(JOIN BUTTER_PSRAM_PINS "," _butter_pins)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE BUTTER_PSRAM=1 "BUTTER_PSRAM_PINS=${_butter_pins}")
 endif()
 # ZiFi (ESP-01S WiFi NIC emulation).
 # TX/RX pins are chosen at RUNTIME (Network → GPIO picker, stored in NVS) from a

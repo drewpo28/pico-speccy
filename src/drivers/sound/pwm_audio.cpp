@@ -84,9 +84,7 @@ static int test_1111_case(uint32_t pin0, uint32_t pin1, int res) {
 extern "C" int testPins(uint32_t pin0, uint32_t pin1) {
     int res = 0b000000;
     /// do not try to test butter psram this way
-#ifdef BUTTER_PSRAM_GPIO
-    if (pin0 == BUTTER_PSRAM_GPIO || pin1 == BUTTER_PSRAM_GPIO) return res;
-#endif
+    if (BoardPins::butterOwnsPin(pin0) || BoardPins::butterOwnsPin(pin1)) return res;
     #if defined(PICO_DEFAULT_LED_PIN) && PICO_DEFAULT_LED_PIN != 255
     if (pin0 == PICO_DEFAULT_LED_PIN || pin1 == PICO_DEFAULT_LED_PIN) return res; // LED
     #endif

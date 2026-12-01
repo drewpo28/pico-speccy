@@ -10,6 +10,8 @@
 extern bool SELECT_VGA;
 #endif
 
+extern uint8_t psram_pin;   // main.cpp
+
 namespace BoardPins {
 
 PIO auxPio() {
@@ -132,8 +134,15 @@ static const int ZIFI_PAIRS_N = sizeof(ZIFI_PAIRS) / sizeof(ZIFI_PAIRS[0]);
 // Is this GPIO present on the silicon we're actually running on? QFN-60 (RP2350A)
 // exposes GPIO 0..29; QFN-80 (RP2350B) exposes 0..47. Must be runtime, not #if —
 // the same B build runs on both packages (see ChipPackage.h).
+// The butter PSRAM's CS1 pin, once main() found a chip there (psram_pin, 0xFF until
+// then and on boards without one). Owned for good: even the Debug-menu PSRAM switch
+// leaves the chip initialised on its pin.
+bool butterOwnsPin(uint8_t pin) { return psram_pin != 0xFF && pin == psram_pin; }
+
 static inline bool pinOnPackage(uint8_t pin) { return pin <= (IS_RP2350B ? 47 : 29); }
-static inline bool pairOnPackage(const UartPair& p) { return pinOnPackage(p.tx) && pinOnPackage(p.rx); }
+static inline bool pairOnPackage(const UartPair& p) {
+    return pinOnPackage(p.tx) && pinOnPackage(p.rx) && !butterOwnsPin(p.tx) && !butterOwnsPin(p.rx);
+}
 
 // zifiPairCount()/zifiPair() expose a CONTIGUOUS, package-filtered view of
 // ZIFI_PAIRS so the picker's index math (menu_curopt = i+2) stays dense even when
@@ -151,12 +160,19 @@ const UartPair* zifiPair(int index) {
     }
     return nullptr;
 }
-uint8_t         zifiDefaultTx()      { return ZIFI_PAIRS[0].tx; }
-uint8_t         zifiDefaultRx()      { return ZIFI_PAIRS[0].rx; }
+// The first pair left after the package / butter-PSRAM filter: a PSRAM found on GP0
+// takes the {0,1} default away (DV, MURM2_WS), the next pair becomes the default.
+uint8_t zifiDefaultTx() { const UartPair* p = zifiPair(0); return p ? p->tx : PIN_OFF; }
+uint8_t zifiDefaultRx() { const UartPair* p = zifiPair(0); return p ? p->rx : PIN_OFF; }
 
 bool resolveZifiPins(uint8_t cfg_tx, uint8_t cfg_rx, uint8_t& out_tx, uint8_t& out_rx) {
     if (cfg_tx == PIN_OFF) { out_tx = out_rx = PIN_OFF; return false; }
-    if (cfg_tx == PIN_DEFAULT) { out_tx = zifiDefaultTx(); out_rx = zifiDefaultRx(); return true; }
+    if (cfg_tx == PIN_DEFAULT) {
+        out_tx = zifiDefaultTx(); out_rx = zifiDefaultRx();
+        return out_tx != PIN_OFF;
+    }
+    // A stored pair the butter PSRAM's CS1 now sits on: ZiFi stays off, the chip wins.
+    if (butterOwnsPin(cfg_tx) || butterOwnsPin(cfg_rx)) { out_tx = out_rx = PIN_OFF; return false; }
     out_tx = cfg_tx; out_rx = cfg_rx;
     return true;
 }
@@ -221,8 +237,11 @@ uint8_t dbgUartKbdClockPin() { return DBG_UART_KBD_CLOCK_PIN; }
 // user asked for but ZiFi blocked must not make NESPAD/WAV/KBD yield to nothing.
 static bool dbgUartWanted() {
     if (DBG_UART_TX_PIN == 0xFF) return false;
+    if (dbgUartBlockedByPsram()) return false;
     return Debug::uartActive() || Debug::uartBootWanted();
 }
+
+bool dbgUartBlockedByPsram() { return butterOwnsPin(DBG_UART_TX_PIN); }
 
 bool dbgUartOwnsPin(uint8_t pin) {
     if (!dbgUartWanted()) return false;

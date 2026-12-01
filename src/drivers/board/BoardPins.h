@@ -41,6 +41,10 @@ constexpr int ZIFI_MAX_PAIRS = 12;
 // given *even* TX pin belongs to, or -1 if the pin can't be a UART TX.
 int uartInstanceForTx(uint8_t tx);
 
+// True when the butter PSRAM's QMI CS1 sits on `pin` (main.cpp butter_psram_autodetect,
+// GPIO0 on DV / MURM2 / ZERO2 boards). ZiFi pairs and the UART console on it are gone.
+bool butterOwnsPin(uint8_t pin);
+
 // Candidate ZiFi UART TX/RX pairs for the board this firmware is built for.
 // Index 0 is the board default. count==0 means the board has no ZiFi support.
 int             zifiPairCount();
@@ -77,6 +81,8 @@ uint8_t dbgUartKbdClockPin();           // relocated PS/2 clock, PIN_OFF if the 
 // was moved onto. Same contract as zifiOwnsPin — conflicting peripherals (NESPAD,
 // WAV loader, MIDI) call it at boot and skip their own init.
 bool    dbgUartOwnsPin(uint8_t pin);
+// The console's TX pin is the butter PSRAM's CS1: no console this boot.
+bool    dbgUartBlockedByPsram();
 // Same, for a whole UART peripheral (0/1): a UART user on another pin of the
 // console's instance must yield too (ZERO2: UART MIDI on GP22 shares UART1).
 bool    dbgUartOwnsUart(int inst);
