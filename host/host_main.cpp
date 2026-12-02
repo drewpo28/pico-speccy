@@ -35,6 +35,7 @@
 #include "net/HttpsGet.h"
 #include "speccy/video/Video.h"
 #include "speccy/video/Declash.h"
+#include "speccy/video/Remaster.h"
 #include "speccy/devices/gs/GS.h"
 #include "speccy/devices/storage/IDE.h"
 #include "speccy/core/MemESP.h"
@@ -182,9 +183,14 @@ static void core0_main() {
         }
     }
     ESPectrum::setup();
-    // Video > Remaster from the config; PICOSPECCY_REMASTER=0/1/2 overrides it (bench).
+    // Video > Remaster from the config; PICOSPECCY_REMASTER=0/1/2/3 overrides it (bench;
+    // 3 = the board's Tones, in the emulator, not in present()).
     host_set_remaster(Config::host_remaster);
-    if (const char* rm = getenv("PICOSPECCY_REMASTER")) host_set_remaster((uint8_t)atoi(rm));
+    if (const char* rm = getenv("PICOSPECCY_REMASTER")) {
+        const uint8_t m = (uint8_t)atoi(rm);
+        host_set_remaster(m <= 2 ? m : 0);
+        Remaster::setWanted(m == 3);
+    }
     // PICOSPECCY_DECLASH=0/1 overrides Video > Clash fix (bench).
     if (const char* dc = getenv("PICOSPECCY_DECLASH")) Declash::setWanted(atoi(dc) != 0);
     // After setup(): the card scan runs here for seconds without blocking, and

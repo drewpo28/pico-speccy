@@ -1829,5 +1829,106 @@ Idea from zxray.win (closed Windows emulator: Scale2x "Remaster", Real-ESRGAN, b
   on a non-classic machine. Not in the Snow renderers (they do not raise line_hook).
 - Gaps: a sprite standing still > 3 s becomes background; first frame in a new cell still clashes
   (decisions lag one frame); Gigascreen On / Auto with flips, ULA+, hi-res, 16col: off.
-- **Video > Remaster** (host only): Scale2x + 5 light/shade tones in host present(); a board
-  version would be Scale2x only (pair LUT, 16x16 = 256 slots), not started.
+- Round 2 (2026-12-02, Treasure Island Dizzy, host-checked, NOT hw-tested): (1) a room drawn
+  over ~20 frames made all of it "sprites" (late cells = pixels added, kSlow; 64 comps full) and
+  its one-frame attribute pass re-fired the scene 16 frames later -> scene needs a busy frame
+  (>=24 cells changed now), cells changed while settling learn in 5 frames with bg = AND of
+  frames since, settle = no decisions, attrs painted then are not "recent"; (2) the game erases
+  and draws Dizzy in different frames: a cell keeps its ink 3 frames without a component, plus a
+  halo of empty neighbours; (3) "transparent" Dizzy: sprite pixels = row hull across the
+  sprite's cells | column hull (fg above and below, 12 rows); (4) hero memory (biggest coloured
+  sprite's ink, 500 frames) for a same-size sprite with no vote after a new screen; (5) empty
+  cells in the ink of the scenery beside them vote x1/4 (red around a trunk made Dizzy red for
+  the rest of the room). Host diag: `PICOSPECCY_DCLOG=<frame>`, `PICOSPECCY_DCCELL=col,row`.
+  Gap: ~12 frames of bush pixels painted white when Dizzy is drawn inside a new room's bush.
+  hw (DVp2w, declash2): white kept on 48K bench, but red after a room change + yellow on the
+  first step on the owner's machine; reproduced on a Pentagon bench: the first colour came from
+  ONE pixel vote (v=1, a toe in the red around a trunk) and the colour memory kept it -> a first
+  colour (no remembered one) now needs votes >= 1/4 of the sprite's pixels, else the hero
+  fallback. Dead end: hero ink as a prior vote for the nearest hero-sized sprite - the animated
+  DIZZY logo became the "hero" and Dizzy + the water line turned magenta. Bench: arch is set in
+  the newline-separated storage.nvs (`arch=Pentagon`, `romSet=128Kp`).
+  declash3 on hw: still yellow when Dizzy STANDS ~5 s, then walks or jumps (owner's recipe).
+  Standing > kSlow makes him background; moving again he has no vote -> hero fallback, and the
+  hero was the biggest coloured sprite = the in-place animated logo / score (magenta on the
+  bench, yellow on hw). Hero now only from a sprite that took cells no sprite coloured lately
+  (compNew, it moves); kHeroKeep 1500 frames. Bench recipes: `1000:Z:300` and `1000:Space:6`
+  after the Enter at 600. declash4 `debug/DVp2w-declash4-1.1.4`: hw-confirmed 2026-12-02 on DVp2w
+  (Dizzy white: stand + walk / jump, room changes).
+- Round 3, sprite shapes (Manic Miner: Willy's head under the Central Cavern ledge, 2026-12-02,
+  host-checked, NOT hw-tested, `debug/DVp2w-declash6-1.1.4`): MM draws Willy with OR and the
+  ledge's top two rows are solid, so the head there cannot be told from one frame. Now a sprite
+  whose box has no background pixel inside or right around it has its shape remembered (48
+  shapes, ink-tagged, + the mirror image, LRU, >= 8 rows and 24 px); a sprite crossing scenery
+  is matched (every shape pixel set on screen, every fg pixel in the shape; own ink first, then
+  any ink: MM's lives at the bottom are Willy's walk frames in cyan). line() paints the shape in
+  the sprite's ink and the gaps inside it (Willy's eye) in paper; a match is used only if it
+  still fits the live screen (`ok` checked once), a frame without one tries last frame's.
+  Dead ends: a single "hero" for shapes (MM's guardian is a bigger moving sprite; a position
+  anchor lost Willy); clean = all cells empty (Willy is never clean in Central Cavern). Bench:
+  start-under-ledge 304/351 frames matched, return walk 83/88. `PICOSPECCY_DCSHAPE=1` logs it.
+  First-colour threshold relaxed to "fewer than 4 vote pixels" (1/4 of the sprite kept Dizzy
+  green after a long rest). **declash6 on hw (DVp2w): works, but 15 FPS** in Manic Miner.
+  Cause, measured on the host (`PICOSPECCY_DCTIME=1`: shapes() avg/max us per 250 frames +
+  comp/search/candidate/screen-row counters): MM's conveyor is 19 animated 4x3 fragments a
+  frame, each a full search (every shape x every offset, ~1000 placements, bits32 per row),
+  160 us avg / 600 us max on x86. Fixed (declash7, `debug/DVp2w-declash7-1.1.4`, NOT
+  hw-tested): no search under 16 fg px (`kSearchMin`); placements only where the sprite's
+  first pixel (top row, leftmost) lands on a shape pixel, fg checked in registers before the
+  screen; all boxes in one pass over the cells (was nComps x 768); Declash.cpp at `-O2`
+  (cmake/source-flags; at -Os fgAt/bmpAt/bits32 were out-of-line calls, +~2 KB flash).
+  Host: 11 us avg / 27 us max, candidates 650k -> 7k per 250 frames, Willy matched in more
+  frames than before (the old first-fit scan missed some), Dizzy unchanged.
+  **declash7 hw-confirmed 2026-12-02 (DVp2w): works, 50 FPS.**
+- **Clash fix vs Gigascreen Auto** (2026-12-02, host-checked, NOT hw-tested,
+  `debug/DVp2w-declash8-1.1.4`): Dizzy 7 Redux 128K RUS double-buffers through #7FFD D3,
+  every flip arms Gigascreen Auto, and `declashFrame()` returns early while the blend is
+  live, so the Clash fix was OFF for the whole game (Dizzy yellow on a trunk, green in the
+  grass, "after standing" only because he stood on one). Tell: the `[DC] f=` counter stops
+  at the game start. Now Auto does not engage while Clash fix is on (Video.cpp EndFrame,
+  the Auto block; the `[GS] auto:` stuck follow-up is quiet then too); Gigascreen On still
+  wins. Host: white standing on the trunk, jumping, walking, as with Gigascreen Off.
+  Owner: with Gigascreen Off it still went yellow — repro: start, wait 5 s, Q (password
+  box), Enter, wait. The game draws Dizzy WITH the room, so the settle learns him as
+  scenery; only his idle-bob rows stay foreground (two 25 px pieces), kept white by the
+  cells' `lastWin` continuity and filled by the hull. The password box is a new scene: it
+  clears `lastWin`, the restored room has the same baked Dizzy, the pieces have no vote
+  but the yellow attribute -> yellow, also when he walks off (the alone cells vote the
+  attr). The hero rule does not help: Dizzy's 25 px pieces lose "biggest moving sprite" to
+  an animated plant. Dead end: a hero pixel mask un-learnt from the background at settle
+  end (the mask was the plant's). Fix (declash9, `debug/DVp2w-declash9-1.1.4`, host-
+  checked; **hw-confirmed 2026-12-02 DVp2w: Dizzy stays white**): **colour memory by cell content** — every decided cell records
+  {cell, ink, FNV hash of its 8 bytes + attribute} in 64 slots (`State::mem`, slot in
+  `Cell::pad`, LRU); when a settle ends, a cell whose content hash is unchanged gets
+  `lastWin` back (within kHeroKeep). Host: white after Q/Enter, walking both ways;
+  Treasure Island and Manic Miner unchanged.
+- **Chuckie Egg ladder: the attribute flips every frame** (declash10, 2026-12-02, host-checked,
+  NOT hw-tested; `debug/DVp2w-declash10-1.1.4`, also carries Remaster Tones). On a ladder
+  the game paints Harry's cell yellow (06) and magenta (03) on alternate frames (trace: `a=`
+  in line() alternating; Clash fix off shows Harry and the ladder blinking). The decisions
+  are made at a frame end and used a frame later, so "paint the sprite yellow" met the
+  yellow attribute and "restore the ladder" met the magenta one: every other frame wrong.
+  Fix: frameEnd keeps the sprite ink (`fixInk`) and `restore` whatever the attribute is now;
+  **line() compares both with the attribute of the line it draws** (doSpr / doBack). Also a
+  cell the sprite left within kHoldWin, and one beside a sprite cell in the same attribute
+  regardless of that cell's bgAttr, counts as sprite (the empty cells by the ladder are
+  yellow in their own right). Host: walk across and climb, Harry yellow and ladder magenta
+  in every frame; Treasure Island, Dizzy 7 (Q/Enter), Manic Miner unchanged.
+- **Video > Remaster** (host): Scale2x + 5 light/shade tones in host present().
+- **Video > Remaster = Tones on the board** (2026-12-02, host-checked, NOT hw-tested; test ELF
+  `debug/DVp2w-remaster1-1.1.4`): `src/speccy/video/Remaster.cpp`, Config::host_remaster = 3
+  (board menu Off / Tones; host keeps 1/2 in present() and gets 3 too). Owner's pick of the
+  limits: **tones only, no Scale2x** — the HDMI line plays twice (no different lower half)
+  and a pair table cannot hold 80 colours. The host rule in SOURCE pixels (diagonals at 1
+  and 2: +2/+1 light, -2/-1 shade, -1 drop shadow). Palette: 4 tones x 16 = slots 17..80,
+  the Gigascreen blend slots — free because **Remaster suspends Gigascreen** through
+  `gigascreenModeIncompatible()` (owner's idea; also frees the prev-FB). Other free slots
+  were 137..151 + 200..215 only (UI 152..167, preview 168..183, HDMI islands 184..199 and
+  216..239). Slots are (re)programmed by `Remaster::frame` on the first live frame and on a
+  `paletteGen` change. `Remaster::line` runs in blExpandLine after Declash, on the bordered
+  fb row only (off under Render border = No, the overlay stage, ULA+, hi-res, 16col, non-ZX
+  machines): rows above = this frame (already toned: a tone slot decodes back to its colour),
+  rows below = last frame's, so no line lag and no tearing; one frame of lag on lower-right
+  shade of a moving sprite. Fast path skips 4-px words with a flat 5-row neighbourhood
+  (host frame bit-identical). -O2 (cmake/source-flags.cmake): no calls in line(). RAM: EndFrame
+  +36 B, a veneer, 4 B .bss; tables 512 B heap while on.

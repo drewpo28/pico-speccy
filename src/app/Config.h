@@ -561,11 +561,10 @@ public:
     // scanout cycles. Composes with scanlines, which own the vertical axis — the two
     // together give a full dot mask.
     static uint8_t crt_filter;
-#if HOST_BUILD
-    // Video > Remaster (host only): 0 Off, 1 Scale2x, 2 Remaster = Scale2x + light and
-    // shadow tones (host/host_main.cpp remasterRow), applied when the frame is presented.
+    // Video > Remaster: 0 Off, 1 Scale2x, 2 Remaster = Scale2x + light and shadow tones
+    // (host only: host/host_main.cpp remasterFrame, when the frame is presented), 3 Tones
+    // = the board's version (src/speccy/video/Remaster.h; the board shows Off / Tones).
     static uint8_t host_remaster;
-#endif
     // Video > Clash fix: sprites keep their own colour (src/speccy/video/Declash.h).
     static bool declash;
     static uint8_t render;

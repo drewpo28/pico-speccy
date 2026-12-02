@@ -425,9 +425,9 @@ const char* romsetName(int32_t composite);
     /* 2.31). Live: Opus::init swaps the ROM and clears the 6116 (other table layout), */ \
     /* then the Z80 restarts (F_ZXRESET). APPEND ONLY.                                  */ \
     X(SET_OPUS_ROM,       AC_LIVE,   F_ZXRESET,             get_opusRom,    put_opusRom,   hook_opusRom,   -1) \
-    /* Video > Remaster (host only, Config::host_remaster: Off / Scale2x / Remaster):  */ \
-    /* a filter in the host's present(), previewed live. The board has no row and the */ \
-    /* accessors are no-ops there. APPEND ONLY.                                        */ \
+    /* Video > Remaster (Config::host_remaster: Off / Scale2x / Remaster on the host's */ \
+    /* present(), 3 = Tones in the emulator on both, src/speccy/video/Remaster.h).    */ \
+    /* APPEND ONLY.                                                                    */ \
     X(SET_REMASTER,       AC_LIVE,   F_PREVIEW,             get_remaster,   put_remaster,  hook_remaster,  -1) \
     /* Video > Clash fix (Config::declash): sprites keep their own colour over       */ \
     /* background cells (src/speccy/video/Declash.h). APPEND ONLY.                    */ \
