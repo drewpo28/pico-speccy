@@ -125,6 +125,15 @@ static const Option opt_crt[] = {
     { "Grille med",   5 },
     { "Grille hard",  6 },
 };
+#if HOST_BUILD
+// Remaster (host only): Scale2x smooths the 2x picture by colour; Remaster adds light
+// on the upper-left edges of shapes, shade on the lower-right and a soft drop shadow.
+static const Option opt_remaster[] = {
+    { "Off",      0 },
+    { "Scale2x",  1 },
+    { "Remaster", 2 },
+};
+#endif
 static const Option opt_secondjoy[] = {          // 1-based in Config, do not shift
     { "DPAD #1", 1 },
     { "DPAD #2", 2 },
@@ -1677,6 +1686,10 @@ static const Node kVideo[] = {
     NM_RADIO(TXT_VID_RENDER,     SET_RENDER,     opt_render,     nullptr),
     NM_RADIO(TXT_VID_SCANLINES,  SET_SCANLINES,  opt_scanlines,  nullptr),
     NM_RADIO(TXT_VID_CRT,        SET_CRT_FILTER, opt_crt,        nullptr),
+#if HOST_BUILD
+    NM_RADIO(TXT_VID_REMASTER,   SET_REMASTER,   opt_remaster,   nullptr),
+#endif
+    NM_BOOL (TXT_VID_DECLASH,    SET_DECLASH,    nullptr),
     // Host: on = the machine follows the monitor's refresh (smooth scrolling, a 50 Hz
     // machine runs ~20% fast on a 60 Hz screen), off = the machine's own frame rate.
     NM_BOOL (TXT_VID_VSYNC,      SET_VSYNC,      nullptr),

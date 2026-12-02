@@ -91,6 +91,7 @@ static void ftTraceTick();   // defined in the VDAC2 glue section below
 #include "app/hardpins.h"
 #include "speccy/z80/z80.h"
 #include "speccy/z80/z80operations.h"
+#include "speccy/video/Declash.h"
 #include "drivers/psram/psram_spi.h"
 #include "speccy/core/Ports.h"
 #include "speccy/devices/Z80DMA.h"
@@ -5836,6 +5837,7 @@ void VIDEO::Init() {
     // level, so setting it first grilles every entry on the way in instead of
     // needing a second walk of the whole palette.
     graphics_set_crt(Config::crt_filter);
+    Declash::setWanted(Config::declash);   // the state itself comes with the first classic frame
 
     // Generate AluBytes table with palette indices (no sync bits)
     initAluBytes();
@@ -6599,6 +6601,8 @@ void VIDEO::InitPrevBuffer() {
 // allocated only while the mode is live (blRecalc).
 bool VIDEO::bl_live = false;
 bool VIDEO::len_glitch = false;
+bool VIDEO::line_hook = false;
+static bool dc_line = false;      // Video > Clash fix: Declash::line on every paper line
 bool VIDEO::ft_live = false;
 static void ftModeSwitch(bool on);      // VDAC2 glue, end of this file
 static bool ftGlueEnsure();
@@ -6955,7 +6959,7 @@ ZX_OVL_CODE void VIDEO::MainScreen(unsigned int statestoadd, bool contended) {
         }
         loopCount -= coldraw_cnt - 32;
         // len_glitch: the Leningrad-1 line-end pass rides the same flush (blExpandLine).
-        bl_line_done = bl_live | ov_staging | len_glitch;
+        bl_line_done = bl_live | ov_staging | line_hook;
     }
 
     if (__builtin_expect(ts_render_live != 0, 0)) {
@@ -8236,25 +8240,35 @@ void VIDEO::ovRecalc() {
 // beam-raced paper qualifies: the other branches of MainScreen lay the row out
 // differently (pairs, planes, whole-line modes) and the Gigascreen branch has
 // already blended it with the previous frame.
-static void lenGlitchLine(uint32_t line) {
-    if (line >= 192 || VIDEO::gigascreen_enabled || VIDEO::timex_hires_live || VIDEO::gmx_ext_live ||
+// The 256 paper pixels of a line just finished, wherever the renderer put them (the
+// borderless stage, the big-mode stage or the fb row); nullptr when it was not the
+// plain AluByte paper.
+static uint32_t* hookPaperRow(uint32_t line, bool gigaOk) {
+    if (line >= 192 || (VIDEO::gigascreen_enabled && !gigaOk) || VIDEO::timex_hires_live || VIDEO::gmx_ext_live ||
         VIDEO::ts_render_live || VIDEO::mode16col_enabled || (Config::timex_video && VIDEO::timex_mode != 0) ||
         (Config::arch == A_PROFI && (Ports::portDFFD & 0x80)))
-        return;
-    uint32_t* row;
-    if (VIDEO::bl_live) { if (!bl) return; row = bl->stage; }
-    else if (ov_staging) { if (!ov_stage) return; row = ov_stage; }
-    else {
-        const uint32_t frow = line + (uint32_t)lin_end;
-        if (!VIDEO::vga.frameBuffer || frow >= (uint32_t)VIDEO::vga.yres) return;
-        row = (uint32_t*)VIDEO::vga.frameBuffer[frow] + lineptr_offset;
-    }
+        return nullptr;
+    if (VIDEO::bl_live) return bl ? bl->stage : nullptr;
+    if (ov_staging) return ov_stage;
+    const uint32_t frow = line + (uint32_t)lin_end;
+    if (!VIDEO::vga.frameBuffer || frow >= (uint32_t)VIDEO::vga.yres) return nullptr;
+    return (uint32_t*)VIDEO::vga.frameBuffer[frow] + lineptr_offset;
+}
+
+static void lenGlitchLine(uint32_t line) {
+    uint32_t* row = hookPaperRow(line, false);
+    if (!row) return;
     const uint8_t* att = dma_attr_override ? dma_attr_override : VIDEO::grmem + VIDEO::offAtt[line];
     Leningrad::glitchRow(row, VIDEO::grmem + VIDEO::offBmp[line], att, VIDEO::flashing, AluByte);
 }
 
 __attribute__((noinline, optimize("O2", "no-unroll-loops", "no-tree-loop-distribute-patterns"))) void VIDEO::blExpandLine(uint32_t line) {
     if (__builtin_expect(len_glitch, 0)) lenGlitchLine(line);
+    // Video > Clash fix: before the stages below copy the line out. Gigascreen in Auto
+    // with no page flips still renders through the blend branch; its pixels that were
+    // not blended are the plain ones, the blended ones (>= 16) are left alone.
+    if (__builtin_expect(dc_line, 0))
+        if (uint32_t* row = hookPaperRow(line, true)) Declash::line((uint8_t*)row, VIDEO::grmem, (int)line);
     // ov_staging: bl_line_done is raised by len_glitch too, for lines no stage holds.
     if (!bl_live) { if (ov_staging) ovPutRow((int)(line + lin_end)); return; }
     if (!bl || line >= 192 || !vga.frameBuffer) return;
@@ -10061,6 +10075,22 @@ __attribute__((noinline)) void VIDEO::lateSkipPark() {
     }
 }
 
+// Video > Clash fix, once a frame (flash): the machine must be a plain ZX screen (it
+// keeps its learning through a passing mode - Gigascreen page flips, ULA+, hi-res - and
+// gives the memory back on any other machine).
+__attribute__((noinline)) static bool declashFrame() {
+    const bool classic = !(Z80Ops::isTsconf || Z80Ops::isNext || Z80Ops::isEnt || Z80Ops::isElm ||
+                           Z80Ops::isSam || Z80Ops::isAtm || Z80Ops::isProfi || Z80Ops::isTc2068);
+    if (classic) {
+        const bool giga = VIDEO::gigascreen_enabled &&
+            (Config::gigascreen_onoff == 1 || (Config::gigascreen_onoff == 2 && VIDEO::gigascreen_auto_countdown));
+        if (giga || VIDEO::ulaplus_enabled || VIDEO::timex_hires_live || VIDEO::mode16col_enabled ||
+            (Config::timex_video && VIDEO::timex_mode != 0) || !VIDEO::grmem)
+            return false;
+    }
+    return Declash::frameEnd(VIDEO::grmem, classic);
+}
+
 IRAM_ATTR void VIDEO::EndFrame() {
     PERF_BUCKET_SCOPE(PB_ENDFRAME);
 #if COL16_TRACE
@@ -10081,6 +10111,10 @@ IRAM_ATTR void VIDEO::EndFrame() {
 
     // Video > Frame skip: decided once here, for every machine (flash call).
     skipLate = ESPectrum::frameSkipDecide();
+
+    // Video > Clash fix: the frame's analysis (flash) only while the option is on.
+    dc_line = __builtin_expect(Declash::wanted(), 0) && declashFrame();
+    line_hook = len_glitch | dc_line;
 
     if (__builtin_expect(Z80Ops::isElm, 0)) Elm::frameEnd();   // HGFX: mode change, the picture
 
@@ -13130,3 +13164,4 @@ static __attribute__((noinline)) void ftTraceTick() {
     s.swapLatMax = 0; s.cpFrameMaxUs = 0;
 }
 #endif
+

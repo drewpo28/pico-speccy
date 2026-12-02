@@ -1809,3 +1809,25 @@ returns on `!hdmi_audio_enabled`), ~16% of core1 in the line ISR, and on PIO/RAW
 210-slot pair palette. Budget off (`FEAT_HDMI_AUDIO` false) now goes to the analog
 driver running (I2S if found, else PWM), never back to Auto. +16 B .data, +1 B .bss.
 Images `debug/{DVp2w,m2p2-hstx}-autohdmi-1.1.4`.
+
+## Clash fix and Remaster (ZXRay-style, 2026-12-02, NOT hw-tested; test ELF `debug/DVp2w-declash-1.1.4`)
+
+Idea from zxray.win (closed Windows emulator: Scale2x "Remaster", Real-ESRGAN, beta clash fix).
+- **Video > Clash fix** (all builds, `Config::declash`, `src/speccy/video/Declash.cpp`): per 8x8 cell
+  a learned background; foreground = set pixels not in it; touching foreground cells = one sprite;
+  its ink by pixel vote (empty-background cells x1, attribute changed by the game within 50 frames
+  x8, the sprite's colour of the last 6 frames x4). Fix = sprite pixels in its ink; restore = the
+  background's pixels in the background ink where the game painted the cell for the sprite.
+  Host-checked: Manic Miner (Willy under the red ledge), Chuckie Egg (hens on ladders), Treasure
+  Island Dizzy (mostly white, spots left near palms; multi-colour sprites get one colour).
+- Board wiring: analysis once a frame from `EndFrame` (`declashFrame`, flash, only while wanted;
+  `Declash::wanted()` is an inline bool read); repaint per paper line in `blExpandLine` via
+  `hookPaperRow` (fb row, borderless stage or big-mode stage). The line-end flag is
+  `VIDEO::line_hook` = len_glitch | dc_line, read by MainScreen in place of len_glitch: `.zxovl`
+  size unchanged. DVp2w vs HEAD: `.data` +56 (EndFrame +48, veneer 8), `.bss` +12, 0 symbols
+  crossed 0x20040000. State ~31 KB `tryCalloc`ed at the first classic frame, freed when off or
+  on a non-classic machine. Not in the Snow renderers (they do not raise line_hook).
+- Gaps: a sprite standing still > 3 s becomes background; first frame in a new cell still clashes
+  (decisions lag one frame); Gigascreen On / Auto with flips, ULA+, hi-res, 16col: off.
+- **Video > Remaster** (host only): Scale2x + 5 light/shade tones in host present(); a board
+  version would be Scale2x only (pair LUT, 16x16 = 256 slots), not started.

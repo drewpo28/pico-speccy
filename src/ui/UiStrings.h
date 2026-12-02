@@ -73,6 +73,8 @@
 #define TXT_VID_PALETTE     "Palette"
 #define TXT_VID_SCANLINES   "Scanlines"
 #define TXT_VID_CRT         "CRT filter"
+#define TXT_VID_REMASTER    "Remaster"
+#define TXT_VID_DECLASH     "Clash fix"
 #define TXT_VID_VSYNC       "V-Sync"
 #define TXT_VID_DITHER      "Dithering"
 #define TXT_VID_HDMI        "HDMI"

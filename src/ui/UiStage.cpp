@@ -55,7 +55,8 @@ extern uint8_t audio_driver_running;   // pwm_audio.cpp: the wired driver init_s
 #include "UiJoy.h"      // joyprof_current
 #include "OSDMain.h"    // OSD::esp_hard_reset for the transport reboot
 
-#include "drivers/graphics/graphics.h"   // graphics_set_scanlines / graphics_set_dither
+#include "drivers/graphics/graphics.h"
+#include "speccy/video/Declash.h"   // graphics_set_scanlines / graphics_set_dither
 #include "speccy/z80/z80.h"              // must precede z80operations.h (RegisterPair)
 #include "speccy/z80/z80operations.h"   // Z80Ops::isProfi / isPentagon for the constraints
 
@@ -824,6 +825,20 @@ static bool hook_opus(int32_t nv, int32_t) {
     }
     return true;
 }
+// Video > Remaster (host only) and Video > Clash fix.
+#if HOST_BUILD
+extern "C" void host_set_remaster(uint8_t mode);   // host/host_video.cpp
+static int32_t get_remaster() { return Config::host_remaster; }
+static void    put_remaster(int32_t v) { Config::host_remaster = (uint8_t)v; }
+static bool    hook_remaster(int32_t nv, int32_t) { host_set_remaster((uint8_t)nv); return true; }
+#else
+static int32_t get_remaster() { return 0; }
+static void    put_remaster(int32_t) {}
+static bool    hook_remaster(int32_t, int32_t) { return true; }
+#endif
+static int32_t get_declash() { return Config::declash ? 1 : 0; }
+static void    put_declash(int32_t v) { Config::declash = v != 0; }
+static bool    hook_declash(int32_t nv, int32_t) { Declash::setWanted(nv != 0); return true; }
 // Opus ROM: init() picks the ROM from Config::opus_rom (and clears the 6116 on a change).
 static bool hook_opusRom(int32_t, int32_t) {
     if (Config::opus) Opus::init();

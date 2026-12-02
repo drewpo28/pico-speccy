@@ -34,6 +34,7 @@
 #include "speccy/core/MemESP.h"
 #include "net/HttpsGet.h"
 #include "speccy/video/Video.h"
+#include "speccy/video/Declash.h"
 #include "speccy/devices/gs/GS.h"
 #include "speccy/devices/storage/IDE.h"
 #include "speccy/core/MemESP.h"
@@ -181,6 +182,11 @@ static void core0_main() {
         }
     }
     ESPectrum::setup();
+    // Video > Remaster from the config; PICOSPECCY_REMASTER=0/1/2 overrides it (bench).
+    host_set_remaster(Config::host_remaster);
+    if (const char* rm = getenv("PICOSPECCY_REMASTER")) host_set_remaster((uint8_t)atoi(rm));
+    // PICOSPECCY_DECLASH=0/1 overrides Video > Clash fix (bench).
+    if (const char* dc = getenv("PICOSPECCY_DECLASH")) Declash::setWanted(atoi(dc) != 0);
     // After setup(): the card scan runs here for seconds without blocking, and
     // the frame loop may too (a 28 MHz Next, a disk load) - a high ordinary
     // priority, never realtime (host_rt.cpp).
@@ -446,6 +452,75 @@ extern "C" void host_frame_done(void) {
     s_snapCv.notify_all();
 }
 
+// Video > Remaster (host_remaster 1 = Scale2x, 2 = Remaster): the source frame becomes
+// a 2x RGB picture. Scale2x (AdvMAME2x) on the RGB values, so two indices of one colour
+// count as equal. Remaster then gives each output pixel one of five tones from its
+// diagonal neighbours at 1 and 2 output pixels: a shape lit from the upper left gets
+// light on its upper-left edge (+2 next to it, +1 one further), shade on its lower-right
+// edge (-2 / -1), and the darker side under a brighter shape's lower-right a drop shadow
+// (-1). A tone is a step towards white (+) or black (-), so the hue stays the original.
+static void remasterFrame(const uint8_t* const* fb, int xres, int yres, const uint32_t* pal,
+                          uint8_t mode, std::vector<uint32_t>& out) {
+    const int w = xres * 2, h = yres * 2;
+    out.resize((size_t)w * h);
+    auto src = [&](int y, int x) -> uint32_t {
+        y = y < 0 ? 0 : (y >= yres ? yres - 1 : y);
+        x = x < 0 ? 0 : (x >= xres ? xres - 1 : x);
+        const uint8_t* r = fb[y];
+        return r ? pal[r[x ^ 2]] : 0;
+    };
+    for (int y = 0; y < yres; y++) {
+        uint32_t* o0 = &out[(size_t)(2 * y) * w];
+        uint32_t* o1 = o0 + w;
+        for (int x = 0; x < xres; x++) {
+            const uint32_t E = src(y, x), B = src(y - 1, x), H = src(y + 1, x);
+            const uint32_t D = src(y, x - 1), F = src(y, x + 1);
+            uint32_t e0 = E, e1 = E, e2 = E, e3 = E;
+            if (B != H && D != F) {
+                if (D == B) e0 = D;
+                if (B == F) e1 = F;
+                if (D == H) e2 = D;
+                if (H == F) e3 = F;
+            }
+            o0[2 * x] = e0; o0[2 * x + 1] = e1;
+            o1[2 * x] = e2; o1[2 * x + 1] = e3;
+        }
+    }
+    if (mode < 2) return;
+    // Tones need the unshaded picture to look at, so they go into a second buffer.
+    static std::vector<uint32_t> base;
+    base = out;
+    auto lum = [](uint32_t c) { return (int)((((c >> 16) & 0xFF) * 77 + ((c >> 8) & 0xFF) * 150 + (c & 0xFF) * 29) >> 8); };
+    auto at = [&](int y, int x) -> uint32_t {
+        y = y < 0 ? 0 : (y >= h ? h - 1 : y);
+        x = x < 0 ? 0 : (x >= w ? w - 1 : x);
+        return base[(size_t)y * w + x];
+    };
+    constexpr int kDiff = 24;                       // luma step that counts as an edge
+    static const int kLight[3] = {0, 40, 80};       // /256 of the way to white
+    static const int kShade[3] = {0, 48, 96};       // /256 of the way to black
+    for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) {
+            const uint32_t c = base[(size_t)y * w + x];
+            const int L = lum(c);
+            const int ul1 = lum(at(y - 1, x - 1)), ul2 = lum(at(y - 2, x - 2));
+            const int lr1 = lum(at(y + 1, x + 1)), lr2 = lum(at(y + 2, x + 2));
+            int t = 0;
+            if (ul1 < L - kDiff) t += 2;                  // lit upper-left edge
+            else if (ul2 < L - kDiff) t += 1;
+            if (lr1 < L - kDiff) t -= 2;                  // shaded lower-right edge
+            else if (lr2 < L - kDiff) t -= 1;
+            if (ul1 > L + kDiff || ul2 > L + kDiff) t -= 1;   // drop shadow of a brighter shape
+            if (t > 2) t = 2; else if (t < -2) t = -2;
+            if (!t) continue;
+            int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+            if (t > 0) { const int k = kLight[t]; r += (255 - r) * k >> 8; g += (255 - g) * k >> 8; b += (255 - b) * k >> 8; }
+            else { const int k = 256 - kShade[-t]; r = r * k >> 8; g = g * k >> 8; b = b * k >> 8; }
+            out[(size_t)y * w + x] = (uint32_t)(r << 16 | g << 8 | b);
+        }
+    }
+}
+
 // useSnap: draw the last complete frame; otherwise the live framebuffer (the
 // emulator stands still - menu, pause - and the screen is drawn directly).
 static void present(SDL_Renderer* ren, SDL_Texture*& tex, int& tw, int& th, bool useSnap) {
@@ -498,7 +573,24 @@ static void present(SDL_Renderer* ren, SDL_Texture*& tex, int& tw, int& th, bool
     const uint16_t* lpOwner = useSnap ? s_snapLpOwner : host_pair_owner;
     uint32_t lpPal[16];
     if (lp) memcpy(lpPal, useSnap ? s_snapLpBase : host_lpal_base, sizeof lpPal);
-    for (int y = 0; y < yres; y++) {
+    // Remaster works on one palette per frame: not in the pair (hi-res) modes.
+    const uint8_t rm = pair ? 0 : host_remaster;
+    if (rm) {
+        static std::vector<uint32_t> rmOut;
+        remasterFrame(fb, xres, yres, palT, rm, rmOut);
+        for (int y = 0; y < h; y++) {
+            uint32_t* d = (uint32_t*)((uint8_t*)pix + (size_t)y * pitch);
+            if ((y & 1) && scan && !crtShape) {
+                const uint32_t g = 0xFF000000u | kScanGray[scan];
+                for (int x = 0; x < w; x++) d[x] = g;
+                continue;
+            }
+            const uint32_t* s = &rmOut[(size_t)y * w];
+            for (int x = 0; x < w; x++)
+                d[x] = 0xFF000000u | ((crt && !crtShape) ? tap(s[x], m[x & 3]) : s[x]);
+        }
+    }
+    for (int y = 0; y < yres && !rm; y++) {
         const uint8_t* row = fb[y];
         if (lp && y < lpN)
             for (int j = 0; j < lpCnt[y] && j < LPAL_K; j++) {
