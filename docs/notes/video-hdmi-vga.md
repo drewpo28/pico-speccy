@@ -1914,6 +1914,88 @@ Idea from zxray.win (closed Windows emulator: Scale2x "Remaster", Real-ESRGAN, b
   regardless of that cell's bgAttr, counts as sprite (the empty cells by the ladder are
   yellow in their own right). Host: walk across and climb, Harry yellow and ladder magenta
   in every frame; Treasure Island, Dizzy 7 (Q/Enter), Manic Miner unchanged.
+- **The Addams Family (Ocean 128K): Gomez green, Clash fix mostly off** (declash11, 2026-12-02,
+  host-checked, NOT hw-tested; `debug/DVp2w-declash11-1.1.4`). Bench: the Ocean 128K tzx from
+  `~/pico-speccy/!zxnext/games/yarrr/GAMES/tzx/A/`, keys `900:1` (menu), O/P walk, Gomez starts in the
+  white cells by the cross. Four causes, four rules: (1) **settle extended by sprites**: the game
+  changes 24-38 cells a frame (Gomez + two skeletons), `kBusyCells` saw a screen "still being
+  drawn" for kSettleMax after every room wipe -> busy now also needs `recent8` (different cells
+  changed within kQuick frames) >= `kBusyWin` 96 (sprites: 25-62 in Addams, 44-57 in Dizzy 7;
+  a room drawn over ~15 frames in Treasure Island: 160-500). (2) **no colour at all**: the
+  game never paints attributes for its sprites and the scenery fills every cell, so no empty
+  cell ever voted -> cells shared with scenery vote their ink (`bgVotes`), used only when the
+  sprite has no other colour anywhere (no painted / empty cell, no memory); with the memory x4
+  it then keeps that colour over other scenery (Gomez white through the bushes, as ZXRay shows
+  it; a skeleton first seen in the bushes stays green on the white fence - the policy is "a
+  sprite keeps its colour", the original is white there). (3) **the hero was the title's
+  animated skull** (green, 59 px, "moving" by compNew): the hero candidate's box must move
+  in kHeroMoves=3 frames (`heroBox`, `heroMoves`; boxes() now runs for every comp before the
+  hero pass, shapes() reuses them). (4) **a rest forgets the colour**: lastWin is now valid
+  while the cell has not changed since (`winValid`), restarted at the change. Regression set
+  (`reg.sh` in the session scratchpad): Chuckie ladder, Dizzy 7 Q/Enter, Manic Miner, Treasure
+  Island x2 all unchanged in colour. RAM-resident symbols identical to declash10.
+  **declash12** (owner on hw with declash11: Dizzy 7 yellow after walking left into the next
+  room; host repro `2600:Z:500` from the root_d7 recipe): not memRestore (it revived only the
+  energy-bar cells) - rule (2): in the first frame after the settle, one-cell fragments of Dizzy
+  (drawn with the room, baked) took the ground's yellow from bgVotes, their cells remembered
+  it, and Dizzy borrowed it x4 next frame over his 3 white pixels and over the hero. Now a
+  scenery-derived colour is **weak**: `kWeak` flag in lastWin, counted in `weakVotes` only
+  (never in lastVotes/votes, never memRecord-ed), used as the last resort together with
+  bgVotes, and only for a sprite-sized component (>= 2 cells, >= kSearchMin px). Dizzy: 3
+  white votes fail the evidence threshold -> hero (white) -> memory. Addams side effect: the
+  skeletons are white too now (hero-sized, no strongly coloured hero-sized sprite about),
+  like ZXRay's shot. `debug/DVp2w-declash12-1.1.4` (build 21:22:37): **hw-ok 2026-12-03 for
+  Dizzy** (owner).
+  **declash13** (2026-12-03, owner on hw with declash12: Addams "the hero is recoloured to the
+  background's colours almost all the time"; the host had it too - Gomez green in the garden
+  until the white hall, `[DCH]` trace). The game never paints a cell for Gomez: the only
+  evidence is the empty cells he crosses, and their attribute is the region's (the garden's
+  green = the scenery's own ink around them, `sceneryInk`). Rule: a sprite whose colour
+  evidence is nothing but scenery-coloured empty cells (never a painted cell, never an empty
+  cell in a colour the scenery around lacks - Harry's yellow between green platforms stays
+  his own) is **white (15)** once it moves into uncoloured cells, and the white is remembered
+  as `kAuto` so a rest keeps it; a colour of its own is remembered as `kPaint` (`painted`,
+  `paintMem`, `autoMem` per comp). First try without the "colour the scenery lacks" part made
+  Harry white (Chuckie Egg paints him once, long before kAttrRecent). Host: Gomez white the
+  whole run, skeletons white, Harry yellow, Willy/Dizzy unchanged.
+  **Manic Miner head under the ledge (hw video 2026-12-03 09-03-08.mp4): NOT reproduced on
+  the host** - standing or walking, 48K or Pentagon, even with `PICOSPECCY_DCLAG=1` (new host
+  env: frameEnd analyses last frame's screen while line() draws this one, the board's worst
+  case). On hw the head's top rows (the ledge's solid row + first brick row) stay red: that is
+  what the shape matcher alone fills (rowHull needs a sprite pixel on both sides), so on the
+  board the matcher yields nothing there while the host matches Willy's shape every frame.
+  Diagnostic built: **`DECLASH_TRACE`** (cmake/trace.cmake, `#if DECLASH_TRACE`, host prints
+  with `PICOSPECCY_DCM=1`): `[DCM]` on a change of the matcher's outcome (shapes known, last
+  frame's matches as line() checked them `pk=` 1 fits / 2 not / 0 unchecked / 9 none,
+  sprites searched, matches, the biggest searched sprite's box/ink and result, `stale` =
+  last frame's match re-used), `[DCL]` per shape learnt, `[DCH]` on a change of the biggest
+  sprite's colour with its votes. `debug/DVp2w-declash13-1.1.4` (build Dec 3 09:45:53) has
+  the rule AND the trace (+~150 B .bss for the trace statics; Declash code stays in flash);
+  `build-all/DVp2w` is configured with `-DDECLASH_TRACE=ON` since then. Host expectation
+  for Willy under the ledge: `[DCM] ... i7 -> match x,y`, `pk=1...`, `sh=` 10-20.
+  **declash14** (2026-12-03, owner's UART log `logs/devttyACM0_2026_12_03.10.31.04.979.txt`
+  with declash13: "Addams white but not everywhere, MM head white but blinks"). The log said:
+  (1) MM: Willy's shape IS matched (`i7 -> match x,104`, standing and walking), but every
+  ~10th frame line()'s check of a match on the live screen fails (`pk=1229` / `2119`) and the
+  whole shape is dropped for that frame -> the head's top rows red for a frame = the blink.
+  Also `sh=48`: the shape table is full and churns (`[DCL]` 50 learns in 500 frames, partial
+  Willys 8x11, 6x8, 8x14 learnt as "clean" shapes: the frame end catches him part-drawn on the
+  board, which the host never showed). Fix: the check is per row (`Match::fit` bitmask,
+  `bad` count), a match stays while at most 1/kMatchBad (a quarter) of its rows are off, and
+  only the fitting rows paint; a moved sprite still fails (13 of 16 rows off on the host).
+  `[DCM] pk=` now prints `ok:bad` per match. (2) Addams: Gomez got the weak wall colour
+  (`win=2w`, red cellar) with `hero=15` fresh, because a red game-painted 124 px sprite
+  (hero-sized) was about and `sizedDecided` blocked the hero fallback. Now `heroAuto` (the
+  hero's white came from the never-painted rule): every uncoloured hero-sized sprite is white
+  regardless of other coloured sprites (skeletons too). Regression host-clean (7 recipes).
+  `debug/DVp2w-declash14-1.1.4` (build Dec 3 10:41:55, trace still in): **hw-ok 2026-12-03**
+  (owner: "MM does not blink, Addams white everywhere"). Its log (same file, second session):
+  Willy's rejected fits have 6-9 rows off (a moved sprite - right to reject), the rest 1:0;
+  the shape churn remains (`[DCL]` 40-100 per 500 frames in MM, table full at 48; partial
+  Willys learnt as clean shapes at the frame end - the host learns 18 in a whole run). OPEN:
+  why the board's frame end sees part-drawn sprites; harmless so far (a matched shape refreshes
+  its `seen`, the churn evicts the idle ones). `build-all/DVp2w` reconfigured with
+  `-DDECLASH_TRACE=OFF` afterwards.
 - **Video > Remaster** (host): Scale2x + 5 light/shade tones in host present().
 - **Video > Remaster = Tones on the board** (2026-12-02, host-checked, NOT hw-tested; test ELF
   `debug/DVp2w-remaster1-1.1.4`): `src/speccy/video/Remaster.cpp`, Config::host_remaster = 3

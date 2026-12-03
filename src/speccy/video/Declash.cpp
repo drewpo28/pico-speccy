@@ -26,6 +26,23 @@
 #include <ctime>
 extern uint32_t host_presented;
 #endif
+// DECLASH_TRACE (cmake/trace.cmake): the shape matcher, one short line when its result
+// changes ([DCM]) and one per shape learnt ([DCL]). The host prints them under
+// PICOSPECCY_DCM=1.
+#ifndef DECLASH_TRACE
+#define DECLASH_TRACE 0
+#endif
+#if DECLASH_TRACE
+#include "app/Debug.h"
+#define DCM_LOG(...) Debug::log(__VA_ARGS__)
+#define DCM_ON 1
+#elif HOST_BUILD
+#define DCM_LOG(...) do { fprintf(stderr, __VA_ARGS__); fputc('\n', stderr); } while (0)
+#define DCM_ON (getenv("PICOSPECCY_DCM") != nullptr)
+#else
+#define DCM_LOG(...) ((void)0)
+#define DCM_ON 0
+#endif
 
 namespace Declash {
 namespace {
@@ -37,9 +54,11 @@ constexpr uint16_t kSlow = 150;       // frames: pixels added to the background 
 constexpr int kSceneCells = 300;      // cells changed within kSceneWin frames = new screen
 constexpr uint16_t kSceneWin = 16;
 constexpr int kBusyCells = 24;        // cells changed in one frame: a screen still being drawn
+constexpr int kBusyWin = 96;          //   ... and different cells changed within kQuick frames
 constexpr uint16_t kSettleMax = 200;  // frames: the longest a new screen counts as being drawn
 constexpr uint16_t kHeroKeep = 1500;  // frames: the main sprite's colour outlives a new screen
                                       //   or a long rest (30 s)
+constexpr uint8_t kHeroMoves = 3;     // frames the hero candidate's box must move in
 constexpr uint16_t kHoldWin = 3;      // frames a sprite cell keeps its ink while the game has
                                       //   the sprite erased (erase and draw in different frames)
 constexpr int kColReach = 12;         // rows: a sprite pixel column searched up and down
@@ -48,6 +67,10 @@ constexpr uint16_t kAttrRecent = 50;  // frames: an attribute the game changed l
 constexpr uint16_t kWinKeep = 6;      // frames a sprite's colour is remembered
 constexpr int kMaxComps = 64;         // sprites per frame
 constexpr uint8_t kNone = 0xFF;
+constexpr uint8_t kWeak = 0x20;       // lastWin flag: a colour taken from the scenery's ink
+constexpr uint8_t kPaint = 0x40;      // lastWin flag: a colour the game painted a cell of the sprite in
+constexpr uint8_t kAuto = 0x10;       // lastWin flag: white given to a sprite the game never paints
+constexpr uint8_t kAutoInk = 15;      // that white
 constexpr int kShapes = 48;           // sprite shapes remembered (animation frames)
 constexpr int kShapeMax = 32;         // pixels: the biggest shape, both ways
 constexpr int kMatches = 4;           // sprites per frame drawn from a remembered shape
@@ -64,14 +87,16 @@ struct Shape {
 // an OR-drawn sprite crosses solid scenery (Willy's head in the ledge's solid rows).
 struct Match {
     int16_t x, y;
-    uint8_t h, ok, pad[2];            // ok: line() checked it on the live screen, 1 fits, 2 not
+    uint8_t h, ok, bad, pad;          // ok: line() checked it on the live screen, 1 fits, 2 not;
+    uint32_t fit;                     //   bad = rows that did not, fit = bit r: row r fits
     uint32_t row[kShapeMax];
 };
+constexpr int kMatchBad = 4;          // a match may have 1/kMatchBad of its rows off the live screen
 
 struct Cell {
     uint8_t prev[8], bg[8];
     uint8_t prevAttr, bgAttr;
-    uint8_t bgKnown, lastWin;         // lastWin: ink index, kNone = none
+    uint8_t bgKnown, lastWin;         // lastWin: ink index | kWeak (from the scenery's ink), kNone = none
     uint16_t stable, changedAt, attrAt, lastWinAt;
     uint8_t fixInk, restore;          // decisions for line(): ink or kNone, 0/1
     uint8_t quick;                    // changed while a new screen was being drawn, not learnt since
@@ -94,9 +119,15 @@ struct State {
     uint32_t inSprite[kRows];         // per cell row: active, or a cell of a decided sprite
     uint16_t votes[kMaxComps][8];
     uint16_t lastVotes[kMaxComps][16];
+    uint16_t bgVotes[kMaxComps][8];   // the ink of the cells the sprite shares with scenery
+    uint16_t weakVotes[kMaxComps][8]; // a scenery-derived colour remembered around
     uint8_t compCells[kMaxComps];
     uint8_t hasAlone[kMaxComps];
     int8_t winInk[kMaxComps];
+    uint8_t winWeak[kMaxComps];       // winInk came from the scenery's ink
+    uint8_t painted[kMaxComps];       // a cell of it holds a colour of its own (see the votes)
+    uint8_t paintMem[kMaxComps];      // a colour remembered about it was painted once
+    uint8_t autoMem[kMaxComps];       // the white of a never-painted sprite is remembered about it
     uint16_t compPix[kMaxComps];
     int16_t box[kMaxComps][4];        // shapes(): foreground box x0, y0, x1, y1
     uint8_t boxBg[kMaxComps];         // shapes(): a cell of it has background pixels
@@ -112,7 +143,10 @@ struct State {
     // The biggest sprite with a colour lately (the player, mostly): a sprite on a new
     // screen with nothing to vote yet (it entered over the scenery) takes its colour.
     uint8_t heroInk;
+    uint8_t heroAuto;                 // heroInk is the white of a never-painted sprite
     uint16_t heroPix, heroAt;
+    int16_t heroBox[4];               // the last candidate's box: the hero must move (an
+    uint8_t heroMoves;                //   animated title skull or score stays put)
     // Sprite colours by cell content: a screen restored whole (a password box or a
     // menu closed, Dizzy 7) gets them back where a cell is exactly as it was.
     Mem mem[kMems];
@@ -126,6 +160,12 @@ inline const uint8_t* bmpAt(const uint8_t* scr, int y, int col) {
 }
 inline int inkIndex(uint8_t a) { return (a & 7) | ((a & 0x40) ? 8 : 0); }
 inline uint8_t spread(uint8_t b) { return (uint8_t)(b | (b << 1) | (b >> 1)); }
+// The cell remembers a sprite's colour: given lately, or the cell has not changed since
+// (a sprite resting, baked into the background, keeps its colour for when it moves on).
+inline bool winValid(const Cell& c, uint16_t f) {
+    return c.lastWin != kNone &&
+           ((uint16_t)(f - c.lastWinAt) <= kWinKeep || (int16_t)(c.changedAt - c.lastWinAt) <= 0);
+}
 
 // Foreground of pixel row y (0..191) in column col: set now, not in the background.
 inline uint8_t fgAt(const State& s, const uint8_t* scr, int y, int col) {
@@ -230,7 +270,32 @@ void remember(State& s, const Shape& t) {
         if (slot < 0 || age > oldest) { slot = q; oldest = age; }
     }
     s.shape[slot] = t;
+    if (DCM_ON) DCM_LOG("[DCL] f=%u slot %d ink %d %dx%d", s.frame, slot, t.ink, t.w, t.h);
 }
+
+#if DECLASH_TRACE || HOST_BUILD
+// [DCM] once per change: f = frame, sh = shapes known, pk = last frame's matches as
+// line() checked them (1 fits, 2 not, 0 unchecked), ns = sprites searched this frame,
+// m = matches, then the first searched sprite: box, ink, clean (learnt) and the result.
+struct DcmStat { int sh, ns, m, srchK, pix, x0, y0, w, h, ink, best, bx, by, stale; uint8_t pk[kMatches], pb[kMatches]; } s_dcm;
+void dcmFlush(const State& s) {
+    static DcmStat last;
+    static uint16_t lastAt;
+    // The board logs a change of outcome, not of place (a walking sprite moves every frame).
+    const bool same = s_dcm.sh == last.sh && s_dcm.ns == last.ns && s_dcm.m == last.m && s_dcm.ink == last.ink &&
+        (s_dcm.best >= 0) == (last.best >= 0) && s_dcm.stale == last.stale && !memcmp(s_dcm.pk, last.pk, sizeof last.pk) &&
+        !memcmp(s_dcm.pb, last.pb, sizeof last.pb);
+    if (same && (uint16_t)(s.frame - lastAt) < 250) return;
+    last = s_dcm; lastAt = s.frame;
+    DCM_LOG("[DCM] f=%u sh=%d pk=%d:%d,%d:%d,%d:%d,%d:%d ns=%d m=%d k%d %d,%d %dx%d i%d p%d -> %s %d,%d%s", s.frame, s_dcm.sh,
+            s_dcm.pk[0], s_dcm.pb[0], s_dcm.pk[1], s_dcm.pb[1], s_dcm.pk[2], s_dcm.pb[2], s_dcm.pk[3], s_dcm.pb[3],
+            s_dcm.ns, s_dcm.m, s_dcm.srchK, s_dcm.x0, s_dcm.y0,
+            s_dcm.w, s_dcm.h, s_dcm.ink, s_dcm.pix, s_dcm.best >= 0 ? "match" : "none", s_dcm.bx, s_dcm.by, s_dcm.stale ? " stale" : "");
+}
+#define DCM_STAT(x) (x)
+#else
+#define DCM_STAT(x) ((void)0)
+#endif
 
 uint32_t cellHash(const Cell& c) {
     uint32_t h = 2166136261u;
@@ -264,6 +329,13 @@ void memRestore(State& s) {
         if (cellHash(c) != m.hash) continue;
         c.lastWin = m.ink;
         c.lastWinAt = s.frame;
+#if HOST_BUILD
+        if (getenv("PICOSPECCY_DCLOG")) {
+            fprintf(stderr, "  memRestore cell %d,%d ink=%d recorded f=%u attr=%02x bg=", m.cell % kCols, m.cell / kCols, m.ink, m.at, c.prevAttr);
+            for (int r = 0; r < 8; r++) fprintf(stderr, "%02x", c.prev[r]);
+            fprintf(stderr, "\n");
+        }
+#endif
     }
 }
 
@@ -277,19 +349,15 @@ unsigned g_nSearch, g_nCand, g_nScr, g_nComp;
 #else
 #define DCNT(x) ((void)0)
 #endif
-void shapes(State& s, const uint8_t* scr, int nComps) {
-    memcpy(s.prev, s.match, sizeof s.match);
-    s.nPrev = s.nMatch;
-    s.nMatch = 0;
-    const uint16_t f = s.frame;
-    // Every sprite's foreground box in one pass over the cells.
+// Every sprite's foreground box in one pass over the cells.
+void boxes(State& s, const uint8_t* scr, int nComps) {
     for (int k = 0; k < nComps; k++) {
         s.box[k][0] = 256; s.box[k][1] = 192; s.box[k][2] = -1; s.box[k][3] = -1;
         s.boxBg[k] = 0;
     }
     for (int i = 0; i < kCells; i++) {
         const int k = s.comp[i];
-        if (k < 0 || s.winInk[k] < 0 || s.compCells[k] > kMaxSprite) continue;
+        if (k < 0 || s.compCells[k] > kMaxSprite) continue;
         const Cell& c = s.cell[i];
         const int col = i % kCols, cy = (i / kCols) * 8, cx = col * 8;
         int16_t* b = s.box[k];
@@ -304,6 +372,19 @@ void shapes(State& s, const uint8_t* scr, int nComps) {
             if (rr > b[2]) b[2] = (int16_t)rr;
         }
     }
+}
+
+void shapes(State& s, const uint8_t* scr, int nComps) {
+    memcpy(s.prev, s.match, sizeof s.match);
+    s.nPrev = s.nMatch;
+    s.nMatch = 0;
+    const uint16_t f = s.frame;
+#if DECLASH_TRACE || HOST_BUILD
+    memset(&s_dcm, 0, sizeof s_dcm);
+    s_dcm.srchK = s_dcm.best = -1; s_dcm.ink = -1;
+    for (int q = 0; q < kMatches; q++) { s_dcm.pk[q] = q < s.nPrev ? s.prev[q].ok : 9; s_dcm.pb[q] = q < s.nPrev ? s.prev[q].bad : 0; }
+    for (int q = 0; q < kShapes; q++) s_dcm.sh += s.shape[q].seen != 0;
+#endif
     for (int k = 0; k < nComps; k++) {
         if (s.winInk[k] < 0 || s.compCells[k] > kMaxSprite) continue;
         DCNT(g_nComp++);
@@ -401,6 +482,13 @@ void shapes(State& s, const uint8_t* scr, int nComps) {
             fprintf(stderr, "\n");
         }
 #endif
+#if DECLASH_TRACE || HOST_BUILD
+        s_dcm.ns++;
+        if (s.compPix[k] > s_dcm.pix) {    // the biggest sprite searched: the hero, mostly
+            s_dcm.srchK = k; s_dcm.pix = s.compPix[k]; s_dcm.x0 = x0; s_dcm.y0 = y0; s_dcm.w = fw; s_dcm.h = fh;
+            s_dcm.ink = ink; s_dcm.best = best; s_dcm.bx = bx; s_dcm.by = by; s_dcm.stale = 0;
+        }
+#endif
         if (best < 0) {
             // The game may have drawn a frame whose shape is not known yet, or caught
             // between two: last frame's match over this sprite, if it still fits (line()
@@ -410,6 +498,7 @@ void shapes(State& s, const uint8_t* scr, int nComps) {
                 if (o.x <= x1 && o.x + 32 > x0 && o.y <= y1 && o.y + o.h > y0) {
                     s.match[s.nMatch] = o;
                     s.match[s.nMatch++].ok = 0;
+                    DCM_STAT(s_dcm.stale = s_dcm.srchK == k ? 1 : s_dcm.stale);
                     break;
                 }
             }
@@ -421,6 +510,10 @@ void shapes(State& s, const uint8_t* scr, int nComps) {
         m.x = (int16_t)bx; m.y = (int16_t)by; m.h = t.h; m.ok = 0;
         memcpy(m.row, t.row, t.h * 4);
     }
+#if DECLASH_TRACE || HOST_BUILD
+    s_dcm.m = s.nMatch;
+    if (DCM_ON) dcmFlush(s);
+#endif
 }
 
 }  // namespace
@@ -452,8 +545,21 @@ bool frameEnd(const uint8_t* scr, bool classic) {
     }
     State& s = *s_st;
     const uint16_t f = ++s.frame;
+#if HOST_BUILD
+    // PICOSPECCY_DCLAG=1: analyse last frame's screen while line() draws this one, the
+    // board's worst case (its decisions are a frame old against the beam; a game that
+    // copies its buffer across the frame end shows the beam a moved sprite).
+    static const bool dLag = getenv("PICOSPECCY_DCLAG") != nullptr;
+    static uint8_t* lag = nullptr;
+    if (dLag) {
+        if (!lag) { lag = (uint8_t*)malloc(6912 * 2); memcpy(lag + 6912, scr, 6912); }
+        memcpy(lag, lag + 6912, 6912);     // last frame's screen
+        memcpy(lag + 6912, scr, 6912);     // this one, for the next call
+        scr = lag;
+    }
+#endif
 
-    int recent = 0, now = 0;
+    int recent = 0, now = 0, recent8 = 0;
     for (int i = 0; i < kCells; i++) {
         Cell& c = s.cell[i];
         const int y0 = (i / kCols) * 8, col = i % kCols;
@@ -463,6 +569,8 @@ bool frameEnd(const uint8_t* scr, bool classic) {
         s.attr[i] = a;
         if (a != c.prevAttr) c.attrAt = f;
         if (memcmp(cur, c.prev, 8) || a != c.prevAttr) {
+            // A colour kept through a rest starts its kWinKeep now.
+            if (winValid(c, f)) c.lastWinAt = f;
             c.changedAt = f;
             c.stable = 0;
             memcpy(c.prev, cur, 8);
@@ -474,13 +582,18 @@ bool frameEnd(const uint8_t* scr, bool classic) {
         // make another one kSceneWin frames later.
         const uint16_t age = (uint16_t)(f - c.changedAt);
         if (age < kSceneWin && age < (uint16_t)(f - s.sceneAt)) recent++;
+        if (age < kQuick) recent8++;
         if (c.changedAt == f) now++;
     }
     // A new screen: many cells changed lately, some of them in this very frame (not the
     // tail of the drawing that made the last one).
     const bool scene = recent >= kSceneCells && now >= kBusyCells && (uint16_t)(f - s.sceneAt) >= kSceneWin;
     if (scene) s.sceneAt = f;
-    if (now >= kBusyCells) s.busyAt = f;
+    // Still being drawn: many cells changed this frame AND many different ones in the
+    // last kQuick frames. Sprites alone touch the same few cells again and again (three
+    // of them in The Addams Family: 24-38 a frame, 25-62 in 8 frames; a room drawn over
+    // ~15 frames in Treasure Island Dizzy: 20-60 a frame, 160-500 in 8).
+    if (now >= kBusyCells && recent8 >= kBusyWin) s.busyAt = f;
     // A screen drawn over many frames (a room, a title): until the drawing stops for
     // kQuick frames every cell learns quickly (else the parts drawn after the reset
     // count as pixels added, kSlow, and all of the scenery is "sprites"), and nothing
@@ -548,10 +661,13 @@ bool frameEnd(const uint8_t* scr, bool classic) {
             s.comp[root] = (int8_t)k;
             memset(s.votes[k], 0, sizeof s.votes[k]);
             memset(s.lastVotes[k], 0, sizeof s.lastVotes[k]);
+            memset(s.bgVotes[k], 0, sizeof s.bgVotes[k]);
+            memset(s.weakVotes[k], 0, sizeof s.weakVotes[k]);
             s.compCells[k] = 0;
             s.compPix[k] = 0;
             s.compNew[k] = 0;
             s.hasAlone[k] = 0;
+            s.painted[k] = s.paintMem[k] = s.autoMem[k] = 0;
             s.winInk[k] = -1;
         }
         s.comp[i] = s.comp[root];
@@ -567,15 +683,25 @@ bool frameEnd(const uint8_t* scr, bool classic) {
         int n = 0;
         for (int r = 0; r < 8; r++) n += __builtin_popcount(fgAt(s, scr, y0 + r, col));
         s.compPix[k] = (uint16_t)(s.compPix[k] + n);
-        if (c.lastWin == kNone || (uint16_t)(f - c.lastWinAt) > kWinKeep) s.compNew[k] = 1;
+        if (!winValid(c, f)) s.compNew[k] = 1;
         bool bgEmpty = true;
         for (int r = 0; r < 8; r++) if (c.bg[r]) { bgEmpty = false; break; }
         if (c.bgKnown && bgEmpty) {
             // An empty cell in the ink of the scenery next to it (the red around a tree
             // trunk) says little about the sprite: a quarter.
-            int w = (uint16_t)(f - c.attrAt) < kAttrRecent ? n * 8 : sceneryInk(s, i) ? n / 4 : n;
+            const bool recent = (uint16_t)(f - c.attrAt) < kAttrRecent;
+            const bool scenery = !recent && sceneryInk(s, i);
+            int w = recent ? n * 8 : scenery ? n / 4 : n;
             s.votes[k][s.attr[i] & 7] += (uint16_t)w;
+            // The sprite's own colour: painted lately, or an empty cell in a colour the
+            // scenery around does not have (Harry's yellow between green platforms).
+            if (!scenery) s.painted[k] = 1;
             s.hasAlone[k] = 1;
+        } else if (c.bgKnown) {
+            // Shared with the scenery: the scenery's ink, the sprite's too when it has no
+            // other colour anywhere (a game that never paints for its sprites: The Addams
+            // Family, where Gomez starts in the white cells and walks into the green).
+            s.bgVotes[k][s.attr[i] & 7] += (uint16_t)n;
         }
         // This cell or a 4-neighbour (the sprite moved by up to a cell) remembers a colour.
         const int nb[5] = {i, col > 0 ? i - 1 : -1, col + 1 < kCols ? i + 1 : -1,
@@ -583,9 +709,14 @@ bool frameEnd(const uint8_t* scr, bool classic) {
         for (int j : nb) {
             if (j < 0) continue;
             const Cell& o = s.cell[j];
-            if (o.lastWin != kNone && (uint16_t)(f - o.lastWinAt) <= kWinKeep) {
-                s.lastVotes[k][o.lastWin & 15] += (uint16_t)n;
-                s.votes[k][o.lastWin & 7] += (uint16_t)(n * 4);
+            if (winValid(o, f)) {
+                if (o.lastWin & kWeak) s.weakVotes[k][o.lastWin & 7] += (uint16_t)n;
+                else {
+                    s.lastVotes[k][o.lastWin & 15] += (uint16_t)n;
+                    s.votes[k][o.lastWin & 7] += (uint16_t)(n * 4);
+                    if (o.lastWin & kPaint) s.paintMem[k] = 1;
+                    if (o.lastWin & kAuto) s.autoMem[k] = 1;
+                }
                 break;
             }
         }
@@ -603,6 +734,16 @@ bool frameEnd(const uint8_t* scr, bool classic) {
         if (!hasLast && s.votes[k][best] < 4 && s.votes[k][best] * 4 < s.compPix[k]) continue;
         s.winInk[k] = (int8_t)best;   // bright from a voting cell of that ink, below
         if (hasLast && (lb & 7) == best) s.winInk[k] = (int8_t)lb;
+    }
+    // A sprite the game never paints a cell for has no colour of its own: the empty
+    // cells it crosses only say what the region's attribute is - the scenery's own ink
+    // (The Addams Family: Gomez green in the garden, white in the hall, red in the
+    // cellar). Such a sprite, once it moves into cells nobody coloured, is white for
+    // good, and the white is remembered as such (kAuto), so a rest does not hand it
+    // back to the region.
+    for (int k = 0; k < nComps && !s.settling; k++) {
+        if (s.winInk[k] < 0 || s.painted[k] || s.paintMem[k] || s.compCells[k] > kMaxSprite) continue;
+        if (s.compNew[k] || s.autoMem[k]) s.winInk[k] = (int8_t)kAutoInk;
     }
 #if HOST_BUILD
     static const char* dlog = getenv("PICOSPECCY_DCLOG");
@@ -622,7 +763,7 @@ bool frameEnd(const uint8_t* scr, bool classic) {
                     fprintf(stderr, "\n");
                 }
             }
-            fprintf(stderr, "[DC] f=%u p=%u scene=%d recent=%d now=%d settle=%d comps=%d\n", f, host_presented, (int)scene, recent, now, (int)s.settling, nComps);
+            fprintf(stderr, "[DC] f=%u p=%u scene=%d recent=%d now=%d r8=%d settle=%d comps=%d\n", f, host_presented, (int)scene, recent, now, recent8, (int)s.settling, nComps);
             for (int k = 0; k < nComps; k++) {
                 if (s.compCells[k] < 2) continue;
                 int c0 = -1;
@@ -632,6 +773,10 @@ bool frameEnd(const uint8_t* scr, bool classic) {
                 for (int q = 0; q < 8; q++) fprintf(stderr, "%u ", s.votes[k][q]);
                 fprintf(stderr, " last=");
                 for (int q = 0; q < 16; q++) if (s.lastVotes[k][q]) fprintf(stderr, "%d:%u ", q, s.lastVotes[k][q]);
+                fprintf(stderr, " weak=");
+                for (int q = 0; q < 8; q++) if (s.weakVotes[k][q]) fprintf(stderr, "%d:%u ", q, s.weakVotes[k][q]);
+                fprintf(stderr, " bg=");
+                for (int q = 0; q < 8; q++) if (s.bgVotes[k][q]) fprintf(stderr, "%d:%u ", q, s.bgVotes[k][q]);
                 fprintf(stderr, "\n");
             }
         }
@@ -650,6 +795,7 @@ bool frameEnd(const uint8_t* scr, bool classic) {
     // empty cell to stand in, no colour remembered nearby - it entered over the scenery)
     // that is about the size of the last biggest moving coloured sprite takes its colour.
     // One per frame, and only while no coloured sprite of that size is about.
+    if (!s.settling && nComps) boxes(s, scr, nComps);
     if (!s.settling && nComps) {
         const bool heroFresh = s.heroInk != kNone && (uint16_t)(f - s.heroAt) < kHeroKeep;
         auto heroSized = [&](int k) {
@@ -668,19 +814,83 @@ bool frameEnd(const uint8_t* scr, bool classic) {
                 if (cand < 0 || d < abs((int)s.compPix[cand] - (int)s.heroPix)) cand = k;
             }
         }
-        if (cand >= 0 && !sizedDecided) {
+        // A never-painted hero (white by the rule): every uncoloured sprite of its size is
+        // white too, whatever coloured sprite is about (Addams: Gomez took the cellar wall's
+        // red while a red-painted 124 px sprite was on the screen; the skeletons likewise).
+        if (heroFresh && s.heroAuto) {
+            for (int k = 0; k < nComps; k++)
+                if (s.winInk[k] < 0 && heroSized(k)) s.winInk[k] = (int8_t)kAutoInk;
+        } else if (cand >= 0 && !sizedDecided) {
             s.winInk[cand] = (int8_t)s.heroInk;
 #if HOST_BUILD
             if (dlog) fprintf(stderr, "  hero -> k%d ink=%d pix=%u (hero pix=%u)\n", cand, s.heroInk, s.compPix[cand], s.heroPix);
 #endif
         }
         if (big >= 0 && s.compPix[big] >= 16) {
-            s.heroInk = (uint8_t)s.winInk[big];
-            s.heroPix = s.compPix[big];
-            s.heroAt = f;
+            // Only once it has been seen walking: its box, in the place of the last
+            // candidate's, with another corner (the animated skull on the Addams Family
+            // title stays put and made Gomez green).
+            const int16_t* b = s.box[big];
+            const bool same = b[0] <= s.heroBox[2] && b[2] >= s.heroBox[0] && b[1] <= s.heroBox[3] && b[3] >= s.heroBox[1];
+            const bool moved = same && (b[0] != s.heroBox[0] || b[1] != s.heroBox[1]);
+            s.heroMoves = !same ? 0 : moved ? (uint8_t)(s.heroMoves < 8 ? s.heroMoves + 1 : 8) : (uint8_t)(s.heroMoves ? s.heroMoves - 1 : 0);
+            memcpy(s.heroBox, b, sizeof s.heroBox);
+            if (s.heroMoves >= kHeroMoves) {
+                s.heroInk = (uint8_t)s.winInk[big];
+                s.heroAuto = s.winInk[big] == kAutoInk && !s.painted[big] && !s.paintMem[big];
+                s.heroPix = s.compPix[big];
+                s.heroAt = f;
+            }
         }
     }
+    // No colour anywhere else: the ink of the scenery cells the sprite is in, or the one
+    // such colour it had lately (x4). A weak colour: it never outranks a vote, a real
+    // memory or the hero, and only a sprite-sized component takes one (Dizzy 7: the
+    // one-cell fragments of Dizzy drawn with a new room took the ground's yellow and the
+    // next frame's Dizzy borrowed it from them).
+    memset(s.winWeak, 0, sizeof s.winWeak);
+    for (int k = 0; k < nComps && !s.settling; k++) {
+        if (s.winInk[k] >= 0 || s.compCells[k] > kMaxSprite || s.compCells[k] < 2 || s.compPix[k] < kSearchMin) continue;
+        int best = -1, bv = 0;
+        for (int q = 0; q < 8; q++) {
+            const int v = s.bgVotes[k][q] + s.weakVotes[k][q] * 4;
+            if (v > bv) { best = q; bv = v; }
+        }
+        if (best < 0) continue;
+        s.winInk[k] = (int8_t)best;
+        s.winWeak[k] = 1;
+        for (int i = 0; i < kCells; i++)
+            if (s.comp[i] == k && (s.attr[i] & 7) == best && (s.attr[i] & 0x40)) { s.winInk[k] = (int8_t)(best | 8); break; }
+    }
 
+#if DECLASH_TRACE || HOST_BUILD
+    // [DCH] on a change: the biggest sprite's colour and the evidence behind it.
+    if (DCM_ON) {
+        static int lastWin = -2, lastBig = -2, lastSettle = -1, lastHero = -1;
+        static uint16_t lastAt;
+        int big = -1;
+        for (int k = 0; k < nComps; k++)
+            if (s.compCells[k] <= kMaxSprite && s.compPix[k] >= kSearchMin && (big < 0 || s.compPix[k] > s.compPix[big])) big = k;
+        const int win = big < 0 ? -2 : s.winInk[big] | (s.winWeak[big] ? 0x20 : 0);
+        if (win != lastWin || (big < 0) != (lastBig < 0) || (int)s.settling != lastSettle || s.heroInk != lastHero ||
+            (uint16_t)(f - lastAt) >= 250) {
+            lastWin = win; lastBig = big; lastSettle = s.settling; lastHero = s.heroInk; lastAt = f;
+            if (big < 0) {
+                DCM_LOG("[DCH] f=%u no sprite settle=%d now=%d r8=%d hero=%d", f, (int)s.settling, now, recent8, s.heroInk);
+            } else {
+                int c0 = 0, lb = 0, bb = 0;
+                for (int i = 0; i < kCells; i++) if (s.comp[i] == big) { c0 = i; break; }
+                for (int q = 1; q < 16; q++) if (s.lastVotes[big][q] > s.lastVotes[big][lb]) lb = q;
+                for (int q = 1; q < 8; q++) if (s.bgVotes[big][q] > s.bgVotes[big][bb]) bb = q;
+                DCM_LOG("[DCH] f=%u k%d %d,%d cells=%d pix=%d win=%d%s v=%u,%u,%u,%u,%u,%u,%u,%u last=%d:%u bg=%d:%u new=%d alone=%d settle=%d now=%d r8=%d hero=%d",
+                        f, big, c0 % kCols, c0 / kCols, s.compCells[big], s.compPix[big], s.winInk[big], s.winWeak[big] ? "w" : "",
+                        s.votes[big][0], s.votes[big][1], s.votes[big][2], s.votes[big][3], s.votes[big][4], s.votes[big][5],
+                        s.votes[big][6], s.votes[big][7], lb, s.lastVotes[big][lb], bb, s.bgVotes[big][bb], s.compNew[big],
+                        s.hasAlone[big], (int)s.settling, now, recent8, s.heroInk);
+            }
+        }
+    }
+#endif
     // Decisions.
     uint32_t fixed = 0;
     memset(s.active, 0, sizeof s.active);
@@ -692,9 +902,10 @@ bool frameEnd(const uint8_t* scr, bool classic) {
         const int row = i / kCols, col = i % kCols;
         if (k >= 0 && s.winInk[k] >= 0) {
             const int ink = s.winInk[k];
-            c.lastWin = (uint8_t)ink;
+            c.lastWin = (uint8_t)(ink | (s.winWeak[k] ? kWeak
+                                   : ((s.painted[k] || s.paintMem[k]) ? kPaint : ink == kAutoInk ? kAuto : 0)));
             c.lastWinAt = f;
-            memRecord(s, i, (uint8_t)ink);
+            if (!s.winWeak[k]) memRecord(s, i, (uint8_t)ink);
             // Kept even where the attribute is the sprite's own now: line() compares
             // with the attribute it draws with, and a game may repaint the cell every
             // frame (Chuckie Egg: Harry's and the ladder's colours by turns on a ladder).
@@ -704,7 +915,7 @@ bool frameEnd(const uint8_t* scr, bool classic) {
             // The sprite was here a moment ago: the game erases it in one frame and draws
             // it in a later one, so this frame end may have caught it away. line() paints
             // only the pixels the frame shows as foreground.
-            c.fixInk = c.lastWin;
+            c.fixInk = (uint8_t)(c.lastWin & 15);
         }
         // A cell with no sprite pixels of its own still belongs to the sprite's colour
         // box when a neighbour in the same attribute has some.
@@ -841,12 +1052,18 @@ void line(uint8_t* row, const uint8_t* scr, int y) {
             if (r < 0 || r >= m.h || sh <= -8 || sh >= 32 || !m.row[r]) continue;
             // Found at the last frame end: the game may have moved the sprite since. Use
             // it only if every pixel of it is on the screen being drawn.
+            // Row by row: a row the game has not drawn yet (or has erased already) at the
+            // beam's moment does not spoil the rest, up to a quarter of them (Willy's head
+            // blinked on the board: a row off every ~10th frame, the shape dropped whole).
             if (!m.ok) {
-                m.ok = 1;
-                for (int rr = 0; rr < m.h && m.ok == 1; rr++)
-                    if (m.row[rr] & ~bits32(s, scr, m.y + rr, m.x, -1)) m.ok = 2;
+                m.fit = 0; m.bad = 0;
+                for (int rr = 0; rr < m.h; rr++) {
+                    if (m.row[rr] & ~bits32(s, scr, m.y + rr, m.x, -1)) m.bad++;
+                    else m.fit |= 1u << rr;
+                }
+                m.ok = m.bad * kMatchBad <= m.h ? 1 : 2;
             }
-            if (m.ok != 1) continue;
+            if (m.ok != 1 || !((m.fit >> r) & 1)) continue;
             const uint32_t sr = m.row[r];
             const uint32_t sp = (0xFFFFFFFFu >> __builtin_clz(sr)) & ~((1u << __builtin_ctz(sr)) - 1);
             shape |= (uint8_t)((((uint64_t)sr) << 8) >> (32 - sh));
