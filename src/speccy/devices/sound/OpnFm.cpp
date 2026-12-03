@@ -42,6 +42,10 @@ Deliberate differences from fm.cpp, all of them size or platform driven:
 // queue). Re-tested flash-resident on DVp2: no audible difference. If it ever
 // costs frames again, an OPN write queue like the OPL one is the first lever.
 // Compiled at -O2 (see CMakeLists).
+// 2026-12-03 (TheLink dragon, both chips ~10 of 12 operators audible): the hot
+// path in SRAM (+4.5 KB) bought ~250 us a frame over flash, invisible on hw
+// (owner) — it stays here. The arithmetic was the lever: per-algorithm channel
+// templates + EG-skip, -36..42% M33 instructions, output bit-identical.
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -99,27 +103,6 @@ Deliberate differences from fm.cpp, all of them size or platform driven:
 bool OpnFm::tablesReady() { return FmTab::ready(); }
 
 OpnFm* opnfm[2] = { nullptr, nullptr };
-
-// One operator's contribution, fm.cpp's op_calc with the tl_tab fetch expanded.
-static inline int op_out(uint32_t p) {
-    if (p >= TL_TAB_LEN) return 0;
-    const uint32_t q = p >> 1;
-    const int v = (int)(((uint32_t)s_tl_base[q & 255] << 2) >> (q >> 8));
-    return (p & 1) ? -v : v;
-}
-
-static inline int op_calc(uint32_t phase, unsigned int env, int pm) {
-    const uint32_t p = (env << 3) +
-        s_sin_tab[(((int)((phase & ~FREQ_MASK) + (pm << 15))) >> FREQ_SH) & SIN_MASK];
-    return op_out(p);
-}
-
-// Slot 1 only: its phase modulation input is its own feedback, already shifted.
-static inline int op_calc1(uint32_t phase, unsigned int env, int pm) {
-    const uint32_t p = (env << 3) +
-        s_sin_tab[(((int)((phase & ~FREQ_MASK) + pm)) >> FREQ_SH) & SIN_MASK];
-    return op_out(p);
-}
 
 // ── constant tables (fm.cpp, verbatim) ──────────────────────────────────────
 #define SC(db) (uint32_t)((db) * (4.0 / ENV_STEP))
@@ -220,12 +203,11 @@ static const uint8_t opn_fktable[16] = {0,0,0,0,0,0,0,1,2,3,3,3,3,3,3,3};
 
 OpnFm::OpnFm() {
     memset(&m_ch, 0, sizeof(m_ch));
-    m_m2 = m_c1 = m_c2 = m_mem = 0;
-    m_out_fm[0] = m_out_fm[1] = m_out_fm[2] = 0;
     m_clock = 3546900; m_rate = 31250;
     m_prescaler_sel = 2;
     m_fnMulQ16 = m_fnMax = m_dtScaleQ16 = 0;
     m_egTimerAdd = m_egTimer = m_egCnt = 0;
+    m_egNext = 0; m_egDirty = 1;
     m_timerStepQ16 = 0;
     m_mode = 0; m_addr = 0; m_status = 0; m_fn_h = 0;
     m_TA = m_TAC = 0; m_TB = 0; m_TBC = 0;
@@ -234,10 +216,7 @@ OpnFm::OpnFm() {
 
     FmTab::acquire();   // refcounted; false = OOM, tablesReady() reports it
 
-    for (int c = 0; c < 3; c++) {
-        setupConnection(&m_ch[c], c);
-        m_ch[c].SLOT[SLOT1].Incr = -1;
-    }
+    for (int c = 0; c < 3; c++) m_ch[c].SLOT[SLOT1].Incr = -1;
     setRates(m_clock, m_rate);
 }
 
@@ -273,6 +252,7 @@ void OpnFm::setRates(int clock, int rate) {
 
     // Every cached phase increment was derived from the old freqbase.
     for (int c = 0; c < 3; c++) m_ch[c].SLOT[SLOT1].Incr = -1;
+    m_egDirty = 1;
 }
 
 /*
@@ -311,6 +291,7 @@ void OpnFm::reset() {
 
     m_egTimer = 0;
     m_egCnt   = 0;
+    m_egDirty = 1;
     m_status  = 0;
     m_addr    = 0;
     memset(m_reg, 0, sizeof(m_reg));
@@ -386,6 +367,7 @@ void OpnFm::snapLoad(const uint8_t* in) {
 
 void OpnFm::keyOn(Chan* ch, int s) {
     Slot* slot = &ch->SLOT[s];
+    m_egDirty = 1;
     if (!slot->key) {
         slot->key   = 1;
         slot->phase = 0;                      // restart the phase generator
@@ -396,6 +378,7 @@ void OpnFm::keyOn(Chan* ch, int s) {
 
 void OpnFm::keyOff(Chan* ch, int s) {
     Slot* slot = &ch->SLOT[s];
+    m_egDirty = 1;
     if (slot->key) {
         slot->key = 0;
         if (slot->state > EG_REL) slot->state = EG_REL;
@@ -434,6 +417,7 @@ void OpnFm::timerBOver() {
 }
 
 void OpnFm::writeMode(int r, int v) {
+    m_egDirty = 1;
     switch (r) {
         case 0x21: break;                              // test
         case 0x22: break;                              // LFO — no LFO on a YM2203
@@ -457,6 +441,7 @@ void OpnFm::writeMode(int r, int v) {
 void OpnFm::writeReg(int r, int v) {
     const uint8_t c = OPN_CHAN(r);
     if (c == 3) return;                                // 0xX3, 0xX7, 0xXB, 0xXF
+    m_egDirty = 1;
 
     Chan* ch = &m_ch[c];
     Slot* slot = &ch->SLOT[OPN_SLOT(r)];
@@ -546,7 +531,6 @@ void OpnFm::writeReg(int r, int v) {
             const int feedback = (v >> 3) & 7;
             ch->ALGO = v & 7;
             ch->FB   = feedback ? feedback + 6 : 0;
-            setupConnection(ch, c);
             break;
         }
         case 1: break;                                  // 0xb4-0xb6: L/R/AMS/PMS — YM2612 only
@@ -566,38 +550,32 @@ int32_t OpnFm::dtVal(uint8_t dt, int kc) const {
     return (dt & 4) ? -v : v;
 }
 
-void OpnFm::setupConnection(Chan* ch, int idx) {
-    int32_t* carrier = &m_out_fm[idx];
-
-    switch (ch->ALGO) {
-    case 0:   /* M1---C1---MEM---M2---C2---OUT */
-        ch->connect1 = &m_c1;  ch->connect2 = &m_mem; ch->connect3 = &m_c2;
-        ch->mem_connect = &m_m2; break;
-    case 1:   /* M1------+-MEM---M2---C2---OUT, C1-+ */
-        ch->connect1 = &m_mem; ch->connect2 = &m_mem; ch->connect3 = &m_c2;
-        ch->mem_connect = &m_m2; break;
-    case 2:   /* M1-----------------+-C2---OUT, C1---MEM---M2-+ */
-        ch->connect1 = &m_c2;  ch->connect2 = &m_mem; ch->connect3 = &m_c2;
-        ch->mem_connect = &m_m2; break;
-    case 3:   /* M1---C1---MEM------+-C2---OUT, M2-+ */
-        ch->connect1 = &m_c1;  ch->connect2 = &m_mem; ch->connect3 = &m_c2;
-        ch->mem_connect = &m_c2; break;
-    case 4:   /* M1---C1-+-OUT, M2---C2-+ */
-        ch->connect1 = &m_c1;  ch->connect2 = carrier; ch->connect3 = &m_c2;
-        ch->mem_connect = &m_mem; break;
-    case 5:   /* +----C1----+ / M1-+-MEM---M2-+-OUT / +----C2----+ */
-        ch->connect1 = nullptr;                          // special mark
-        ch->connect2 = carrier; ch->connect3 = carrier;
-        ch->mem_connect = &m_m2; break;
-    case 6:   /* M1---C1-+, M2-+-OUT, C2-+ */
-        ch->connect1 = &m_c1;  ch->connect2 = carrier; ch->connect3 = carrier;
-        ch->mem_connect = &m_mem; break;
-    case 7:   /* all four operators straight out */
-        ch->connect1 = carrier; ch->connect2 = carrier; ch->connect3 = carrier;
-        ch->mem_connect = &m_mem; break;
-    }
-    ch->connect4 = carrier;
-}
+// The eight algorithms (fm.cpp setup_connection), as the routing of one channel's
+// pass. Signals: the M2/C1/C2/MEM modulation latches and the channel's carrier sum
+// (OUT). Per algorithm: where operator 1, operator 2 (SLOT2), operator 3 (SLOT3)
+// and the one-sample MEM delay are written; operator 4 always goes to OUT.
+// op1 = -1 marks algorithm 5, where operator 1 feeds C1, C2 and MEM at once.
+//   0: M1---C1---MEM---M2---C2---OUT          4: M1---C1-+-OUT, M2---C2-+
+//   1: M1------+-MEM---M2---C2---OUT, C1-+    5: M1 -> C1, M2(via MEM), C2 -> OUT
+//   2: M1-----------------+-C2---OUT,         6: M1---C1-+, M2-+-OUT, C2-+
+//      C1---MEM---M2-+                        7: all four operators straight out
+//   3: M1---C1---MEM------+-C2---OUT, M2-+
+// fm.cpp did this with pointers into chip members (connect1..4, mem_connect), which
+// kept every latch in memory; one template instance per algorithm keeps them in
+// registers (2026-12-03, M33 bench: bit-identical output).
+enum { S_M2, S_C1, S_C2, S_MEM, S_OUT };
+template<int A> struct OpnAlg;
+#define OPN_ALG(A, o1, o2, o3, mc) \
+    template<> struct OpnAlg<A> { enum { OP1 = o1, OP2 = o2, OP3 = o3, MEMC = mc }; };
+OPN_ALG(0, S_C1,  S_MEM, S_C2,  S_M2)
+OPN_ALG(1, S_MEM, S_MEM, S_C2,  S_M2)
+OPN_ALG(2, S_C2,  S_MEM, S_C2,  S_M2)
+OPN_ALG(3, S_C1,  S_MEM, S_C2,  S_C2)
+OPN_ALG(4, S_C1,  S_OUT, S_C2,  S_MEM)
+OPN_ALG(5, -1,    S_OUT, S_OUT, S_M2)
+OPN_ALG(6, S_C1,  S_OUT, S_OUT, S_MEM)
+OPN_ALG(7, S_OUT, S_OUT, S_OUT, S_MEM)
+#undef OPN_ALG
 
 // ── per-sample engine ───────────────────────────────────────────────────────
 
@@ -610,6 +588,7 @@ void OpnFm::refreshSlot(Slot* s, int fc, int kc) {
     s->Incr = (fc * (int)s->mul) >> 1;
 
     if (s->ksr != ksr) {
+        m_egDirty = 1;
         s->ksr = (uint8_t)ksr;
         if ((s->ar + s->ksr) < 32 + 62) {
             s->eg_sh_ar  = eg_rate_shift [s->ar + s->ksr];
@@ -638,8 +617,41 @@ void OpnFm::refreshChan(Chan* ch) {
     }
 }
 
-void OpnFm::advanceEg(Slot* slot) {
+// EG-skip: ticks from `cnt` to the next one at which this slot's walk can change
+// anything, EG_NEVER if no tick can before an outside write (which sets m_egDirty).
+// A walk acts only when (cnt & ((1 << shift) - 1)) == 0 for the current state's rate,
+// so the next acting tick is (cnt | mask) + 1. SSG-EG slots walk every tick (the
+// negate/hold logic). A rate on the all-zero increment row (select 18) never moves
+// the volume, so the slot can only act through a state test the volume already
+// passes: ATT at MIN goes to DEC, DEC with volume >= SL goes to SUS, REL at MAX
+// goes to OFF; otherwise it never acts. That covers ATT with AR = 0, which is a
+// level freeze on the chip and a real player habit (TheLink dragon, hw 2026-12-03:
+// chip0 channel 3 held in ATT walked the EG every tick, +118 insns a sample).
+#define EG_NEVER (1u << 30)
+static inline uint32_t egDist(uint8_t state, uint8_t ssg, int32_t volume, uint32_t sl,
+                              uint8_t sh, uint8_t sel, uint32_t cnt) {
+    if (state == EG_OFF) return EG_NEVER;
+    if (ssg & 0x08) return 1;
+    if (sel == 18 * RATE_STEPS) {
+        if (state == EG_ATT) return volume <= MIN_ATT_INDEX ? 1 : EG_NEVER;
+        if (state == EG_DEC) return volume >= (int32_t)sl ? 1 : EG_NEVER;
+        if (state == EG_REL) return volume >= MAX_ATT_INDEX ? 1 : EG_NEVER;
+        return EG_NEVER;                                   // SUS: += 0, clamped
+    }
+    if (state == EG_SUS && volume >= MAX_ATT_INDEX) return EG_NEVER;   // clamped at MAX
+    const uint32_t mask = (1u << sh) - 1;
+    return ((cnt | mask) + 1) - cnt;
+}
+
+uint32_t OpnFm::advanceEg(Slot* slot, bool all) {
+    uint32_t dmin = EG_NEVER;
     for (int i = 0; i < 4; i++, slot++) {
+        // A slot whose own next acting tick is still ahead changes nothing this tick
+        // (`all` = something outside the walk touched an envelope input: walk every slot).
+        if (!all) {
+            const int32_t ahead = (int32_t)(slot->eg_next - m_egCnt);
+            if (ahead > 0) { if ((uint32_t)ahead < dmin) dmin = (uint32_t)ahead; continue; }
+        }
         unsigned int swap_flag = 0;
 
         switch (slot->state) {
@@ -711,47 +723,120 @@ void OpnFm::advanceEg(Slot* slot) {
 
         slot->vol_out = out + slot->tl;
         slot->ssgn ^= swap_flag;
+
+        uint8_t sh, sel;
+        switch (slot->state) {
+        case EG_ATT: sh = slot->eg_sh_ar;  sel = slot->eg_sel_ar;  break;
+        case EG_DEC: sh = slot->eg_sh_d1r; sel = slot->eg_sel_d1r; break;
+        case EG_SUS: sh = slot->eg_sh_d2r; sel = slot->eg_sel_d2r; break;
+        case EG_REL: sh = slot->eg_sh_rr;  sel = slot->eg_sel_rr;  break;
+        default:     sh = 0; sel = 0; break;
+        }
+        const uint32_t d = egDist(slot->state, slot->ssg, slot->volume, slot->sl, sh, sel, m_egCnt);
+        slot->eg_next = m_egCnt + d;
+        if (d < dmin) dmin = d;
     }
+    return dmin;
 }
 
-void OpnFm::chanCalc(Chan* ch) {
-    m_m2 = m_c1 = m_c2 = m_mem = 0;
-    *ch->mem_connect = ch->mem_value;      // the one-sample MEM delay
+// One operator's contribution: fm.cpp's op_calc / op_calc1 with the tl_tab fetch
+// expanded, and the table pointers passed in (loaded once per gen() call instead of
+// once per operator).
+static inline __attribute__((always_inline))
+int op_out_t(const uint16_t* tl, uint32_t p) {
+    if (p >= TL_TAB_LEN) return 0;
+    const uint32_t q = p >> 1;
+    const int v = (int)(((uint32_t)tl[q & 255] << 2) >> (q >> 8));
+    return (p & 1) ? -v : v;
+}
+static inline __attribute__((always_inline))
+int op_calc_t(const uint16_t* sn, const uint16_t* tl, uint32_t phase, unsigned int env, int pm) {
+    // fm.cpp: ((phase & ~FREQ_MASK) + (pm << 15)) >> FREQ_SH. The low 16 bits of that
+    // sum are just (pm & 1) << 15 (no carry), so bits 16+ are (phase >> 16) + (pm >> 1).
+    return op_out_t(tl, (env << 3) + sn[((phase >> FREQ_SH) + (pm >> 1)) & SIN_MASK]);
+}
+static inline __attribute__((always_inline))
+int op_calc1_t(const uint16_t* sn, const uint16_t* tl, uint32_t phase, unsigned int env, int pm) {
+    return op_out_t(tl, (env << 3) + sn[(((int)((phase & ~FREQ_MASK) + pm)) >> FREQ_SH) & SIN_MASK]);
+}
+
+// One channel, one sample; returns the channel's carrier sum. Operator order and
+// every intermediate are fm.cpp's chan_calc: MEM delay in, op1 (feedback), op3,
+// op2, op4, MEM delay out, phases.
+template<int A>
+static inline __attribute__((always_inline))
+int32_t chanCalcA(OpnFm::Chan* ch, const uint16_t* sn, const uint16_t* tl) {
+    typedef OpnAlg<A> G;
+    int32_t v[5] = { 0, 0, 0, 0, 0 };
+    v[G::MEMC] = ch->mem_value;                      // the one-sample MEM delay
 
     unsigned int eg_out = ch->SLOT[SLOT1].vol_out;
     {
         int32_t out = ch->op1_out[0] + ch->op1_out[1];
-        ch->op1_out[0] = ch->op1_out[1];
-
-        if (!ch->connect1) {
-            m_mem = m_c1 = m_c2 = ch->op1_out[0];    // algorithm 5
-        } else {
-            *ch->connect1 += ch->op1_out[0];
-        }
-
-        ch->op1_out[1] = 0;
+        const int32_t o0 = ch->op1_out[1];
+        ch->op1_out[0] = o0;
+        if (G::OP1 < 0) v[S_MEM] = v[S_C1] = v[S_C2] = o0;
+        else            v[G::OP1 < 0 ? 0 : G::OP1] += o0;
+        int32_t o1 = 0;
         if (eg_out < ENV_QUIET) {
             if (!ch->FB) out = 0;
-            ch->op1_out[1] = op_calc1(ch->SLOT[SLOT1].phase, eg_out, out << ch->FB);
+            o1 = op_calc1_t(sn, tl, ch->SLOT[SLOT1].phase, eg_out, out << ch->FB);
         }
+        ch->op1_out[1] = o1;
     }
 
     eg_out = ch->SLOT[SLOT3].vol_out;
-    if (eg_out < ENV_QUIET) *ch->connect3 += op_calc(ch->SLOT[SLOT3].phase, eg_out, m_m2);
+    if (eg_out < ENV_QUIET) v[G::OP3] += op_calc_t(sn, tl, ch->SLOT[SLOT3].phase, eg_out, v[S_M2]);
 
     eg_out = ch->SLOT[SLOT2].vol_out;
-    if (eg_out < ENV_QUIET) *ch->connect2 += op_calc(ch->SLOT[SLOT2].phase, eg_out, m_c1);
+    if (eg_out < ENV_QUIET) v[G::OP2] += op_calc_t(sn, tl, ch->SLOT[SLOT2].phase, eg_out, v[S_C1]);
 
     eg_out = ch->SLOT[SLOT4].vol_out;
-    if (eg_out < ENV_QUIET) *ch->connect4 += op_calc(ch->SLOT[SLOT4].phase, eg_out, m_c2);
+    if (eg_out < ENV_QUIET) v[S_OUT] += op_calc_t(sn, tl, ch->SLOT[SLOT4].phase, eg_out, v[S_C2]);
 
-    ch->mem_value = m_mem;
+    ch->mem_value = v[S_MEM];
 
     ch->SLOT[0].phase += ch->SLOT[0].Incr;
     ch->SLOT[1].phase += ch->SLOT[1].Incr;
     ch->SLOT[2].phase += ch->SLOT[2].Incr;
     ch->SLOT[3].phase += ch->SLOT[3].Incr;
+    return v[S_OUT];
 }
+
+inline __attribute__((always_inline))
+int32_t OpnFm::chanCalc(Chan* ch, const uint16_t* sn, const uint16_t* tl) {
+    switch (ch->ALGO) {
+    case 0:  return chanCalcA<0>(ch, sn, tl);
+    case 1:  return chanCalcA<1>(ch, sn, tl);
+    case 2:  return chanCalcA<2>(ch, sn, tl);
+    case 3:  return chanCalcA<3>(ch, sn, tl);
+    case 4:  return chanCalcA<4>(ch, sn, tl);
+    case 5:  return chanCalcA<5>(ch, sn, tl);
+    case 6:  return chanCalcA<6>(ch, sn, tl);
+    default: return chanCalcA<7>(ch, sn, tl);
+    }
+}
+
+#if defined(MIX_PROBE) && MIX_PROBE
+// [MIXT] / [OPNDUMP] probes (ESPectrum.cpp, -DMIX_PROBE=1 builds only).
+#include <stdio.h>
+void OpnFm::dbgSlots(char* out, int n) const {
+    int o = snprintf(out, n, "mode %02X egNext-cnt %ld |", (unsigned)m_mode, (long)(int32_t)(m_egNext - m_egCnt));
+    for (int c = 0; c < 3 && o < n; c++)
+        for (int s = 0; s < 4 && o < n; s++) {
+            const Slot& l = m_ch[c].SLOT[s];
+            o += snprintf(out + o, n - o, " %d:%ld/%lu/%u", l.state, (long)l.volume, (unsigned long)l.vol_out, (unsigned)l.ssg);
+        }
+}
+
+int OpnFm::activeOps() const {
+    int n = 0;
+    for (int c = 0; c < 3; c++)
+        for (int s = 0; s < 4; s++)
+            if (m_ch[c].SLOT[s].state != EG_OFF && m_ch[c].SLOT[s].vol_out < ENV_QUIET) n++;
+    return n;
+}
+#endif
 
 // Deliberately in flash, unlike AySound::gen_sound / SAASound::gen_sound: the
 // two lookup tables it reads are on the heap, so the XIP cache holds the working
@@ -801,23 +886,28 @@ void OpnFm::gen(int16_t* buf, int bufsize, int bufpos) {
         return;
     }
 
+    const uint16_t* const sn = s_sin_tab;
+    const uint16_t* const tl = s_tl_base;
     for (int i = 0; i < bufsize; i++) {
-        m_out_fm[0] = m_out_fm[1] = m_out_fm[2] = 0;
 
         m_egTimer += m_egTimerAdd;
         while (m_egTimer >= eg_overflow) {
             m_egTimer -= eg_overflow;
             m_egCnt++;
-            advanceEg(&m_ch[0].SLOT[0]);
-            advanceEg(&m_ch[1].SLOT[0]);
-            advanceEg(&m_ch[2].SLOT[0]);
+            if (m_egDirty || (int32_t)(m_egCnt - m_egNext) >= 0) {
+                const bool all = m_egDirty;
+                m_egDirty = 0;
+                uint32_t d = advanceEg(&m_ch[0].SLOT[0], all);
+                uint32_t d1 = advanceEg(&m_ch[1].SLOT[0], all); if (d1 < d) d = d1;
+                d1 = advanceEg(&m_ch[2].SLOT[0], all);          if (d1 < d) d = d1;
+                m_egNext = m_egCnt + d;
+            }
         }
 
-        chanCalc(&m_ch[0]);
-        chanCalc(&m_ch[1]);
-        chanCalc(&m_ch[2]);
+        int32_t acc = 0;
+        for (int c = 0; c < 3; c++) acc += chanCalc(&m_ch[c], sn, tl);
 
-        int lt = (m_out_fm[0] + m_out_fm[1] + m_out_fm[2]) >> 8;
+        int lt = acc >> 8;
         if (lt > 127) lt = 127; else if (lt < -128) lt = -128;
         buf[bufpos + i] += (int16_t)lt;
 

@@ -68,6 +68,8 @@ public:
     // Accumulates `bufsize` samples starting at `buf[bufpos]`. The caller clears
     // the range first (both chips of a TFM board sum into one FM output).
     void gen(int16_t* buf, int bufsize, int bufpos);
+    int  activeOps() const;   // MIX_PROBE: operators below ENV_QUIET (audible) right now
+    void dbgSlots(char* out, int n) const;   // MIX_PROBE: state/volume of the 12 slots, text
 
     // PSS: the chip's register file as the guest last wrote it, replayed through
     // the write handlers on load (a TFM player writes its instruments once at init,
@@ -80,6 +82,7 @@ public:
 
 private:
     uint8_t  m_reg[256];     // shadow of every data write >= 0x20; 0x08-0x0a = key per channel
+public:                      // the per-algorithm channel templates in OpnFm.cpp take a Chan*
     struct Slot {
         uint8_t  dt;          // detune index 0..7 (bit 2 = negative), MAME's DT row
         uint8_t  KSR;         // 3 - KSR
@@ -103,6 +106,7 @@ private:
 
         uint8_t  ssg, ssgn;   // SSG-EG waveform / negate flag
         uint8_t  key;
+        uint32_t eg_next;     // EG-skip: m_egCnt of this slot's next acting tick
     };
 
     struct Chan {
@@ -110,22 +114,20 @@ private:
         uint8_t  ALGO;
         uint8_t  FB;          // feedback shift (0 = none)
         int32_t  op1_out[2];
-        int32_t *connect1, *connect2, *connect3, *connect4;
-        int32_t *mem_connect;
         int32_t  mem_value;
         uint32_t fc;          // phase increment for the channel frequency
         uint8_t  kcode;
         uint32_t block_fnum;
     };
+private:
 
     void     writeMode(int r, int v);       // 0x20-0x2f
     void     writeReg(int r, int v);        // 0x30-0xff
     void     prescalerWrite(int addr);
-    void     setupConnection(Chan* ch, int idx);
     void     refreshChan(Chan* ch);
     void     refreshSlot(Slot* s, int fc, int kc);
-    void     advanceEg(Slot* s);
-    void     chanCalc(Chan* ch);
+    uint32_t advanceEg(Slot* s, bool all);  // returns ticks to the 4 slots' next action
+    int32_t  chanCalc(Chan* ch, const uint16_t* sn, const uint16_t* tl);
     void     setTimers(int v);
     void     timerAOver();
     void     timerBOver();
@@ -138,12 +140,6 @@ private:
 
     Chan     m_ch[3];
 
-    // Phase-modulation scratch shared by the connection pointers, exactly as in
-    // MAME: an operator writes its output into m2/c1/c2/mem or straight into the
-    // channel's out_fm slot, and the algorithm decides which.
-    int32_t  m_m2, m_c1, m_c2, m_mem;
-    int32_t  m_out_fm[3];
-
     int      m_clock, m_rate;
     uint8_t  m_prescaler_sel;
     uint32_t m_fnMulQ16;     // fn -> phase increment (before the block shift)
@@ -152,6 +148,12 @@ private:
     uint32_t m_egTimerAdd;
     uint32_t m_egTimer;
     uint32_t m_egCnt;
+    // EG-skip: the envelope walk runs only on ticks where some slot's rate can act
+    // (m_egNext), or after anything outside the walk touched an envelope input
+    // (m_egDirty: a register write, key on/off, a rate change). Between those ticks
+    // a walk changes nothing, so skipping it is bit-exact.
+    uint32_t m_egNext;
+    uint8_t  m_egDirty;
     uint32_t m_timerStepQ16; // timer decrement per output sample
 
     uint32_t m_mode;         // register 0x27

@@ -448,6 +448,47 @@ bit-identical to the original chip's; an unrestored chip is silent. `debug/DVp2w
 (build 16:35:22; it also carries the #BB pacing change). A PSS saved by an older build has
 no chunk: save a fresh one to test.
 
+### OpnFm speed: per-algorithm channels + EG-skip (2026-12-03, hw-run DVp2w, TheLink dragon)
+
+The dragon's frame-end mix was 2.7 ms on core0, 2.55-2.63 of it `FMGenSound` (both
+chips, ~10 of 12 operators audible each, `[MIXT]` per chip). Moving the hot path to
+SRAM bought only 6-8%: the cost was arithmetic, ~660 M33 insns per chip-sample.
+Measured with `tools/opnbench` (OpnFm on a Cortex-M33 under QEMU, CRC of the output):
+chanCalc 442, EG walk 170, loop 47. Changes, all **bit-identical** to the old core
+(synthetic load, the SSG-EG/CSM/3-slot load and the dragon's own registers replayed;
+`tools/opnfm_test.cpp` unchanged):
+
+- **Per-algorithm channel templates** (`OpnAlg<A>` + `chanCalcA<A>`, inlined into
+  gen): fm.cpp's connect1..4/mem_connect pointers into chip members kept every
+  modulation latch in memory; one instance per algorithm keeps them in registers, and
+  the sin/tl table pointers are loaded once per gen() call. The sine index is
+  `(phase >> 16) + (pm >> 1)` (same bits as fm.cpp's `(phase & ~FREQ_MASK) + (pm << 15)`).
+- **EG-skip** (`m_egNext`, `m_egDirty`, per-slot `eg_next`): the walk runs only on a
+  tick where some slot's rate mask can match ((cnt | mask) + 1), and then only for
+  those slots; any register write, key on/off, rate or ksr change sets `m_egDirty`
+  (= walk every slot on the next tick, exactly the old behaviour). Rates on the
+  all-zero increment row never act unless a state test already passes (ATT at MIN,
+  DEC >= SL, REL at MAX). SSG-EG slots still walk every tick.
+- **The ATT trap** (found by the `[OPNDUMP]` one-shot): TheLink keys chip0 channel 3
+  and then writes AR = 0, a level freeze that holds the slots in ATT. Treating ATT as
+  "acts every tick" walked chip0's EG every tick: +118 insns a sample, chip0 ~280 us a
+  frame dearer than chip1 on hw. ATT now uses its own rate like the other states.
+
+Result: synthetic 659 -> 425 insns per chip-sample; dragon replay 120.1 M -> 70.1 M
+(150 frames, both chips). Hw (DVp2w, flash): FMGenSound 2.55-2.63 -> 1.78-1.89 ms a
+frame, frames on time 52-54 -> 55-57 of 60. Code +2.7 KB flash, 0 SRAM; 4 MB images
+fit (ZERO2-PIOUSB 99.2%, ~32 KB free).
+
+Placement: the same code from SRAM (+4.5 KB .data) was ~250 us a frame cheaper
+(chip0, which runs first after the rest of the mixer, refills the XIP cache on every
+one of its 4-5 calls a frame); the owner saw no difference on screen, so it stays in
+flash. If more is ever needed: an OPN write queue like the OPL one (one gen call per
+frame instead of 4-5, one cache refill), not SRAM.
+
+Probes, off by default: `-DMIX_PROBE=1` gives `[MIXT]` (mix split, FMGenSound per
+chip us/frame + audible operators) and the one-shot `[OPNDUMP]` (both register files
++ slot states after 15 s of FM > 1.5 ms/frame) for `tools/opnbench` replay.
+
 ## SAA1099 Emulation Key Findings
 
 ### Current implementation
