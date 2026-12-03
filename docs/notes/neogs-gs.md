@@ -1255,6 +1255,102 @@ or the limit. Built on the same day's memory fast path (`GS_Z80_INLINE_MEM`, Z80
   I/O). A/B twins `debug/DVp2w-wd{off,on}-1.1.3` (PERF + PERF_HIST + GS_PERF, builds
   00:09:18 / 00:09:19), awaiting hw. If RAM wins but 6.8 KB on every machine is too dear,
   the other lever is a TR-DOS status-poll fast-forward (keyWaitSkip-style) for this loop.
+  The 1.1.3 twins were never run on hw. **2026-12-03:** owner still sees IDL -500 on the
+  dragon (P1024 + NeoGS); twins rebuilt on main 2c146983: `debug/DVp2w-wd{on,off}-1.1.5`
+  (builds 15:37:30 / 15:37:35; WD in RAM = +7 008 B .data), NOT hw-tested.
+  First hw log (`wdon`, `...15.43.44.908`) restored the session from `persist15.pss`, so the
+  dragon ran with NO disk I/O (`fdd_step 0`) and still showed `IDL_min` -2 000..-3 000, realFPS 45,
+  `cpu 19.4 ms/f` (PERF_HIST inflates this; the owner sees -500 on plain builds). GS held 24 MHz,
+  `und=0`. Core0 split: 15 851 Z80 instr/f, top LD D,(HL) / LD E,(HL) / PUSH DE 63 % (the copy)
+  and IN A,(n) / RLCA / JR C 28 % (polling the card on #BB: `iBB 2.46 ms/f for 1 489 reads`,
+  1.65 us each); XIP misses 0.57 M/s against 0.16 M/s in the other scenes. Page-cache slot 1
+  churned (pages 0 -> 9 -> 11 -> 5 -> 6 -> 5): the dragon's hot card set is larger than 2 pages.
+  So WD1793 in flash is not the whole story. The no-disk case points at the #BB poll cost and
+  XIP contention.
+  **#BB pacing fix (2026-12-03, NOT hw-tested):** most of the `iBB` time is `hostReadBB`'s
+  real-time pacing `busy_wait`, whose reference was the poll EPISODE: a frame already behind
+  wall time still waited the full guest time of each episode. The wait now also ends once the
+  frame's wall clock (`ESPectrum::ts_start`) has reached the guest's position in it
+  (`gs_host_frame_behind`, Ports.cpp, flash, +88 B; tstates * target / statesInFrame). Early
+  frames pace exactly as before (the tunnel case). `debug/DVp2w-bb-1.1.5` (plain, build 16:08:37)
+  and `debug/DVp2w-bbprof-1.1.5` (PERF + PERF_HIST + GS_PERF + WD in RAM, build 16:12:18).
+  Check: dragon IDL/realFPS, `iBB` ms/f, GS still 24 MHz, `und=0`, and the tunnel still at 50 FPS.
+  **hw 2026-12-03: `-bb` changed nothing (owner: IDL -500 as before).** The `wdon` log above was
+  NOT the plain layout: WD in RAM pushed pages 4/6 to butter (75 < 80 KB). Plain builds keep
+  pages 4-7 in SRAM (101 KB free) + 2 card pages. Profile twin without PERF_HIST
+  (`debug/DVp2w-prof-1.1.5`, 16:49:01, log `...16.51.39.481`): pages 4-7 SRAM but only **1** card
+  page (PERF's 12 KB); dragon `cpu 18.1 ms/f` (13.0 elsewhere), IDL -1500..-1700, XIP misses
+  0.46 M/s (0.12 elsewhere), GS 24 MHz, `und=0`. Plain (2 pages) -500 vs this (1 page) -1500:
+  each card page in SRAM is worth ~1 ms of core0 on the dragon (card XIP traffic evicting core0).
+  Test: `NGS_SH_HEAP_MAX` 3 + `NGS_SH_RESERVE` 40 KB (both now `#ifndef`, defaults unchanged),
+  `debug/DVp2w-ngs3-1.1.5` (plain, build 17:03:11; static RAM = plain), NOT hw-tested. Check
+  `page cache 3 x 16 KB`, the COMPLETE heap (~35 KB expected), dragon IDL, WiFi/menus OK.
+  **hw 2026-12-03: ngs3 got 3 pages (COMPLETE 34 944 B) and changed NOTHING (owner: "дело не в
+  SRAM").** The prof (1 page) vs plain (2 pages) gap was PERF's own cost, not the cache — two
+  variables at once; do not re-propose card pages / ZX 4-6 SRAM for the dragon.
+  Next: `GS_BB_PROBE` (GS.cpp, default 0): `[BBT]` once a second = #BB reads/s, wall us inside
+  `hostReadBB` and its pacing part, ns/read, us/frame. Plain build + probe
+  `debug/DVp2w-bbt-1.1.5` (build 17:12:24, 2 card pages, default layout). NOT hw-tested.
+  **hw 2026-12-03 [BBT] (log `...18.04.32.629`), dragon:** ~72 500 #BB reads/s, 84 ms/s inside
+  `hostReadBB` = **1.69 ms a frame**: pacing 40 ms/s (0.8 ms/f, the wait still fires while the
+  frame is momentarily ahead) + **610 ns per read** of plain flash code (0.9 ms/f). Other scenes:
+  <300 reads/s. This IS the dragon's -500.
+  **Fix round 1 (`debug/DVp2w-bbram-1.1.5`, build 18:08:32, with the probe, NOT hw-tested):**
+  `GS::hostReadBB` -> `.gsovl` (RAM; both callers test GS::enabled, so the window is loaded);
+  the pacing clock read through six RAM pointers exported by Ports.cpp (`g_gs_host_*`,
+  24 B .data; `gs_host_clock` / the flash `gs_host_frame_behind` are gone), frame-behind test
+  with time_us_32 and no division; `gs_host_sd_service` tests `NgsSd::pending()` inline.
+  Disassembly: no flash `bl` on the normal path (NgsSd::service only when pending,
+  gs_d7_clear_recheck on a status change, busy_wait inside the wait). `.gsovl` code 31 672 ->
+  32 856 B, AUTO term 33 280 -> 34 560 (= heap on GS/NeoGS sessions only). .data +16 B, the
+  0x20040000 straddler unchanged (s_pd). Compare `[BBT] ns/read` (was ~610) and us/frame.
+  If the pacing 0.8 ms remains the bigger half, the next question is whether the dragon's
+  wait is for the card at all.
+  **hw 2026-12-03 bbram (log `...18.09.19.814`):** other scenes 200 ns/read, dragon 610 -> 505
+  ns/read, but pacing 40 -> 57 ms/s and the total 1 690 -> 1 890 us/frame; reads/s unchanged
+  (72.9k). The read is not the limit, the PACING is: it holds the guest at exactly real
+  time, while core0 also spends ~0.4-0.8 ms of each frame outside the guest; the card answers
+  late in the frame and the rest + the overhead no longer fit.
+  **Round 2 (`debug/DVp2w-bblead-1.1.5`, build 18:12:31, probe on, NOT hw-tested):**
+  `GS_BB_PACE_LEAD_US` (default 1000): the guest may lead real time by 1 ms before the poll
+  waits. Check the dragon IDL AND TheLink's tunnel (the case the pacing was made for, 50 FPS
+  + music tempo).
+  **hw 2026-12-03 bblead (log `...18.13.22.899`): IDL -500, pacing still 57 ms/s — the lead
+  changed nothing.** The waits end on the EPISODE goal, not the frame test: while waiting the
+  guest is >1 ms ahead of real time, so the pacing is not what makes the frame late. Lead set
+  back to 0 (the define stays). Next: the frame timeline. `NEG3_ANY` (ESPectrum.cpp, default 0)
+  prints `[NEG2]`/`[NEG3]` (pre / CPU::loop / post per 60 frames, worst frame) on every machine;
+  `debug/DVp2w-neg3-1.1.5` (build 18:15:44, + GS_BB_PROBE), NOT hw-tested.
+  **hw 2026-12-03 neg3 (log `...18.17.05.859`), dragon:** `[NEG3] el 21.1-21.2 ms = pre 0.07 +
+  loop 18.0 + post 3.07 (mix 2.7)`, 0/60 frames on time, worst -1.3..-1.7 ms; other GS scenes
+  loop 13.0 + post 2.5 (mix 2.37); without GS mix is 1.09. Inside loop the #BB pacing still waits
+  ~1.1 ms/frame: it maps the guest onto the WHOLE 20.48 ms period, but the guest has only
+  ~17.4 (post 3 ms). That is the -500. A 1 ms lead was too small to show it.
+  **Round 3 (`debug/DVp2w-ovh-1.1.5`, build 18:20:55, probe + NEG3_ANY, NOT hw-tested):** the
+  main loop publishes `g_frame_ovh_us` (last frame: elapsed - CPU::loop, 4 B .bss);
+  `gs_host_frame_behind` maps the guest's T position onto `target - ovh` (ovh capped at
+  target/2), so the episode wait ends once the guest is no longer ahead of ITS window. The card
+  loses wall time in proportion to the guest's position (up to ~15 % near frame end at 3 ms).
+  Check: dragon IDL/short, [BBT] pace drop; the tunnel (50 FPS, music tempo).
+  Also: mix 2.7 ms is GS + TSFM on core0 — a separate lever if the tunnel objects.
+  **hw 2026-12-03 ovh (log `...18.21.14.872`), dragon:** el 21.15 -> 20.59 ms, period 21.2 ->
+  20.66 ms (47.2 -> 48.4 FPS), on time 0 -> 13-18/60, pacing 57 -> 28 ms/s, worst -0.85..-1.8 ms.
+  The even spread over the window misjudges the dragon (heavy copy after the last poll).
+  **Round 4 (`debug/DVp2w-ovh2-1.1.5`, build 18:23:37, NOT hw-tested):** `g_frame_ovh_us` +=
+  a self-correcting term: a late frame adds its overrun (cap 3 ms), on-time frames give back
+  20 us each. Tunnel still unchecked since round 3.
+  **hw 2026-12-03 (log `...18.24.22.186`, no build line in the capture; the board was flashed
+  right after the 18:23:37 build), owner: "tunnel, all great":** tunnel `[NEG3]` 60/60 on time,
+  period 20.50-20.52 ms, `[BBT]` pace 0 (one 1.2 ms/s second).
+  **Dragon on ovh2 (log `...18.25.18.699`):** `[NEG3]` 52-54/60 on time, el 20.2 ms (loop 17.0 +
+  post 3.1, mix 2.78), period 20.557 ms (48.65 of 48.83 FPS), worst -0.34..-0.65 ms; `[BBT]`
+  pace 9.7 ms/s (was 57 at the start of the day), 363 ns/read, 745 us/frame.
+  **Committed 2026-12-03 as the state of ovh2 (hw-confirmed DVp2w: dragon + tunnel):** hostReadBB
+  in .gsovl, the pacing window `target - g_frame_ovh_us` with the self-correcting term, the
+  inline SD test; `GS_BB_PROBE` / `NEG3_ANY` stay as off-by-default diagnostics. The `-bb`
+  episode/frame test of round 0 is part of it. 4 MB image (no switch loop, term 25 088) links.
+  Open: the last 6-8/60 late frames (a slower give-back, 5 us/frame, is the next knob); mix
+  2.7 ms (GS + TSFM) on core0 is the other lever.
 
 ## Guest C_GRST reboot slow under TS-Conf 14 MHz: borntro12 finds no GS (2026-11-30, fix hw-confirmed)
 

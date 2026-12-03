@@ -186,8 +186,11 @@ if (GSOVL_WIN_SIZE STREQUAL "AUTO")
     # Same day, 33 248 B (code 31 672 + bss 1 576): GS_Z80_SWITCH, z80_run's switch loop with
     # the unprefixed bodies inlined and opcode-specialised (tools/gen_gs_switch.py policy "gs";
     # the policy is the size knob: "all" ~ +5 KB more, "none" ~ -4 KB and no gain).
+    # 2026-12-03: 34 432 B (code 32 856 + bss 1 576; DVp2w with GS_BB_PROBE, ~40 B of it):
+    # GS::hostReadBB moved into the window (TheLink's dragon: 72k #BB polls/s at ~610 ns
+    # each from flash).
     if(GS_Z80_SWITCH_EFFECTIVE)
-        set(_GSOVL_BYTES 33280)
+        set(_GSOVL_BYTES 34560)
     else()
         set(_GSOVL_BYTES 25088)
     endif()

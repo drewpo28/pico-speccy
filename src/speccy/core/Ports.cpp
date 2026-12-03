@@ -707,13 +707,16 @@ extern int ram_pages, butter_pages, psram_pages, swap_pages;
 // Proxy for GS.cpp — that TU includes Z80_redcode.h which clashes with
 // Z80_JLS/z80.h, so it can't query the host PC directly.
 extern "C" uint16_t gs_host_z80_pc(void) { return Z80::getRegPC(); }
-// Guest clock snapshot for the GS host-poll pacing (GS.cpp hostReadBB).
-extern "C" void gs_host_clock(uint32_t* tstates, uint32_t* states_in_frame,
-                              uint8_t* mult, uint8_t* max_speed) {
-  *tstates = CPU::tstates;
-  *states_in_frame = CPU::statesInFrame;
-  *mult = ESPectrum::multiplicator;
-  *max_speed = ESPectrum::maxSpeed ? 1 : 0;
+// Guest clock for the GS host-poll pacing (GS.cpp hostReadBB, RAM-resident in .gsovl):
+// pointers in RAM so the read needs no call into this file's flash code per #BB poll
+// (TheLink's dragon: ~72k reads/s, hw 2026-12-03 [BBT]).
+extern "C" {
+uint32_t* g_gs_host_tstates = &CPU::tstates;
+uint32_t* g_gs_host_sif     = &CPU::statesInFrame;
+uint8_t*  g_gs_host_mult    = &ESPectrum::multiplicator;
+bool*     g_gs_host_maxsp   = &ESPectrum::maxSpeed;
+int64_t*  g_gs_host_target  = &ESPectrum::target;
+int64_t*  g_gs_host_t0      = &ESPectrum::ts_start;
 }
 #if HOST_BUILD
 // Monotonic guest T-state count (does not wrap at the frame end) for the host's

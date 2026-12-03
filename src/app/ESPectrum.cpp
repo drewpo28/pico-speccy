@@ -431,6 +431,7 @@ int ESPectrum::sync_cnt = 0;
 volatile bool ESPectrum::v_sync = false;
 extern "C" volatile bool g_ts_c1_live;   // Video.cpp: TS-Conf core1 line queue live (guards the overlay call)
 int64_t ESPectrum::ts_start;
+extern "C" { volatile uint32_t g_frame_ovh_us = 0; }   // last frame's time outside CPU::loop (us)
 int64_t ESPectrum::elapsed;
 int64_t ESPectrum::idle;
 // F8 "IDL": the frame's own slack, target - elapsed, taken before anything spends it.
@@ -5884,6 +5885,25 @@ void ESPectrum::loop() {
     POST_MARK(6);
 
     elapsed = time_us_64() - ts_start;
+    // The frame's own work outside the guest (pre + post: audio write, mix, EndFrame's
+    // tail), for the GS #BB pacing (GS.cpp gs_host_frame_behind): the guest has only
+    // target - this to run its frame in. TheLink's dragon: post ~3 ms (mix 2.7).
+    // Plus a self-correcting term: the even spread over the window misjudges a guest whose
+    // frame ends in heavy work after the last poll (the dragon: [NEG3] 13-18/60 frames on
+    // time with the overhead alone, hw 2026-12-03), so a late frame shrinks the next ones'
+    // window by its overrun; on-time frames give back 20 us each (1 ms a second).
+    {
+      static uint32_t s_ovh_adj = 0;
+      const uint32_t loop_us = (uint32_t)(n3_c1 - n3_c0);
+      const uint32_t el = (uint32_t)elapsed;
+      if ((int64_t)elapsed > target) {
+        s_ovh_adj += (uint32_t)((int64_t)elapsed - target);
+        if (s_ovh_adj > 3000) s_ovh_adj = 3000;
+      } else {
+        s_ovh_adj = s_ovh_adj > 20 ? s_ovh_adj - 20 : 0;
+      }
+      g_frame_ovh_us = (el > loop_us ? el - loop_us : 0) + s_ovh_adj;
+    }
     // frameSkipDecide's tail: this frame's work after its EndFrame (0 when none ran).
     s_postLast = s_efAt >= (uint64_t)ts_start ? (int64_t)(ts_start + elapsed - s_efAt) : 0;
     idle = target - elapsed;
@@ -5942,7 +5962,10 @@ void ESPectrum::loop() {
     // breakdown of where its time went.  Counter deltas are robust to the
     // per-frame resets a PERF_TRACE build performs (cur < prev → external
     // reset → the current value IS the delta).
-    if (Z80Ops::isProfi || Z80Ops::isElm) {   // eLeMeNt too (WOWDEMO's 26-31 ms frames, 2026-11-18)
+#ifndef NEG3_ANY
+#define NEG3_ANY 0   // test builds: the [NEG2]/[NEG3] lines on every machine (TheLink dragon, 2026-12-03)
+#endif
+    if (NEG3_ANY || Z80Ops::isProfi || Z80Ops::isElm) {   // eLeMeNt too (WOWDEMO's 26-31 ms frames, 2026-11-18)
       extern volatile uint32_t cpu_frame_us, fdd_step_us, endframe_us;
       extern volatile uint32_t g_frame_swap_us, g_frame_swap_idle_us, g_frame_accb;
       extern volatile uint32_t g_aud_write_us;

@@ -2777,7 +2777,31 @@ void __not_in_flash_func(GS::topUpBudget)(int tstates) {
     // by how often the emulator gets called; we don't need an explicit cap.
 }
 
+#ifndef GS_BB_PROBE
+#define GS_BB_PROBE 0
+#endif
+#if GS_BB_PROBE
+// [BBT] cost probe (2026-12-03, TheLink dragon): wall time spent inside hostReadBB,
+// and the part of it that is the pacing wait. core0 only; logged by pollPerf.
+static uint32_t s_bbt_calls = 0, s_bbt_us = 0, s_bbt_pace_us = 0, s_bbt_t0 = 0;
+#endif
 void GS::pollPerf() {
+#if GS_BB_PROBE
+    {
+        const uint32_t now = time_us_32();
+        if (!s_bbt_t0) s_bbt_t0 = now;
+        else if (now - s_bbt_t0 >= 1000000u) {
+            const uint32_t dt = now - s_bbt_t0;
+            if (s_bbt_calls)
+                Debug::log("[BBT] %lu reads/s, in hostReadBB %lu us/s (pace %lu us/s) = %lu ns/read, %lu us/frame",
+                           (unsigned long)s_bbt_calls, (unsigned long)s_bbt_us, (unsigned long)s_bbt_pace_us,
+                           (unsigned long)((uint64_t)(s_bbt_us - s_bbt_pace_us) * 1000u / s_bbt_calls),
+                           (unsigned long)((uint64_t)s_bbt_us * 20480u / dt));
+            s_bbt_calls = s_bbt_us = s_bbt_pace_us = 0;
+            s_bbt_t0 = now;
+        }
+    }
+#endif
     if (s_forget_at_us && (int32_t)(time_us_32() - s_forget_at_us) >= 0) {
         s_forget_at_us = 0;
         s_host_last_us = s_out_change_us = time_us_32() - 2u * GS_IDLE_US;
@@ -3598,7 +3622,7 @@ int __not_in_flash_func(GS::step)(int tstates) {
 // poll rate instead of the 20 ms frame period; cheap no-op when idle. Same
 // pattern as ZiFi's cdcPump call sites.
 static inline void gs_host_sd_service() {
-    if (GS::neogs) NgsSd::service();
+    if (GS::neogs && NgsSd::pending()) NgsSd::service();   // inline test: no flash call per poll
 }
 
 // The host waits below hold core0 inside one OUT/IN, and a guest uploading to the
@@ -3623,8 +3647,34 @@ static uint32_t s_bb_pace_prev_ts = 0;   // CPU::tstates at the previous poll
 // The ZX-side guest clock, for converting the poll's T-states to real µs —
 // same C-linkage pattern as gs_host_z80_pc (implemented in Ports.cpp; not an
 // ESPectrum.h include, which would drag half the emulator's headers in here).
-extern "C" void gs_host_clock(uint32_t* tstates, uint32_t* states_in_frame,
-                              uint8_t* mult, uint8_t* max_speed);
+extern "C" uint32_t* g_gs_host_tstates;   // Ports.cpp: CPU::tstates
+extern "C" uint32_t* g_gs_host_sif;       // CPU::statesInFrame
+extern "C" uint8_t*  g_gs_host_mult;      // ESPectrum::multiplicator
+extern "C" bool*     g_gs_host_maxsp;     // ESPectrum::maxSpeed
+extern "C" int64_t*  g_gs_host_target;    // ESPectrum::target (us per frame)
+extern "C" int64_t*  g_gs_host_t0;        // ESPectrum::ts_start (frame start, us)
+// True when the frame's wall clock has reached the guest's position in it: the guest
+// is not ahead of real time, so the #BB pacing has nothing to give back. No division
+// (a 64-bit one is a flash libgcc call): el * sif >= tsn * target.
+// The guest's frame does not get the whole period: core0 also spends part of every
+// frame outside it (g_frame_ovh_us, ESPectrum.cpp: pre + post of the LAST frame — audio
+// write, mix, EndFrame's tail). Pacing the poll against the whole period held the
+// guest at real time and left that work no room: TheLink's dragon (hw 2026-12-03,
+// [NEG3] loop 18.0 + post 3.07 ms (mix 2.7) = 21.1 ms of 20.48, the #BB waits
+// 1.1 ms/frame). So the guest's T-state position maps onto target - overhead.
+// A fixed 1 ms lead was tried first and did nothing there: the guest needs ~3.
+extern "C" volatile uint32_t g_frame_ovh_us;
+static inline bool gs_host_frame_behind(uint32_t tsn, uint32_t sif) {
+    int64_t target = *g_gs_host_target;
+    if (!sif || target <= 0) return true;
+    uint32_t ovh = g_frame_ovh_us;
+    if (ovh > (uint32_t)(target / 2)) ovh = (uint32_t)(target / 2);   // a stray long frame (OSD, SD burst)
+    target -= ovh;
+    // time_us_64 is a flash call; the frame-relative difference fits 32 bits.
+    const int32_t el = (int32_t)(time_us_32() - (uint32_t)*g_gs_host_t0);
+    if (el <= 0) return false;
+    return (uint64_t)(uint32_t)el * sif >= (uint64_t)tsn * (uint64_t)target;
+}
 
 // core0 (the g2h consumer): drop the replies a get-and-set read declared dead
 // (s_g2h_dead), keeping the newest as the latch the host reads next.
@@ -3733,7 +3783,13 @@ static uint32_t s_cmd_w_reads = 0;
 static uint32_t s_cmd_w_acks  = 0;
 static uint32_t s_cmd_w_polls = 0;
 
-uint8_t GS::hostReadBB() {
+// RAM (.gsovl, loaded whenever GS::enabled — both callers test it): TheLink's dragon
+// polls #BB ~72k times a second, and from flash each read cost ~610 ns of core0
+// (hw 2026-12-03 [BBT]: 0.9 ms a frame before any pacing).
+uint8_t __not_in_flash_func(GS::hostReadBB)() {
+#if GS_BB_PROBE
+    const uint32_t bbt0 = time_us_32();
+#endif
     GS_LK_SYNC();
 #if NGS_TRACE
     if ((++gs_dbg_bb_polls & 0xFFFu) == 0) {
@@ -3879,10 +3935,19 @@ uint8_t GS::hostReadBB() {
     // The 8 ms goal cap bounds a genuinely idle dispatcher poll (NPL's OPROS
     // spins on #BB for seconds) — past it the episode free-runs as before.
     // SD stays pumped inside the wait — the card may block on our mailbox.
+    //
+    // The episode goal alone double-charged a LATE frame (TheLink's 16col dragon,
+    // hw 2026-12-03: core0 19.4 ms of a 20.5 ms frame, IDL -2400, the dragon's
+    // two #BB waits a frame still paced to the full guest time of each episode).
+    // When the frame's wall clock is already past the guest's position in its
+    // window (target - the frame's own overhead, gs_host_frame_behind), the card
+    // has had all the wall time the frame can give it: the wait ends there.
+    // A guest ahead of its window waits exactly as before.
     if (v == s_bb_pace_last) {
         ++s_bb_pace_streak;
-        uint32_t tsn, sif; uint8_t mult, maxsp;
-        gs_host_clock(&tsn, &sif, &mult, &maxsp);
+        const uint32_t tsn = *g_gs_host_tstates, sif = *g_gs_host_sif;
+        const uint8_t mult = *g_gs_host_mult;
+        const bool maxsp = *g_gs_host_maxsp;
         if (s_bb_pace_streak == 48) {              // episode start
             s_bb_pace_t0_us   = time_us_32();
             s_bb_pace_goal_us = 0;
@@ -3894,10 +3959,17 @@ uint8_t GS::hostReadBB() {
             // µs = T / (3.5 MHz << mult) = T * 2 / (7 << mult)
             s_bb_pace_goal_us += (dt * 2u) / (7u << mult);
             if (s_bb_pace_goal_us > 8000) s_bb_pace_goal_us = 8000;
-            while ((uint32_t)(time_us_32() - s_bb_pace_t0_us) < s_bb_pace_goal_us) {
+#if GS_BB_PROBE
+            const uint32_t bbp0 = time_us_32();
+#endif
+            while ((uint32_t)(time_us_32() - s_bb_pace_t0_us) < s_bb_pace_goal_us &&
+                   !gs_host_frame_behind(tsn, sif)) {
                 gs_host_wait();
                 busy_wait_us_32(10);
             }
+#if GS_BB_PROBE
+            s_bbt_pace_us += time_us_32() - bbp0;
+#endif
         }
         s_bb_pace_prev_ts = tsn;
     } else {
@@ -3926,6 +3998,10 @@ uint8_t GS::hostReadBB() {
             s_stuck_polls = 0;
         }
     }
+#endif
+#if GS_BB_PROBE
+    s_bbt_calls++;
+    s_bbt_us += time_us_32() - bbt0;
 #endif
     return v;
 }
