@@ -434,6 +434,20 @@ always clear, and has to be — see the OPN core section.)
 - The whole thing is gated on `Config::turbosound` (Audio → TurboSound). With it
   off, a TSFM demo still hangs — same as real hardware without the card.
 
+### TSFM FM state in PSS (2026-12-03, hw-confirmed DVp2w 2026-12-03, owner: "работает")
+
+Owner (hw 2026-12-03): TSFM music broken after loading a PSS (TheLink, `persist15.pss`).
+The PSS kept only the AY halves (`AY  ` / `PSAY`); the YM2203 FM halves came back
+reset, and a TFM player writes its instruments once at init, so the notes played on
+blank patches. Fix: `OpnFm::m_reg[256]` shadows every data write >= 0x20 (0x08+c = the
+channel's last 0x28 key byte; +256 B per chip on the heap, TSFM only), `snapSave` /
+`snapLoad` (replay: timers, 0x30-0x9F, 0xB0-0xB2, A4+c before A0+c, AC+c before A8+c,
+0x27, then the key bytes), PSS chunk `PSFM` (u8 2 + 2 x 260 B). Old files without the
+chunk load as before. Host unit check: a note on a chip restored from the snapshot is
+bit-identical to the original chip's; an unrestored chip is silent. `debug/DVp2w-tsfm-1.1.5`
+(build 16:35:22; it also carries the #BB pacing change). A PSS saved by an older build has
+no chunk: save a fresh one to test.
+
 ## SAA1099 Emulation Key Findings
 
 ### Current implementation

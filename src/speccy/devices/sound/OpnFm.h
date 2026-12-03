@@ -69,7 +69,17 @@ public:
     // the range first (both chips of a TFM board sum into one FM output).
     void gen(int16_t* buf, int bufsize, int bufpos);
 
+    // PSS: the chip's register file as the guest last wrote it, replayed through
+    // the write handlers on load (a TFM player writes its instruments once at init,
+    // so a snapshot without them plays the notes on blank patches).
+    // Layout: [0] version 1, [1] prescaler select, [2] address latch, [3] 0,
+    // [4..259] registers 0x00-0xFF (0x08+c = channel c's last 0x28 key byte).
+    static constexpr uint32_t SNAP_SIZE = 260;
+    void snapSave(uint8_t* out) const;
+    void snapLoad(const uint8_t* in);
+
 private:
+    uint8_t  m_reg[256];     // shadow of every data write >= 0x20; 0x08-0x0a = key per channel
     struct Slot {
         uint8_t  dt;          // detune index 0..7 (bit 2 = negative), MAME's DT row
         uint8_t  KSR;         // 3 - KSR

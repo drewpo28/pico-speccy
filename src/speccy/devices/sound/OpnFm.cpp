@@ -230,6 +230,7 @@ OpnFm::OpnFm() {
     m_mode = 0; m_addr = 0; m_status = 0; m_fn_h = 0;
     m_TA = m_TAC = 0; m_TB = 0; m_TBC = 0;
     memset(&m_sl3, 0, sizeof(m_sl3));
+    memset(m_reg, 0, sizeof(m_reg));
 
     FmTab::acquire();   // refcounted; false = OOM, tablesReady() reports it
 
@@ -312,6 +313,7 @@ void OpnFm::reset() {
     m_egCnt   = 0;
     m_status  = 0;
     m_addr    = 0;
+    memset(m_reg, 0, sizeof(m_reg));
     m_fn_h    = 0;
     memset(&m_sl3, 0, sizeof(m_sl3));
 
@@ -347,8 +349,39 @@ void OpnFm::writeAddr(uint8_t r) {
 void OpnFm::writeData(uint8_t v) {
     const uint8_t r = m_addr;
     if (r < 0x20) return;                 // SSG half — AySound owns 0x00-0x0f
+    m_reg[r] = v;
+    if (r == 0x28 && (v & 3) != 3) m_reg[0x08 + (v & 3)] = v;   // key state per channel
     if (r < 0x30) writeMode(r, v);
     else          writeReg(r, v);
+}
+
+void OpnFm::snapSave(uint8_t* out) const {
+    out[0] = 1;
+    out[1] = (uint8_t)m_prescaler_sel;
+    out[2] = m_addr;
+    out[3] = 0;
+    memcpy(out + 4, m_reg, sizeof(m_reg));
+}
+
+// Replays the shadow in the order the chip needs: the F-Num high latch (0xA4+c /
+// 0xAC+c) before its low byte, the timers before 0x27 loads them, and the key
+// bytes last, so the held notes start again on their own instruments.
+void OpnFm::snapLoad(const uint8_t* in) {
+    if (in[0] != 1) return;
+    reset();
+    m_prescaler_sel = in[1] & 3;
+    setRates(0, 0);
+    const uint8_t* g = in + 4;
+    for (int r = 0x24; r <= 0x26; r++) writeMode(r, g[r]);
+    for (int r = 0x30; r <= 0x9f; r++) writeReg(r, g[r]);
+    for (int r = 0xb0; r <= 0xb2; r++) writeReg(r, g[r]);
+    for (int c = 0; c < 3; c++) { writeReg(0xa4 + c, g[0xa4 + c]); writeReg(0xa0 + c, g[0xa0 + c]); }
+    for (int c = 0; c < 3; c++) { writeReg(0xac + c, g[0xac + c]); writeReg(0xa8 + c, g[0xa8 + c]); }
+    writeMode(0x27, g[0x27]);
+    for (int c = 0; c < 3; c++)
+        if ((g[0x08 + c] & 3) == c && (g[0x08 + c] & 0xf0)) writeMode(0x28, g[0x08 + c]);
+    memcpy(m_reg, g, sizeof(m_reg));
+    m_addr = in[2];
 }
 
 void OpnFm::keyOn(Chan* ch, int s) {

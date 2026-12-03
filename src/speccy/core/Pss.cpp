@@ -24,6 +24,7 @@
 #include "speccy/z80/CPU.h"
 #include "speccy/video/Video.h"
 #include "speccy/devices/sound/AySound.h"
+#include "speccy/devices/sound/OpnFm.h"
 #include "speccy/devices/tape/Tape.h"
 #include "speccy/devices/disk/DiskSlots.h"
 #include "speccy/devices/storage/IDE.h"
@@ -408,6 +409,13 @@ bool save(const string& path, const string& name) {
         w.u8(AySound::ts_status_read ? 1 : 0); w.u8(AySound::ts_fm_enabled ? 1 : 0);
         w.u8(chip1 ? 1 : 0);
         if (chip1) writeAy(w, *chip1);
+        w.end();
+    }
+    // PSFM — the FM halves of the TurboSound FM pair (OpnFm::snapSave layout).
+    if (opnfm[0] && opnfm[1]) {
+        uint8_t fm[OpnFm::SNAP_SIZE];
+        w.begin("PSFM"); w.u8(2);
+        for (int i = 0; i < 2; i++) { opnfm[i]->snapSave(fm); w.raw(fm, sizeof(fm)); }
         w.end();
     }
 
@@ -1250,6 +1258,7 @@ bool load(const string& path) {
     uint8_t scld[2] = {}, pltt[67] = {}, covx = 0;
     AyState ay0, ay1;
     uint8_t aySel = 0, tsStatus = 0, tsFm = 0;
+    uint8_t* psfm = nullptr;   // 2 x OpnFm::SNAP_SIZE, heap (the stack holds the Next blocks)
     bool havePsay = false;
     uint32_t loaded[MAX_PAGES / 32] = {};   // bit per page index
     bool sparse;
@@ -1307,6 +1316,10 @@ bool load(const string& path) {
             aySel = r.u8(); tsStatus = r.u8(); tsFm = r.u8();
             if (r.u8() && sz >= 21) readAy(r, ay1);
             havePsay = true;
+        }
+        else if (idIs(id, "PSFM") && sz >= 1 + 2 * OpnFm::SNAP_SIZE) {
+            if (r.u8() == 2 && !psfm) psfm = (uint8_t*)tryMalloc(2 * OpnFm::SNAP_SIZE);
+            if (psfm) r.raw(psfm, 2 * OpnFm::SNAP_SIZE);
         }
         else if (idIs(id, "SCLD") && sz >= 2) { r.raw(scld, 2); haveScld = true; }
         else if (idIs(id, "PLTT") && sz >= 66) { r.raw(pltt, sz < sizeof(pltt) ? sz : sizeof(pltt)); havePltt = true; }
@@ -1424,6 +1437,7 @@ bool load(const string& path) {
     if (!haveZ80 || !havePT || ptSize < 16 || (!fileSparse && loadedPages < pagesRequired(np)) ||
         (nxOn && (nxPages != NX_SNAP_PAGES || !nxrSize))) {
         if (ftOn) Ft812::snapLoadEnd();   // a reset chip, but the renderer un-parked
+        free(psfm);
         loadFail("PSS: damaged file (missing state)");
         return false;
     }
@@ -1562,6 +1576,11 @@ bool load(const string& path) {
         AySound::selected_chip  = (aySel == 1 && chip1) ? 1 : (aySel == 2 && chip2) ? 2 : 0;   // 2: the Next's third AY
         AySound::ts_status_read = tsStatus != 0;
         AySound::ts_fm_enabled  = tsFm != 0;
+    }
+    if (psfm) {
+        if (opnfm[0] && opnfm[1])
+            for (int i = 0; i < 2; i++) opnfm[i]->snapLoad(psfm + i * OpnFm::SNAP_SIZE);
+        free(psfm);
     }
     if (haveCovx) { ESPectrum::lastCovoxVal = covx; ESPectrum::lastCovoxValR = covx; }
 
