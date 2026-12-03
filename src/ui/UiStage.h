@@ -128,7 +128,6 @@ const char* romsetName(int32_t composite);
     X(SET_SCANLINES,       AC_LIVE,   F_PREVIEW,             get_scanlines,  put_scanlines,  hook_scanlines, -1)          \
     X(SET_VSYNC,           AC_LIVE,   0,                     get_vsync,      put_vsync,      hook_vsync,        -1)          \
     X(SET_FRAMESKIP,       AC_PURE,   0,                     get_frameSkip,  put_frameSkip,  nullptr,        -1)          \
-    X(SET_HDMI_DITHER,     AC_LIVE,   F_PREVIEW,             get_dither,     put_dither,     hook_dither,    -1)          \
     /* Z80 DMA is REBOOT-CLASS: its engine's code lives in fixed-VMA overlay windows    */ \
     /* (.dmarovl + .dmaovl) which the HEAP owns on a session booted with DMA off, and   */ \
     /* the heap only grows up — a live claim cannot be counted on (hw 2026-10-17:       */ \

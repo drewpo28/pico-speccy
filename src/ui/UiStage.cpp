@@ -55,7 +55,7 @@ extern uint8_t audio_driver_running;   // pwm_audio.cpp: the wired driver init_s
 #include "UiJoy.h"      // joyprof_current
 #include "OSDMain.h"    // OSD::esp_hard_reset for the transport reboot
 
-#include "drivers/graphics/graphics.h"   // graphics_set_scanlines / graphics_set_dither
+#include "drivers/graphics/graphics.h"   // graphics_set_scanlines
 #include "speccy/z80/z80.h"              // must precede z80operations.h (RegisterPair)
 #include "speccy/z80/z80operations.h"   // Z80Ops::isProfi / isPentagon for the constraints
 
@@ -103,7 +103,6 @@ NM_INT_ACCESS (palette,   palette)
 NM_INT_ACCESS (scanlines, scanlines)
 NM_INT_ACCESS (crtFilter, crt_filter)
 NM_BOOL_ACCESS(vsync,     v_sync_enabled)
-NM_BOOL_ACCESS(dither,    hdmi_dither)
 NM_BOOL_ACCESS(hdmiSnap,  hdmi_snap)
 NM_BOOL_ACCESS(vgaDither, vga_dither)
 NM_BOOL_ACCESS(vgaPwm,    vga_pwm)
@@ -552,12 +551,6 @@ static bool hook_vgaPwmPhase(int32_t nv, int32_t) {
 #else
     (void)nv;
 #endif
-    return true;
-}
-static bool hook_dither(int32_t nv, int32_t) {
-    // Only has an effect while ULA+ is active; the HDMI ISR OR-masks indices 0..63
-    // with 0x40 to sample palette[64..127].
-    graphics_set_dither(nv != 0 && VIDEO::ulaplus_enabled);
     return true;
 }
 static bool hook_cursorJoy(int32_t nv, int32_t) {

@@ -74,7 +74,6 @@
 #define TXT_VID_SCANLINES   "Scanlines"
 #define TXT_VID_CRT         "CRT filter"
 #define TXT_VID_VSYNC       "V-Sync"
-#define TXT_VID_DITHER      "Dithering"
 #define TXT_VID_HDMI        "HDMI"
 #define TXT_VID_CLKDRV      "Clock drive"
 #define TXT_VID_SNAP        "Capture card compatibility"

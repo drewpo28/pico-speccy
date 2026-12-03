@@ -272,10 +272,6 @@ void graphics_set_crt(uint8_t level) {
     hdmi_set_crt(level);
     vga_set_crt(level);
 }
-extern void hdmi_set_dither(bool enabled);
-void graphics_set_dither(bool enabled) {
-    hdmi_set_dither(enabled);
-}
 extern void hdmi_set_clock_drive(bool soft);
 void graphics_set_hdmi_clock_drive(bool soft) {
     hdmi_set_clock_drive(soft);
@@ -311,10 +307,6 @@ void graphics_set_crt(uint8_t level) {
     (void)level;
 }
 #ifdef HDMI
-extern void hdmi_set_dither(bool enabled);
-void graphics_set_dither(bool enabled) {
-    hdmi_set_dither(enabled);
-}
 extern void hdmi_set_clock_drive(bool soft);
 void graphics_set_hdmi_clock_drive(bool soft) {
     hdmi_set_clock_drive(soft);
@@ -330,9 +322,6 @@ void graphics_set_vmap(const uint16_t *map, int n) { hdmi_set_vmap(map, n); }
 const uint16_t *graphics_vmap_latched(void) { return hdmi_vmap_latched(); }
 uint32_t graphics_frame_count(void) { return hdmi_frame_count(); }
 #else
-void graphics_set_dither(bool enabled) {
-    (void)enabled;
-}
 void graphics_set_hdmi_clock_drive(bool soft) {
     (void)soft;
 }

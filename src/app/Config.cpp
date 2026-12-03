@@ -274,7 +274,6 @@ bool     Config::v_sync_enabled = false;
 bool     Config::gigascreen_enabled = true;
 uint8_t  Config::gigascreen_onoff = 2;
 bool     Config::ulaplus = true;
-bool     Config::hdmi_dither = false;
 #ifndef HDMI_SOFT_CLK
 #define HDMI_SOFT_CLK 0
 #endif
@@ -1978,7 +1977,6 @@ void Config::load() {
         nvs_get_b("gigascreen_enabled", gigascreen_enabled, sts);
         nvs_get_u8("gigascreen_onoff", gigascreen_onoff, sts);
         nvs_get_b("ulaplus", ulaplus, sts);
-        nvs_get_b("hdmi_dither", hdmi_dither, sts);
         nvs_get_u8("hdmi_clkdrv", hdmi_clock_drive, sts);
         if (hdmi_clock_drive > 1) hdmi_clock_drive = 0;
         nvs_get_b("hdmi_snap", hdmi_snap, sts);
@@ -2413,7 +2411,6 @@ void Config::writeKeys(NvsWriter& buf) {
     nvs_set_str(buf,"gigascreen_enabled", Config::gigascreen_enabled ? "true" : "false");
     nvs_set_u8(buf,"gigascreen_onoff", Config::gigascreen_onoff);
     nvs_set_str(buf,"ulaplus", Config::ulaplus ? "true" : "false");
-    nvs_set_str(buf,"hdmi_dither", Config::hdmi_dither ? "true" : "false");
     nvs_set_u8(buf,"hdmi_clkdrv", Config::hdmi_clock_drive);
     nvs_set_str(buf,"hdmi_snap", Config::hdmi_snap ? "true" : "false");
     nvs_set_str(buf,"vga_dither", Config::vga_dither ? "true" : "false");

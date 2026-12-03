@@ -180,7 +180,6 @@ static string osdConvertDlsToBank(const string& dlsPath) {
 string OSD::convertDlsToBank(const string& dlsPath) { return osdConvertDlsToBank(dlsPath); }
 
 extern "C" void graphics_set_scanlines(uint8_t level);
-extern "C" void graphics_set_dither(bool enabled);
 extern "C" volatile bool profi_ds80_active;
 extern "C" const uint32_t profi_default_palette16[16];
 #include "speccy/devices/storage/DivMMC.h"
@@ -7262,19 +7261,11 @@ static void buildEmulatorInfoText() {
                 Timex::hsr == 0 ? "all HOME"
                                 : (Timex::exromSel ? "EX-ROM" : "DOCK"));
         }
-        // 16col is a Pentagon-only port (#EFF7 D0); dither only exists on HDMI.
+        // 16col is a Pentagon-only port (#EFF7 D0).
         if (Z80Ops::isPentagon)
             pos += infoAppend(buf, pos, bufsz,
                 " 16col mode     : %s\n",
                 Config::mode16col_onoff ? "On (#EFF7)" : "Off");
-#ifdef VGA_HDMI
-        {
-            extern bool SELECT_VGA;
-            if (!SELECT_VGA)
-                pos += infoAppend(buf, pos, bufsz,
-                    " HDMI dither    : %s\n", Config::hdmi_dither ? "On" : "Off");
-        }
-#endif
     }
 
     // --- Sound ---

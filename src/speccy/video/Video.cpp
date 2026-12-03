@@ -107,7 +107,6 @@ extern "C" void graphics_set_palette(uint8_t i, uint32_t color888);
 extern "C" void vga_set_palette_entry_solid(uint8_t i, uint32_t color888);
 extern "C" void graphics_set_scanlines(uint8_t level);
 extern "C" void graphics_set_crt(uint8_t level);
-extern "C" void graphics_set_dither(bool enabled);
 extern "C" void graphics_update_mode_timing(void);
 extern "C" bool graphics_vmap_supported(void);
 extern "C" void graphics_set_vmap(const uint16_t *map, int n);
@@ -2641,28 +2640,10 @@ static inline uint32_t grb_to_rgb888(uint8_t grb) {
     return (R << 16) | (G << 8) | B;
 }
 
-// VGA Bayer lo/hi for a single channel: snaps to the /21->2bit grid (0,85,170,255).
-// lo = VGA level * 85, hi = (VGA level + 1) * 85, sub = fraction within a VGA level group.
-static inline int vga_lo_chan(int c) { return ((c / 21) >> 2) * 85; }
-static inline int vga_hi_chan(int c) { int hi = ((c / 21) >> 2) + 1; return (hi > 3 ? 3 : hi) * 85; }
-static inline int vga_sub_chan(int c) { return (c / 21) & 3; }
-
-// Apply ULA+ palette entry i (and Bayer-dither neighbour at i|0x40 for HDMI).
-// Mirrors VGA Bayer: only dither when sub > 0 for at least one channel.
-// When sub=0 for all channels the colour lands exactly on the VGA grid → solid,
-// no checkerboard (same as vga_rgb888_dither which sets all 4 positions to lo).
+// Apply ULA+ palette entry i (slots 0..63; the HDMI Bayer dither that also wrote
+// neighbours into i|0x40 = 64..127 was removed 2026-12-03).
 static inline void applyUlaPlusPalette(int i) {
-    uint32_t orig = paletteFinal(grb_to_rgb888(VIDEO::ulaplus_palette[i]));
-    int R = (orig >> 16) & 0xFF, G = (orig >> 8) & 0xFF, B = orig & 0xFF;
-    bool needs = vga_sub_chan(R) || vga_sub_chan(G) || vga_sub_chan(B);
-    uint32_t neigh = needs
-        ? (((uint32_t)vga_hi_chan(R) << 16) | ((uint32_t)vga_hi_chan(G) << 8) | vga_hi_chan(B))
-        : orig;
-    graphics_set_palette(i, orig);
-    // Always populate the dither slot so toggling Config::hdmi_dither at runtime
-    // does not require a palette rebuild. When dither is off, hdmi.c does not
-    // read palette[i|0x40], so the cost is just an extra LUT write per entry.
-    graphics_set_palette(i | 0x40, neigh);
+    graphics_set_palette(i, paletteFinal(grb_to_rgb888(VIDEO::ulaplus_palette[i])));
 }
 
 void VIDEO::regenerateUlaPlusAluBytes() {
@@ -2672,8 +2653,6 @@ void VIDEO::regenerateUlaPlusAluBytes() {
     // fixed mapping that depends only on attribute format, not palette contents)
     for (int n = 0; n < 16; n++)
         AluByte[n] = (unsigned int*)AluBytesUlaPlus_flash[n];
-
-    graphics_set_dither(Config::hdmi_dither);
 }
 
 // Fast path: update single palette entry without rebuilding AluBytes
@@ -2708,10 +2687,6 @@ void VIDEO::ulaPlusDisable() {
     ulaplus_palette_dirty = false;
     ulaplus_alubytes_dirty = false;
     flashing = 0;
-    // Dither is meaningful only with ULA+; force it off so palette[64..127]
-    // (which now hold default G3R3B2 values, not Bayer neighbours) won't be
-    // sampled by the HDMI ISR.
-    graphics_set_dither(false);
     // Restore palette: indices 0-63 back to G3R3B2 defaults, then 0-15 to Spectrum (solid).
     // When GigaScreen is enabled we must NOT touch slots 17..63 — those hold blend
     // values built at boot, and rewriting them here would force a heavy 120-entry
@@ -2726,7 +2701,7 @@ void VIDEO::ulaPlusDisable() {
         vga_set_palette_entry_solid(i, color);
     }
     if (gigascreenArmed()) {
-        // ULA+ active phase clobbered Gigascreen blend slots 17..127 via applyUlaPlusPalette.
+        // ULA+ active phase clobbered Gigascreen blend slots 17..63 via applyUlaPlusPalette.
         // Signal EndFrame to rebuild them from the safe blanking context.
         gigascreen_lut_rebuild_deferred = true;
         // Reseed prevFrameBuffer so the first Gigascreen frame after ULA+ doesn't blend
@@ -4485,7 +4460,7 @@ void VIDEO::applyCrtFilter() {
     if (gigascreenArmed())
         gigascreen_lut_rebuild_deferred = true;  // blends 17..136 carry the old curve
     if (ulaplus_enabled)
-        ulaplus_alubytes_dirty = true;           // CLUT 0..63 (+ dither twins) likewise
+        ulaplus_alubytes_dirty = true;           // CLUT 0..63 likewise
     if (profi_ds80_active)
         profi_palette_dirty = true;              // DS80 pair table, re-emitted in blanking
     graphics_set_crt(Config::crt_filter);
@@ -6495,9 +6470,8 @@ void VIDEO::Reset() {
         // Next mode: scanline renderer replaces the beam-chasing pipeline.
         // Placed last so nothing below re-points the Draw handlers.
         gigascreen_enabled = false;
-        graphics_set_dither(false);
         // NEXTVID's palette LUTs map into its colour lattice (NEXTVID::isSlot);
-        // Gigascreen (17-127) and the dither table (64-127) may have
+        // Gigascreen (17-136) and ULA+ (0-63) may have
         // repurposed those CLUT slots — program the lattice, LINEAR (no palette
         // matrix: Next owns its colours via the RGB333 palettes). 184+ stays
         // untouched: HDMI audio data islands / guard bands live there;

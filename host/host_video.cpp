@@ -124,7 +124,6 @@ void hdmi_set_clock_drive(bool) {}
 volatile uint8_t host_scanlines = 0;   // 0 off, 1..4 = the HDMI grey levels
 volatile uint8_t host_crt = 0;         // 0 off, 1..6 = the HDMI mask profiles
 void hdmi_set_crt(uint8_t level) { host_crt = level <= 6 ? level : 0; }
-void hdmi_set_dither(bool) {}
 void hdmi_set_scanlines(uint8_t level) { host_scanlines = level <= 4 ? level : 4; }
 void vga_set_crt(uint8_t) {}
 void vga_set_scanlines(uint8_t) {}

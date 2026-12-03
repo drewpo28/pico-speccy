@@ -1809,3 +1809,13 @@ returns on `!hdmi_audio_enabled`), ~16% of core1 in the line ISR, and on PIO/RAW
 210-slot pair palette. Budget off (`FEAT_HDMI_AUDIO` false) now goes to the analog
 driver running (I2S if found, else PWM), never back to Auto. +16 B .data, +1 B .bss.
 Images `debug/{DVp2w,m2p2-hstx}-autohdmi-1.1.4`.
+
+## HDMI ULA+ dither removed (2026-12-03, owner's decision; NOT hw-tested)
+
+The Video > HDMI > Dithering row (`Config::hdmi_dither`, NVS `hdmi_dither`, `SET_HDMI_DITHER`) and the driver side are
+gone: `hdmi_set_dither` / `graphics_set_dither`, the `idx | 0x40` Bayer branches in the line ISR (`hdmi_fb_to_px`
+masks, `hdmi_px_slow`, the byte loop), and the ULA+ "neighbour" writes into slots 64..127 (`applyUlaPlusPalette` now
+writes 0..63 only). Why: the ISR ORed 0x40 into EVERY index, not only ULA+ 0..63, so any mode owning slots 16..63
+(eLeMeNt HGFX, Gigascreen blends) showed them as a checkerboard with slots 80..127; ULA+ also overwrote 64..127
+under those owners. An old NVS key is ignored. DVp2w: SRAM -128 B (EndFrame -136, dma_handler_HDMI -64 in
+SCRATCH_X), every `bl` from the ISR still targets RAM. VGA's own dither (`vga_dither`, Colour depth) is untouched.

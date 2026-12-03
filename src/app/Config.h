@@ -890,7 +890,6 @@ public:
     static bool gigascreen_enabled;
     static uint8_t gigascreen_onoff; // 0=Off, 1=On, 2=Auto
     static bool ulaplus;
-    static bool hdmi_dither;
     static uint8_t hdmi_clock_drive;  // HDMI clock pair: 0 = Normal (12 mA fast), 1 = Soft (8 mA slow)
     // Video > Capture-safe colours: snap every runtime palette colour (TS-Conf CRAM,
     // ULA+, Gigascreen blends) to the nearest per-channel level whose doubled TMDS

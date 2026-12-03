@@ -7,7 +7,7 @@
 //
 //  * standard 8bpp indexed. One framebuffer byte per pixel (with the ^2 DMA byte
 //    swizzle). The 16 UI colours are installed into palette indices 224..239 —
-//    free of Gigascreen (17..136), ULA+ (0..127 incl. its |0x40 dither slots) and the
+//    free of Gigascreen (17..136), ULA+ (0..63) and the
 //    HDMI control block (240..255).
 //
 //  * Profi DS80 packed pairs. One framebuffer byte carries TWO independent 4-bit

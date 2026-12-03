@@ -153,7 +153,6 @@ static const uint32_t* uiPaletteActive() {
 //
 //   0..16    ZX colours + ORANGE                     always            Video.cpp
 //   0..63    ULA+ palette                            with ULA+         Video.cpp:1020
-//   64..127  ULA+ dither slots (i | 0x40)            with ULA+         Video.cpp:1031
 //   17..136  Gigascreen blends, exactly 120 entries   with Gigascreen   Video.cpp:2463
 //            (120 = the i<j pairs of 16 colours, so the extent is fixed by arithmetic)
 //   184..199 HDMI Data Island, set 1                  with HDMI audio   hdmi.c:93

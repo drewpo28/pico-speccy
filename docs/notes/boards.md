@@ -644,7 +644,7 @@ Transport = Off to isolate the radio's current.
 **Video > HDMI submenu (2026-09-06, owner's request, NOT hw-tested):** `kHdmi`
 (UiTree.cpp), a `NM_SUB` right under Mode, visible only while HDMI is the live
 output (`p_hdmiOut` = `!SELECT_VGA` on VGA_HDMI, true on HDMI-only, false on
-SOFTTV/TFT). Two rows: **Dithering** (the former "HDMI dither" row, moved here) and
+SOFTTV/TFT). Two rows: **Dithering** (the former "HDMI dither" row, moved here; REMOVED 2026-12-03 with the dither itself, see video-hdmi-vga.md) and
 **Clock drive** = Normal (12 mA, fast edge) / Soft (8 mA, slow edge) —
 `Config::hdmi_clock_drive` (NVS `hdmi_clkdrv`), `SET_HDMI_CLKDRV` (AC_LIVE +
 F_PREVIEW: pad-register writes only, no PIO reprogramming, so the preview is

@@ -53,12 +53,6 @@ static uint16_t *hdmi_pair_solid = NULL;
 // legacy 0x202020 look and the default. Drives the gray of IDX_SCANLINE.
 static uint8_t hdmi_scanline_level = 2;
 
-// Bayer 2x2 dither: when enabled, alternates each pixel's palette index between
-// idx and idx|0x40 according to (y^x) parity. Only safe when active palette
-// indices are within [0..63] (ULA+ range) and palette[64..127] hold dither
-// neighbours populated by Video.cpp.
-static bool hdmi_dither = false;
-
 //буфер  палитры 256 цветов в формате R8G8B8
 static uint32_t palette[256];
 
@@ -209,7 +203,7 @@ static uint32_t irq_inx = 0;
 
 // Data Island palette indices (for HDMI audio, below control words to avoid overlap).
 // Emulator video uses palette indices 0..136 (ZX 0..16, gigascreen blends 17..136,
-// ULA+/dither 0..127); textmode (unused at runtime) maps 200..215; 240..244 are sync.
+// ULA+ 0..63); textmode (unused at runtime) maps 200..215; 240..244 are sync.
 // Free safe ranges used here: 184..199 and 217..237.
 #define IDX_DI_PREAMBLE     (220)   // in front porch, ch0 = {H=1,V=1}
 #define IDX_DI_GUARD        (221)   // leading guard band (V=1), at the hsync edge
@@ -748,23 +742,22 @@ void hdmi_idx_to_px(uint64_t *__restrict out, const uint8_t *__restrict idx, int
 // The common case in ONE pass: framebuffer row straight to pixel words, no index
 // line in between. The fb stores each 4-pixel group in the ISR's x^2 order, so a
 // 32-bit load rotated by 16 puts output pixel 4i+j in byte j — the same trick the
-// DS80 fast path uses — and each byte goes straight through its palette page. `me`
-// / `mo` are the Bayer masks the dither branch ORs into even / odd positions (0 with
-// dither off). Replaces the per-pixel bounds-checked byte loop (~13 cycles/px) plus
+// DS80 fast path uses — and each byte goes straight through its palette page.
+// Replaces the per-pixel bounds-checked byte loop (~13 cycles/px) plus
 // hdmi_idx_to_px; valid when the row covers the whole active width with no shift.
 // NOT inlined: SCRATCH_X (the ISR's bank, shared with core1's 2 KB stack) has no
 // room for it; one call per line from main RAM costs nothing measurable.
 static void __attribute__((noinline)) __not_in_flash_func(hdmi_fb_to_px)(
-        uint64_t *__restrict out, const uint32_t *__restrict in, int n, uint32_t me, uint32_t mo) {
+        uint64_t *__restrict out, const uint32_t *__restrict in, int n) {
     const uint64_t *__restrict la = (const uint64_t *)conv_color_b;
     const uint64_t *__restrict lb = (const uint64_t *)(conv_color_b + 512);
     for (int i = 0; i < (n >> 2); i++) {
         uint32_t v = in[i];
         v = (v >> 16) | (v << 16);
-        out[0] = la[( v        & 0xFFu) | me];
-        out[1] = lb[((v >>  8) & 0xFFu) | mo];
-        out[2] = la[((v >> 16) & 0xFFu) | me];
-        out[3] = lb[( v >> 24)          | mo];
+        out[0] = la[  v        & 0xFFu];
+        out[1] = lb[ (v >>  8) & 0xFFu];
+        out[2] = la[ (v >> 16) & 0xFFu];
+        out[3] = lb[  v >> 24];
         out += 4;
     }
 }
@@ -773,7 +766,7 @@ static void __attribute__((noinline)) __not_in_flash_func(hdmi_fb_to_px)(
 // bounds-checked byte loop into the index line, then hdmi_idx_to_px. Out of the line
 // ISR's SCRATCH_X section on purpose (that bank also holds core1's stack and has no
 // room); main RAM, never flash.
-static void __attribute__((noinline)) __not_in_flash_func(hdmi_px_slow)(uint64_t *out, const uint8_t *in, int scr_w, int y) {
+static void __attribute__((noinline)) __not_in_flash_func(hdmi_px_slow)(uint64_t *out, const uint8_t *in, int scr_w) {
     uint8_t *o = hdmi_idx_line;
     uint8_t *const o_end = o + scr_w;
     for (int i = graphics_buffer_shift_x; i-- > 0 && o < o_end;) *o++ = 255;
@@ -784,16 +777,11 @@ static void __attribute__((noinline)) __not_in_flash_func(hdmi_px_slow)(uint64_t
     // the row instead of filling the right margin with 255.
     const size_t skip = graphics_buffer_shift_x < 0 ? (size_t)(-graphics_buffer_shift_x) : 0;
     const size_t in_len = graphics_buffer_width > 0 ? (size_t)graphics_buffer_width : 0;
-    const uint8_t row_xor = hdmi_dither ? ((y & 1) ? 0x40 : 0x00) : 0;
     size_t x = 0;
     while (o < o_end) {
         const size_t sx = (x + skip) ^ 2;
         if (sx < in_len) {
-            uint8_t idx = in[sx];
-            // Bayer phase by OUTPUT position, as in hdmi_fb_to_px: that is what the
-            // even/odd palette pages (and the neighbour at idx | 0x40) are laid out by.
-            if (hdmi_dither) idx |= (uint8_t)(row_xor ^ (((o - hdmi_idx_line) & 1) ? 0x40 : 0x00));
-            *o++ = idx;
+            *o++ = in[sx];
         } else {
             *o++ = 255;   // x ^ 2 is not monotonic: test every position on its own
         }
@@ -1423,12 +1411,9 @@ static void __scratch_x("hdmi_driver") dma_handler_HDMI_body() {
             goto ex;
         }
         if (graphics_buffer_shift_x == 0 && graphics_buffer_width >= scr_w) {
-            // One inlined copy for both cases (SCRATCH_X is tight): masks 0 = no dither.
-            const uint32_t me = hdmi_dither ? ((y & 1) ? 0x40u : 0x00u) : 0u;
-            const uint32_t mo = hdmi_dither ? (me ^ 0x40u) : 0u;
-            hdmi_fb_to_px((uint64_t *)tl_px, (const uint32_t *)input_buffer, scr_w, me, mo);
+            hdmi_fb_to_px((uint64_t *)tl_px, (const uint32_t *)input_buffer, scr_w);
         } else {
-            hdmi_px_slow((uint64_t *)tl_px, input_buffer, scr_w, y);
+            hdmi_px_slow((uint64_t *)tl_px, input_buffer, scr_w);
         }
         px_done = true;
         goto ex;
@@ -1490,7 +1475,7 @@ static void __scratch_x("hdmi_driver") dma_handler_HDMI_body() {
         // for 360 px. With HDMI audio the binding limit is instead the
         // `isr_gap < 45` Data-Island guard below. hdmi_irq_max_dur_us is the
         // counter to watch when changing anything in here.
-        if (profi_ds80_active && !hdmi_dither) {
+        if (profi_ds80_active) {
             const uint32_t* __restrict in32  = (const uint32_t*)input_buffer;
             uint32_t* __restrict       out32 = (uint32_t*)output_buffer;
             const int words = scr_w >> 2;
@@ -1510,28 +1495,13 @@ static void __scratch_x("hdmi_driver") dma_handler_HDMI_body() {
         const uint8_t* input_buffer_end = input_buffer + graphics_buffer_width;
         if (graphics_buffer_shift_x < 0) input_buffer -= graphics_buffer_shift_x;
         register size_t x = 0;
-        if (hdmi_dither) {
-            // Bayer 2x2: pixel at (x,y) takes idx | (((y^x)&1) << 6)
-            // palette[idx | 0x40] holds the dither neighbour (Video.cpp)
-            const uint8_t row_xor = (y & 1) ? 0x40 : 0x00;
-            while (activ_buf_end > output_buffer) {
-                if (input_buffer < input_buffer_end) {
-                    uint8_t idx = input_buffer[(x) ^ 2];
-                    *output_buffer++ = idx | (row_xor ^ ((x & 1) ? 0x40 : 0x00));
-                    x++;
-                } else {
-                    *output_buffer++ = 255;
-                }
+        while (activ_buf_end > output_buffer) {
+            if (input_buffer < input_buffer_end) {
+                // Direct 8-bit palette index — no mask or lookup needed
+                *output_buffer++ = input_buffer[(x++) ^ 2];
             }
-        } else {
-            while (activ_buf_end > output_buffer) {
-                if (input_buffer < input_buffer_end) {
-                    // Direct 8-bit palette index — no mask or lookup needed
-                    *output_buffer++ = input_buffer[(x++) ^ 2];
-                }
-                else
-                    *output_buffer++ = 255;
-            }
+            else
+                *output_buffer++ = 255;
         }
 #endif // !HDMI_EXPANDER
 ex:
@@ -3205,7 +3175,7 @@ void hdmi_lpal_base(const uint32_t *pal) {
 // itself, so the VGA scheme applies: no second set, no page switch, no encoding —
 // before fb row y is rendered its entries go into a running palette and the changed
 // cells' words are rewritten in place (hdmi_write_pair's expander form: level888).
-// Off: CRT mask (the pages differ), dither (indices | 0x40), the big modes.
+// Off: CRT mask (the pages differ), the big modes.
 typedef struct {
     uint16_t owner[256];      // (ink << 4) | paper that wrote the slot, 0xFFFF = none
     uint32_t cur[16];         // the colours the pages hold
@@ -3292,7 +3262,7 @@ bool hdmi_lpal_enable(bool on, const uint16_t *rows, const uint8_t *cnt, int nro
     }
     if (hdmi_lpal_on) return true;
     if (!profi_ds80_active || !hdmi_lp_pair_lut || !rows || !cnt || nrows <= 0
-        || hdmi_crt_level || hdmi_dither || hdmi_big_scale)
+        || hdmi_crt_level || hdmi_big_scale)
         return false;
     extern void* tryMalloc(size_t n);
     hdmi_lp_state_t *st = (hdmi_lp_state_t *)tryMalloc(sizeof *st);
@@ -3425,10 +3395,6 @@ void hdmi_set_crt(uint8_t level) {
     if (!conv_color || profi_ds80_active) return;
     for (int i = 0; i < 256; i++)
         if (hdmi_palette_slot_writable((uint8_t)i)) hdmi_emit_slot((uint8_t)i, palette[i]);
-}
-
-void hdmi_set_dither(bool enabled) {
-    hdmi_dither = enabled;
 }
 
 // ============================================================
