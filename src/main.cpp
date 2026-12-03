@@ -1016,10 +1016,14 @@ void repeat_me_for_input() {
     static bool tick1 = true;
 #endif
     static uint64_t last_input_tick = tick;
-        if (tick >= last_input_tick + frame_tick) {
 #ifdef KBDUSB
-            ps2kbd.tick();
+        // PS/2 on every pump, not behind the 60 Hz gate: the joined RX FIFO holds
+        // 8 codes, ~10 ms of rollover typing (release = F0 xx), and a 20 ms frame
+        // between drains overflowed it (stuck key, hw m2p2 1.1.5). An empty FIFO
+        // costs one register read.
+        ps2kbd.tick();
 #endif
+        if (tick >= last_input_tick + frame_tick) {
 #ifdef USE_NESPAD
             (tick1 ? nespad_tick1 : nespad_tick2)(); // split call for joy1 and 2
             tick1 = !tick1;
@@ -1042,6 +1046,13 @@ void repeat_me_for_input() {
                     Debug::log("PS/2: bad frames=%u (+%u), SM resynced",
                                (unsigned)now_bad, (unsigned)(now_bad - prev_bad_frames));
                     prev_bad_frames = now_bad;
+                }
+                static uint32_t prev_ovf = 0;
+                const uint32_t now_ovf = ps2kbd.overflows();
+                if (now_ovf != prev_ovf) {
+                    Debug::log("PS/2: FIFO overflow=%u (+%u), SM resynced, keys released",
+                               (unsigned)now_ovf, (unsigned)(now_ovf - prev_ovf));
+                    prev_ovf = now_ovf;
                 }
             }
 #endif

@@ -35,6 +35,7 @@ private:
   bool _double;
   bool _overflow;
   uint32_t _bad_frames = 0;        // frames rejected by the stop/parity check
+  uint32_t _overflows = 0;         // RX FIFO found full (codes lost) -> resync
 
   // Recover from a framing error: restart the SM on a real start bit and
   // release whatever keys the garbled stretch may have left stuck.
@@ -80,6 +81,7 @@ public:
   // Total frames rejected by the stop/parity check (each one also resynced the
   // SM). Non-zero = the keyboard raced the SM start or the line is noisy.
   uint32_t bad_frames() const { return _bad_frames; }
+  uint32_t overflows() const { return _overflows; }
 
   void __not_in_flash_func(tick)();
 };

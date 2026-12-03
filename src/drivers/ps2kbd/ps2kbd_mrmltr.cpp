@@ -361,15 +361,17 @@ void Ps2Kbd_Mrmltr::handleActions() {
 
 void Ps2Kbd_Mrmltr::tick() {
   if (pio_sm_is_rx_fifo_full(_pio, _sm)) {
+    // A full FIFO stalled the SM's autopush: codes were lost (a key-up among them,
+    // typically) and the SM sits mid-frame. Resync like a bad frame does — it also
+    // pushes the emptied report downstream. The old drain only cleared _report
+    // without telling the key handler, so the key held at that moment stayed down
+    // for the ZX matrix and the software typematic (hw m2p2 1.1.5: endless repeat
+    // in BASIC until another key was pressed).
     DBG_PRINTF("PS/2 keyboard PIO overflow\n");
     _overflow = true;
-    while (!pio_sm_is_rx_fifo_empty(_pio, _sm)) {
-      // pull a scan code from the PIO SM fifo
-      uint32_t rc = _pio->rxf[_sm];    
-      printf("PS/2 drain rc %4.4lX (%ld)\n", rc, rc);
-    }
-    clearHidKeys();
-    clearActions();
+    ++_overflows;
+    resyncSm();
+    return;
   }
   
   while (!pio_sm_is_rx_fifo_empty(_pio, _sm)) {

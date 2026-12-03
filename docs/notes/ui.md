@@ -302,6 +302,21 @@ just that twin, so Space types a space while Enter/gamepad still confirm.
 Space-as-Enter in the browser list/search is deliberate picker behavior, kept.
 Hw-confirmed 2026-08-23: with WASD off the swap is gone (user report).
 
+## PS/2 RX FIFO overflow left the held key down — endless repeat in BASIC (hw-confirmed 2026-12-03, m2p2, user's board)
+
+User report, m2p2 1.1.5, PS/2 keyboard, JoyToCursor off, fine on 1.1.3: a key keeps
+repeating in BASIC after it is let go. `Ps2Kbd_Mrmltr::tick()` drained a FULL RX FIFO
+(8 codes, joined; ~10 ms of rollover typing, a release is F0 xx) and cleared `_report`
+WITHOUT calling `_keyHandler`: the key-up never reached `kbdPushData`, so `m_VKMap`
+(the ZX matrix) and `last_key_pressed` (the software typematic) kept it until the next
+key event. The full FIFO also stalls the SM mid-frame. Fix: overflow = `resyncSm()`
+(restart + push the emptied report), counted as `PS/2: FIFO overflow=N` in the 150 ms
+housekeeping log; `ps2kbd.tick()` moved out of the 60 Hz gate in `repeat_me_for_input`.
+During emulation it is still pumped once a frame (processKeyboard), so a late frame is
+what lets the FIFO fill. Why 1.1.5 and not 1.1.3 is NOT established (the PS/2 and
+typematic code did not change in between; heavier or late frames are the guess). Test
+build `debug/m2p2-ps2ovf-1.1.5.uf2`.
+
 ## GET_REPORT stuck-key resync must EARN trust — "holding any key repeats '7'" (2026-08-23, NOT hw-tested)
 
 Same z0p2 user, Rapoo keyboard: hold any key and the guest's typematic types
