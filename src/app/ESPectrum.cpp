@@ -4174,12 +4174,33 @@ __not_in_flash("audio") static void dcblock_run(int16_t* buf, int count, DcBlock
 // build): all it does is call OpnFm::gen, which is flash code anyway. The RAM
 // caller (AYGetSample) tests TsfmSubsys::enabled first, so with TSFM off an AY
 // write never reaches flash through here.
+#ifndef MIX_PROBE
+#define MIX_PROBE 0
+#endif
+#if MIX_PROBE
+// [MIXT] (2026-12-03, TheLink dragon: post 3 ms, mix 2.7): FMGenSound's time in all its
+// callers (the frame-end block AND AYGetSample's catch-up inside the guest), per second.
+static uint32_t s_mixt_fm_us = 0, s_mixt_fm_n = 0, s_mixt_fm_smp = 0;
+// per chip: gen time, and audible operators (OpnFm::activeOps) summed per call
+static uint32_t s_mixt_chip_us[2] = {0, 0}, s_mixt_chip_ops[2] = {0, 0};
+#endif
 void ESPectrum::FMGenSound(int count, int bufpos) {
   if (!TsfmSubsys::enabled || !audioBufferFM) return;
+#if MIX_PROBE
+  const uint32_t _t = time_us_32();
+#endif
   memset(audioBufferFM + bufpos, 0, count * sizeof(int16_t));
+#if MIX_PROBE
+  if (opnfm[0]) { const uint32_t t0 = time_us_32(); opnfm[0]->gen(audioBufferFM, count, bufpos); s_mixt_chip_us[0] += time_us_32() - t0; s_mixt_chip_ops[0] += opnfm[0]->activeOps(); }
+  if (opnfm[1]) { const uint32_t t0 = time_us_32(); opnfm[1]->gen(audioBufferFM, count, bufpos); s_mixt_chip_us[1] += time_us_32() - t0; s_mixt_chip_ops[1] += opnfm[1]->activeOps(); }
+#else
   if (opnfm[0]) opnfm[0]->gen(audioBufferFM, count, bufpos);
   if (opnfm[1]) opnfm[1]->gen(audioBufferFM, count, bufpos);
+#endif
   dcblock_run(audioBufferFM + bufpos, count, s_dcFm, nullptr);
+#if MIX_PROBE
+  s_mixt_fm_us += time_us_32() - _t; s_mixt_fm_n++; s_mixt_fm_smp += count;
+#endif
 }
 
 #define OPL_WRITE_QUEUE_LEN 512
@@ -5495,12 +5516,22 @@ void ESPectrum::loop() {
             if (MB02::enabled) fddSndEnabled = (Config::mb02SoundLed & 2) != 0;
             if (fddSndEnabled) FDDGenSound();
         }
+#if MIX_PROBE
+        const uint32_t mx_a = time_us_32();
+        uint32_t mx_b = mx_a, mx_c = mx_a;
+#endif
         if (AY_emu && faudbufcntAY < samplesPerFrame) {
             ayGate();
             if(Config::twoAyChips() || Z80Ops::isNext || AySound::selected_chip == 0) chip0.gen_sound(samplesPerFrame - faudbufcntAY , faudbufcntAY);
             if((Config::twoAyChips() || Z80Ops::isNext || AySound::selected_chip == 1) && chip1) chip1->gen_sound(samplesPerFrame - faudbufcntAY , faudbufcntAY);
             if(Z80Ops::isNext && chip2) chip2->gen_sound(samplesPerFrame - faudbufcntAY , faudbufcntAY);
+#if MIX_PROBE
+            mx_b = time_us_32();
+#endif
             FMGenSound(samplesPerFrame - faudbufcntAY, faudbufcntAY);
+#if MIX_PROBE
+            mx_c = time_us_32();
+#endif
         }
         if (OplSubsys::enabled && audioBufferOPL_L && faudbufcntOPL < samplesPerFrame)
             OPLGenSound(samplesPerFrame - faudbufcntOPL, faudbufcntOPL);
@@ -5584,6 +5615,9 @@ void ESPectrum::loop() {
         if (MB02::enabled) fddSndEnabledMix = (Config::mb02SoundLed & 2) != 0;
         bool mix_fdd = fddSndEnabledMix && (fddSound.click_count > 0 || fddSound.motor_noise);
         int flat_mn = 255, flat_mx = 0;
+#if MIX_PROBE
+        const uint32_t mx_d = time_us_32();
+#endif
         for (int i = 0; i < samplesPerFrame; i++)
         {
           int beeper_L = nx_beep_off ? 0 : overSamplebuf[i];
@@ -5645,6 +5679,58 @@ void ESPectrum::loop() {
           if (audioBuffer_L[i] > flat_mx) flat_mx = audioBuffer_L[i];
         }
         if (flat_mn == flat_mx) g_aud_flat_frames++;
+#if MIX_PROBE
+        {
+          static uint32_t a_pre = 0, a_ay = 0, a_fm = 0, a_oth = 0, a_loop = 0, a_n = 0, a_t0 = 0;
+          const uint32_t mx_e = time_us_32();
+          if (mx_b == mx_a) mx_b = mx_c = mx_a;   // no AY block this frame
+          a_pre += mx_a - (uint32_t)_mix_t0; a_ay += mx_b - mx_a; a_fm += mx_c - mx_b;
+          a_oth += mx_d - mx_c; a_loop += mx_e - mx_d; a_n++;
+          if (!a_t0) a_t0 = mx_e;
+          else if (mx_e - a_t0 >= 1000000u && a_n) {
+            Debug::log("[MIXT] per frame: beeper/covox/fdd %lu + AY %lu + FM tail %lu + other devs %lu + final loop %lu us | FMGenSound all callers %lu us/f, %lu calls/f, %lu smp/f (spf %d)",
+                       (unsigned long)(a_pre / a_n), (unsigned long)(a_ay / a_n), (unsigned long)(a_fm / a_n),
+                       (unsigned long)(a_oth / a_n), (unsigned long)(a_loop / a_n),
+                       (unsigned long)(s_mixt_fm_us / a_n), (unsigned long)(s_mixt_fm_n / a_n),
+                       (unsigned long)(s_mixt_fm_smp / a_n), samplesPerFrame);
+            {
+              const uint32_t calls = s_mixt_fm_n ? s_mixt_fm_n : 1;
+              Debug::log("[MIXT] chip0 %lu us/f, %lu.%lu ops on | chip1 %lu us/f, %lu.%lu ops on (of 12, avg per call)",
+                         (unsigned long)(s_mixt_chip_us[0] / a_n),
+                         (unsigned long)(s_mixt_chip_ops[0] / calls), (unsigned long)((s_mixt_chip_ops[0] * 10 / calls) % 10),
+                         (unsigned long)(s_mixt_chip_us[1] / a_n),
+                         (unsigned long)(s_mixt_chip_ops[1] / calls), (unsigned long)((s_mixt_chip_ops[1] * 10 / calls) % 10));
+            }
+            // One-shot: both chips' register files once FM has been heavy for 15 s, to
+            // replay the real patches in the M33 bench (chip0 costs more than chip1).
+            {
+              static uint8_t heavy = 0, dumped = 0;
+              if (!dumped && s_mixt_fm_us / a_n > 1500) {
+                if (++heavy >= 15) {
+                  dumped = 1;
+                  static uint8_t snap[OpnFm::SNAP_SIZE];
+                  for (int c = 0; c < 2; c++) {
+                    if (!opnfm[c]) continue;
+                    opnfm[c]->snapSave(snap);
+                    for (int r = 0x20; r < 0x100; r += 32) {
+                      char line[100]; int o = 0;
+                      for (int k = 0; k < 32; k++) o += snprintf(line + o, sizeof(line) - o, "%02X", snap[4 + r + k]);
+                      Debug::log("[OPNDUMP] c%d %02X %s", c, r, line);
+                    }
+                    Debug::log("[OPNDUMP] c%d keys %02X %02X %02X", c, snap[4 + 8], snap[4 + 9], snap[4 + 10]);
+                    static char sl[400];
+                    opnfm[c]->dbgSlots(sl, sizeof(sl));
+                    Debug::log("[OPNDUMP] c%d slots %s", c, sl);
+                  }
+                }
+              } else heavy = 0;
+            }
+            a_pre = a_ay = a_fm = a_oth = a_loop = a_n = 0; a_t0 = mx_e;
+            s_mixt_fm_us = s_mixt_fm_n = s_mixt_fm_smp = 0;
+            s_mixt_chip_us[0] = s_mixt_chip_us[1] = s_mixt_chip_ops[0] = s_mixt_chip_ops[1] = 0;
+          }
+        }
+#endif
       }
     }
     g_mix_us = (uint32_t)(time_us_64() - _mix_t0);

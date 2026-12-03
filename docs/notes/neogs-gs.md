@@ -1349,8 +1349,13 @@ or the limit. Built on the same day's memory fast path (`GS_Z80_INLINE_MEM`, Z80
   in .gsovl, the pacing window `target - g_frame_ovh_us` with the self-correcting term, the
   inline SD test; `GS_BB_PROBE` / `NEG3_ANY` stay as off-by-default diagnostics. The `-bb`
   episode/frame test of round 0 is part of it. 4 MB image (no switch loop, term 25 088) links.
-  Open: the last 6-8/60 late frames (a slower give-back, 5 us/frame, is the next knob); mix
-  2.7 ms (GS + TSFM) on core0 is the other lever.
+  Open: the last 6-8/60 late frames; mix 2.7 ms (GS + TSFM) on core0 is the other lever.
+  **Give-back 5 us/frame tried (hw 2026-12-03, `debug/DVp2w-ovh5-1.1.5`, log `...18.34.44.997`):
+  identical to 20** — 52-54/60 on time, period 20.557 ms, worst -0.28..-0.72 ms, pace 9.7 ms/s.
+  Not committed, 20 stays. The remaining late frames do not come from the window's give-back;
+  do not re-tune that term for them.
+  **Mix lever taken (2026-12-03):** TSFM synthesis 2.55-2.63 -> 1.78-1.89 ms a frame, on time
+  55-57/60 (DVp2w, flash) — bit-exact OpnFm speed-up, details in `sound.md` "OpnFm speed".
 
 ## Guest C_GRST reboot slow under TS-Conf 14 MHz: borntro12 finds no GS (2026-11-30, fix hw-confirmed)
 
