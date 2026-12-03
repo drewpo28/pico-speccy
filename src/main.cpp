@@ -1514,7 +1514,9 @@ void board_psram_disable() {
 // ── warm firmware restart (app/WarmBoot.h) ─────────────────────────────────────
 extern uint8_t flash_qe;            // flash_qe_fix() results, defined below
 extern uint8_t flash_qe_diag[6];
-extern "C" uint8_t linkVGA01;
+#ifdef VGA_HDMI
+extern "C" uint8_t linkVGA01;       // vga-nextgen only: TFT / TV images have no probe
+#endif
 // What survives the jump to the reset handler: crt0 neither copies nor zeroes
 // .uninitialized_data. Everything the skipped init steps would have produced.
 #define WARM_MAGIC 0x5741524Du   // "WARM"
@@ -1585,7 +1587,11 @@ extern "C" __attribute__((noreturn, noinline, used)) void warm_tail(void) {
     w.butter_size = 0;
 #endif
     w.psram_pin = psram_pin;
+#ifdef VGA_HDMI
     w.link_vga = linkVGA01;
+#else
+    w.link_vga = 0;
+#endif
     memcpy(w.jedec, rx, sizeof w.jedec);
     w.flash_qe = flash_qe;
     memcpy(w.qe_diag, flash_qe_diag, sizeof w.qe_diag);

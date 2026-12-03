@@ -8567,7 +8567,7 @@ void OSD::SpeedTestRun(uint8_t st_opt) {
                         (unsigned long)aud_skwhich, (long)aud_skoff,
                         (unsigned long)aud_pcm_hz, (unsigned long)aud_pixel_hz,
                         (unsigned long)aud_n, (unsigned long)aud_cts);
-#if !HDMI_LIVE_AUDIO_DIAG
+#if !HDMI_LIVE_AUDIO_DIAG && defined(VGA_HDMI)
                 if (aud_on && pos + 160 < OSD_INFO_BUF_SZ) {   // the 1.5 KB page is near full
                     uint32_t s[10];
                     hdmi_audio_session_stats(s);
