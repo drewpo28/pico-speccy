@@ -18,8 +18,11 @@ Board supported:
  - "Murmulator 1.x", "Murmulator 2.0", Pimoroni "Pico DV Demo Base" or Olimex
    "RP2040-PICO-PC" + Pimoroni "Pico Plus 2 W" (m1p2w / m2p2w / DVp2w / PCp2w) — the
    same carriers with on-board WiFi (CYW43439), 16 MB flash and 8 MB PSRAM (a plain
-   Raspberry "Pi Pico 2 W" has the same pins but only 4 MB of flash, which these
-   images do not fit);
+   Raspberry "Pi Pico 2 W" has the same pins but only 4 MB of flash and no PSRAM: it
+   takes the `-4MB` image);
+ - Olimex "RP2350pc" (PC2p2) — the RP2350B, 16 MB flash and 8 MB PSRAM are on the
+   board itself; HDMI through HSTX only, ES8311 I2S codec, PWM audio on the jack
+   (ported from Nicolae Muntean's fork, not tested by us);
  - the same four carriers + Waveshare "RP2350B-Plus-W" (m1p2ws / m2p2ws / DVp2ws /
    PCp2ws) — WiFi on board (Raspberry Pi Radio Module 2), 16 MB of flash and PSRAM
    pads on GPIO47; audio on GPIO40/41/42, LED on GPIO23.
@@ -34,6 +37,7 @@ module plugged into the carrier):
 | Murmulator 1.x + Pi Pico 2 | RP2350A | `-DMURM=ON` | `m1p2-speccy-VGA-HDMI-<ver>.uf2`, `-TV-SOFT-`, `-ILI9341-`, `-ST7789-` |
 | Murmulator 2.0 + Pi Pico 2 | RP2350A | `-DMURM2=ON` | `m2p2-speccy-VGA-HDMI-<ver>.uf2`, `-VGA-HDMI-HSTX-`, `-TV-SOFT-`, `-ILI9341-`, `-ST7789-` |
 | Olimex RP2040-PICO-PC + Pi Pico 2 | RP2350A | `-DPICO_PC=ON` | `PCp2-speccy-VGA-HDMI-<ver>.uf2`, `-VGA-HDMI-HSTX-16MB-` |
+| Olimex RP2350pc (chip on the board) | RP2350B | `-DPICO_PC2=ON` | `PC2p2-speccy-VGA-HDMI-HSTX-16MB-<ver>.uf2` (HDMI only, 16 MB only) |
 | Pimoroni Pico DV Demo Base + Pi Pico 2 / Pico Plus 2 | RP2350A / RP2350B | `-DPICO_DV=ON` | `DVp2-speccy-VGA-HDMI-<ver>.uf2` |
 | Waveshare RP2350-PiZero | RP2350B | `-DZERO2=ON` | `z0p2-speccy-VGA-HDMI-<ver>.uf2`, `-VGA-HDMI-PIOUSB-` |
 | Murmulator 1.x + Pimoroni Pico Plus 2 W | RP2350B + CYW43439 | `-DMURM_W=ON` | `m1p2w-speccy-VGA-HDMI-16MB-<ver>.uf2` |
@@ -49,17 +53,22 @@ module plugged into the carrier):
 `*p2w` and `*p2ws` images are NOT interchangeable: the two W modules wire the radio,
 audio and LED to different pins. A `*p2w` image comes in two flash types: `-16MB` for
 the Pimoroni Pico Plus 2 W and `-4MB` for the Raspberry Pi Pico 2 W. The Pico 2 W has
-no PSRAM and its 4 MB image leaves out the PSRAM-only ROM set to fit the radio stack:
-no Enterprise, ProfROM/ScorpEvo (Scorpion falls back to ZS-1024), esxDOS 0.8.9, and
-a GM.DLS bank must fit the ~1 MB of flash above the firmware.
+no PSRAM and its 4 MB image leaves out the ROM sets of the machines that need butter
+PSRAM anyway (GMX, TS-Conf, ATM, SAM Coupé, NeoGS, the player) to fit the radio stack,
+and has no GM.DLS mode; Enterprise, ProfROM/ScorpEvo and esxDOS 0.8.9 stay in.
 
 Every board without WiFi ships in two flash types: the plain image for a 4 MB module
 (Raspberry Pi Pico 2, Waveshare RP2350-PiZero...) and a `-16MB` one
 (`DVp2-speccy-VGA-HDMI-16MB-<ver>.uf2`, `-DFLASH_16MB=ON`) for a 16 MB module such
 as the Pimoroni Pico Plus 2. The 16 MB image has the ZXM-MoonSound card's 2 MB
-YRW801 ROM built in (the 4 MB image reads it from `/pico-speccy/roms/yrw801.rom` on
-the SD card) and a much bigger GM.DLS bank region. A 16 MB image does not fit a 4 MB
-module. The `*p2ws` images are 16 MB only; `*p2w` has both types.
+YRW801 ROM and a GM.DLS bank built in (the 4 MB image reads the ROM from
+`/pico-speccy/roms/yrw801.rom` on the SD card and loads a GM.DLS bank from the card
+into PSRAM). A 16 MB image does not fit a 4 MB module. The `*p2ws` and `PC2p2` images
+are 16 MB only; `*p2w` has both types.
+
+A QSPI (butter) PSRAM chip is found at boot on whichever XIP CS1 pin the board allows
+(GPIO47 on the Pico Plus 2 pads, GPIO8 or GPIO0 on the carrier), no build option needed;
+a chip found on GPIO0 takes that pin from ZiFi and the UART console.
 
 ## Features
 
@@ -79,14 +88,14 @@ module. The `*p2ws` images are 16 MB only; `*p2w` has both types.
 - Enterprise 64/128 (Machine → Enterprise): EXOS with the Nick video chip (128 colours) and the Dave sound chip (tone channels with distortion, ring modulation and filters, noise, DAC mode, stereo), joysticks on Dave #B6, the FILE: device on the SD card, **EXDOS** with a WD1770 and FAT12 .img disk images, and tape — EPTE and ep128emu .tap images or WAV, the Dave remote and tape feedback, fast load, and tape SAVE to a new .tap in `/pico-speccy/tapes`. .com and .128 programs (F5 browser or Web catalog) start by a typed LOAD; .pss snapshots; F11 is the RESET button (warm start), Alt+F11 offers Soft reset (warm) / Hard reset (cold).
 - eLeMeNt ZX (Machine → eLeMeNt ZX): the FPGA Spectrum with its ZXi register set and the board's eight personalities — ZX Spectrum 48, 128/+2, +2A, Pentagon 128/512/1024/4096 and Didaktik Gama 80 — picked from the menu or the board's own **SetUp** firmware (Alt+F11 → SetUp, or F11 held 1.5 s; the SetUp's options and the emulator's settings follow each other both ways). URAM with the optional 4 MB AA-SRAM, LCU, FastDMA and the Z80 DMA, the HGFX graphics modes (HGFX 1-7, HRC, HRXC, KeyLayer, Radastan, HAM8) drawn on the second core, SoundDMA (8 channels), SID on #6C3B/#6D3B, TurboSound FM, SAA1099 and the DACs, CPU speed modes, the RTC72421, the FlashRAM with its four ROM Areas and the FRAM, and the EXTRA button (Win+F11). divSD with esxDOS (built-in, or the board's MB03+SD build) and "divSD + MB02+" with BS-DOS beside esxDOS; the SetUp and MB03+SD esxDOS are embedded in 16 MB images. Needs a board with at least 4 MB of QSPI (butter) PSRAM (RP2350 only).
 - Pentagon 16-color video mode (Pentagon only): per-pixel 16-color attribute mode toggleable from the OSD Video menu.
-- Profi DS80 512×240 hi-res video mode (Profi only): switchable STD/DS80 output with a dedicated OSD palette option; CP/M and TR-DOS supported (RP2350 only).
+- Profi DS80 512×240 hi-res video mode (Profi only): switchable STD/DS80 output with a dedicated OSD palette option, the #7E palette applied per row on HDMI (the Karabas-Pro Palette Test), the Karabas-Pro DS80 clock (3.0 MHz CPU, 59904 T frame, AY at 1.5 MHz) and Machine → Profi / Karabas → Options → DS80 edges — Timed (the Profi raster) or Black (the Karabas-Pro raster, black around the 720x576 window); CP/M and TR-DOS supported (RP2350 only).
 - Scorpion ZS-256 emulation: v2.95 ROM (BASIC-128/48, service monitor, on-board TR-DOS), 256K RAM via port #1FFD, magic-button NMI into the service monitor, .z80/.sna snapshots. Selectable board revisions — ZS-256 Turbo (Yellow PCB, 312-line frame with even-M1 alignment), ZS-256 Turbo+ (Green PCB, 316-line frame), ZS-1024 Turbo+ (1 MB RAM), **ZS-1024 + ProfROM** (PROF-ROM v4.44s: the MOA Shadow service monitor as maintained by PLM — HDD boot, an HDD/partition manager over master, slave and SD, FAT32, .spg/.sna/Hobeta loading, plus a ROM disk with Fatall, Proteus, ZX-Word and the Scorpion tests) — and the **GMX** firmware romset (ProfRom_GMX v5.44.9643: TMgmx Loader V2.00 plus the v5.44s Shadow monitor and the GMX ROM disk) with 2 MB RAM, ProfROM planes and 640x200x16 graphics (GMX needs a Pico 2 module with QSPI PSRAM). Port #FF floating bus emulated the Scorpion way (RP2350 only). The **ScorpEvo** romset (Machine → ZX Evolution) is Ewgeny7's Scorpion configuration for the ZX-Evo FPGA — ZS-1024 Turbo+ with ProfROM 4.44s on the Pentagon raster, the board's Gluk clock and Z-Controller SD.
 - ZX Spectrum +3 emulation: the +3 v4.0 ROM set (as a romset of the 128K machine), #1FFD paging with the four all-RAM configurations, +2A/+3 gate-array contention (memory cycles only — no I/O or no-MREQ contention, as on the real board), and a sector-level **uPD765A** floppy controller with two drives and CPCEMU / Extended **.dsk** images (read, write, format; weak and copy-protected sectors, Speedlock/Alkatraz style) — drives, "Create blank disk" and the Fast disk / Speedlock protection toggles live in the Storage menu, and a .dsk opened from the file browser switches to the +3 and auto-starts it from the Loader. The **+3e (IDEDOS)** romset adds Garry Lancaster's replacement ROM with its 8-bit IDE interface: IDEDOS .hdf images (including 256-byte half-sector ones) mount from Storage → IDE/HDD, and `tools/idedos_audit.py` checks a game collection image for authoring errors (RP2350 only). The **+3 (divIDE)** romset is that same ROM built for a divIDE card instead (ports #A3..#BF, a 16-bit bus and therefore full-sector .hdf images — what Workbench and the other 16-bit IDEDOS disks want), packed into 18.5 KB of flash beside it.
 - Karabas-Pro emulation on Profi: selectable flash ROM sets (Original, ROMain boot menu, PQDOS, Flash Tool, FDImage) switchable from setup or the **Menu** (Win) key hotkeys — Menu+F1–F4 pick a ROM set, plus Menu combos for Turbo FDC, AY stereo, CPU speed, drive swap and more (see F1 Help) — and serial (COM) mouse emulation for CP/M software (RP2350 only).
 - ZX Evolution BaseConf (Machine → ZX Evolution → BaseConf): the board's standard FPGA configuration with its EVO Reset Service ROM — the ATM-Turbo 2+ memory manager plus the Evo's own ports (#BF/#BE/#BD, #EFF7 128K / Pentagon-1024 modes and the Pentagon 16-colour screen, 3.5/7/14 MHz CPU clock), the Magic-button NMI service, the FPGA's TR-DOS drive emulation and virtual disks, font RAM, Gluk clock and the AVR keyboard controller, NEMO IDE and Z-Controller SD. BaseConf options → Raster picks the AVR's Pentagon / 60 Hz / 48K / 128K raster (Scroll Lock cycles it, as on the real board); Alt+F11 → Reset to offers EVO Reset Service / TR-DOS / 128K / 48K. Runs EVO ProfROM, NedoOS and Dune II for the ZX-Evo. Needs a board with QSPI (butter) PSRAM and VGA/HDMI output (RP2350 only).
 - TS-Conf (ZX-Evo) emulation (Machine → ZX Evolution → TS-Conf): TS-BIOS with either the Pentagon 128 or the Mr Gluk service ROM, 4 MB of RAM, the #nnAF register file with programmable FRAME/LINE/DMA interrupts, the DMA controller, a ZX-Evo DRAM timing model (CPU/video/DMA contention and the 14 MHz wait states), a 3.5/7/14 MHz CPU cap, all of the video modes (ZX, 16c, 256c, 80x30 text, NOGFX) with the TSU tile and sprite engine, Z-Controller SD and TR-DOS, and **.spg** program loading from the file browser. Needs a board with QSPI (butter) PSRAM and VGA/HDMI output (RP2350 only).
 - TS-Conf VDAC2 (Machine → ZX Evolution → TS-Conf options → VDAC2 (FT812)): the ZX-Evo video board with the FT812 (Bridgetek EVE) graphics chip, emulated on the Z-Controller SPI — STATUS reads 7, FT_EN switches the output to the chip's own display list, and its INT drives the LINE interrupt as on the FPGA. 1 MB RAM_G in PSRAM, the display-list engine (bitmaps in every FT81x format incl. the PALETTED family, transform matrices, blending, scissor), the coprocessor (DLSTART/SWAP, matrix commands, TEXT/NUMBER with synthesized ROM fonts, MEMWRITE/APPEND, zlib INFLATE) — plus the media FIFO with the chip's MJPEG/PCM AVI player (CMD_PLAYVIDEO, used by Wild Commander's FTVIEW) — enough for the ZUMA Deluxe and R-Type VDAC2 ports and the TSLib examples. The 1024x768 frame is scaled into the framebuffer through a dithered RGB cube or an **adaptive palette** built from the picture (VDAC2 adaptive palette), with an optional area filter for minified bitmaps (VDAC2 smooth); no stencil, tag or widget commands (RP2350, QSPI PSRAM).
-- ZX Spectrum Next emulation (Machine → Spectrum Next): Z80N, the NextReg register file, 8K MMU over up to 1.75 MB of RAM, NextZXOS booted from the SD card (directly, or through the TBBLUE.FW boot chain with its config menu and BIOS personalities 48K / 128K / +3 / Pentagon), DivMMC with the real SD card, Multiface, the DS1307 clock and the NextZXOS Browser. Video: ULA / ULANext / ULA+ / LoRes / Timex hi-res, Layer 2 256x192, 320x256 and 640x256x4, the tilemap (40 and 80 columns), 128 sprites and the copper, with 640-wide screens shown at full resolution; sound: TurboSound Next (three AYs with panning) and the DAC ports; the zxnDMA, the interrupt controller with CTC timers and a selectable CPU cap up to 28 MHz. .nex, .snx and NextBASIC .bas files start from the F5 browser, and .pss snapshots save the whole Next. Needs a board with QSPI (butter) PSRAM of at least 2 MB (RP2350 only).
+- ZX Spectrum Next emulation (Machine → Spectrum Next): Z80N, the NextReg register file, 8K MMU over up to 1.75 MB of RAM, NextZXOS booted from the SD card (directly, or through the TBBLUE.FW boot chain with its config menu and BIOS personalities 48K / 128K / +3 / Pentagon), DivMMC with the real SD card, Multiface, the DS1307 clock and the NextZXOS Browser. Video: ULA / ULANext / ULA+ / LoRes / Timex hi-res, Layer 2 256x192, 320x256 and 640x256x4, the tilemap (40 and 80 columns), 128 sprites and the copper, with 640-wide screens shown at full resolution; sound: TurboSound Next (three AYs with panning) and the DAC ports; the zxnDMA, the interrupt controller with CTC timers and a selectable CPU cap up to 28 MHz; Machine → Spectrum Next → Options → Board picks the KS1 / KS2 / KS3 board (Issue 2 / 4 / 5: board id, XADC temperature on KS2/KS3, the 4 MB config-mode SRAM on KS3). .nex, .snx and NextBASIC .bas files start from the F5 browser, and .pss snapshots save the whole Next. Needs a board with QSPI (butter) PSRAM of at least 2 MB (RP2350 only).
 - VGA/HDMI output with 8 selectable video modes: 640x480@60Hz, 640x480@50Hz, 720x480@60Hz, 720x576@50Hz, plus a 90/75 Hz set (640x480@90, 640x480@75, 720x480@90, 720x576@75) that is offered with the CPU at 378 MHz and runs with V-Sync off (HDMI only on HSTX builds — the HSTX VGA clock cannot make it).
 - Big video modes: 800x600 (x2 / x3) and 1024x768 (x3 / x4) on HDMI and VGA, and the 16:9 HDMI modes 1280x720@50/60, 1440x576@50, 1440x480@60 and 720x576@50 16:9 (HSTX) — each offered only at the CPU clocks that can produce its pixel clock; Video → Mode lists the refresh and scale of every entry.
 - Hot video mode switching without reboot (VGA/HDMI).
@@ -103,7 +112,7 @@ module. The `*p2ws` images are 16 MB only; `*p2w` has both types.
 - VGA colour depth (Video → VGA → Colour depth, shown while PWM is off): Dithered (ordered 2x2, ~2200 perceived colours out of the 2-bit DAC — better gradients for TS-Conf 16c/256c artwork) or Solid. The flat 16 ZX colours always stay solid.
 - HDMI clock drive setting (Video → HDMI → Clock drive): Normal (12 mA, fast edge) or Soft (8 mA, slow edge, less crosstalk on marginal receivers), switchable at runtime (RP2350 only).
 - Capture card compatibility (Video → Capture card compatibility): snaps every palette entry to a level whose doubled HDMI pixel is a single TMDS symbol, so runtime palettes (TS-Conf CRAM, ULA+, Gigascreen blends) come through a USB HDMI grabber without the alternating-column artefact — invisible on a monitor (RP2350 only).
-- HDMI audio output (RP2350 only).
+- HDMI audio output (RP2350 only); the Auto audio output plays HDMI and the board's analog output (PCM5122 / I2S DAC / PWM) at once on an HDMI display, analog only on VGA.
 - HSTX video back-end on boards with the display on GPIO 12-19 (PICO_PC, PICO_PC_W, MURM2, MURM2_W): HDMI through the RP2350's HSTX serializer and its hardware TMDS encoder instead of PIO (a third of the video DMA, no PIO used, 240 palette slots for TS-Conf 256c), and VGA through the same serializer with per-pixel PWM colour. Shipped as a separate `-HSTX` image for those boards (their plain image uses the PIO path).
 - TV-composite video out.
 - TFT backlight brightness (Video → TFT panel → Brightness): 11 PWM steps on the panel's LED pin, applied live (ILI9341 / ST7789 builds).
@@ -132,19 +141,21 @@ module. The `*p2ws` images are 16 MB only; `*p2w` has both types.
 - SounDrive 8-bit stereo DAC emulation: left channel on ports #0F/#1F/#3F, right on #4F/#5F, both on #FB. Own Audio-menu item (Off/On/Auto; Auto enables it on Profi only, where CP/M games stream PCM there).
 - General Sound (GS) emulation: dedicated Z80 with selectable clock (12/13/14/20/24 MHz) on core1 with 2 MB sample RAM, ring-buffered DAC, host→GS FIFO for no-handshake loaders. Auto-enabled on RP2350 boards with butter PSRAM.
 - NeoGS emulation (Audio → General Sound → NeoGS): the NedoPC card with its original firmware 1.11, 512K/2M/4M RAM (2 MB max on TS-Conf, which needs its own 4 MB of the same PSRAM), SD card access through the card's own SPI ports, VS1011-style MP3 decoding (Neo Player Light, Z-Player), ZX-DMA transfers and a selectable card clock (24/20/12/10 MHz). Survives a ZX reset like the real card (RP2350 only).
-- MIDI support: external UART output (AY bit-bang, ShamaZX), a built-in procedural software synthesizer, and a **GM.DLS wavetable synth** that plays a real General MIDI sound bank loaded from SD (RP2350 only).
+- MIDI support: external UART output (AY bit-bang, ShamaZX), a built-in procedural software synthesizer, and a **GM.DLS wavetable synth** that plays a real General MIDI sound bank loaded from SD into PSRAM (built into the 16 MB images) (RP2350 only).
 - Beeper & Mic emulation (Cobra’s Arc).
 - Dual keyboard support: you can connect two devices: first using PS/2 protocol and second using USB at the same time.
 - Dual USB host on Waveshare RP2350-PiZero: the second USB Type-C port (J2) works as an extra USB host via PIO-USB, so two USB devices (e.g. keyboard + gamepad) can be connected without a hub.
 - PS/2 Joystick emulation (Cursor, Sinclair, Kempston and Fuller).
-- Two real joysticks support (Up to 8 button joysticks); on the Murmulator NES/SNES pad connector the SNES X / Y / L / R buttons reach the pad map and Joystick → Test like the USB pads' extra buttons.
+- Two real joysticks support (Up to 8 button joysticks); on the Murmulator NES/SNES pad connector the SNES X / Y / L / R buttons reach the pad map and Joystick → Test like the USB pads' extra buttons. The Kempston byte carries Fire2, Select and Start on #1F bits 5 / 6 / 7 for pads that have them.
 - Joystick profiles (Joystick → Profile): 16 named slots in `joystick.cfg`, each a joystick type plus the full pad map — Enter uses one, F4 edits it on the Mapping page, F6 renames, F8 deletes; a .pss snapshot remembers which profile it ran with and offers to save a missing one.
+- Joystick Setup mode (Joystick → Setup mode): while the game runs, every pad press shows the control and its job as a toast in the top border (a Kempston press names the #1F bit and says when the game is not reading the port); holding a control for a second pauses the game and asks for its new job — a keyboard key, another control's job, or the same control again to cycle the joystick actions — and switching Setup mode off saves the result as a new profile (PadSetup, PadSetup2…) or drops it.
 - USB HID gamepad support: XInput (Xbox 360/One), DualShock 4 (PS4), DualSense (PS5), generic HID gamepads with auto-detected report descriptors and analog trigger support.
 - Kempston mouse emulation from a USB mouse (ports #FADF/#FBDF/#FFDF), with the Karabas-Pro / ZX Next **wheel** in the buttons byte when the mouse's report descriptor carries one (re-centred by F11), a **Sensitivity** setting (Devices → Mouse → Sensitivity, x1/8 … x4) that keeps the sub-step remainder so slow movement no longer drifts, and **Swap buttons** (Devices → Mouse: Off / On / Auto) for software that expects the left button on D0 (the UnrealSpeccy convention; the original Kempston interface puts the right one there) — Auto takes the first button pressed in a session as the left one.
 - Emulation of Betadisk interface with four drives and TRD, SCL, UDI, FDI (read and write) and TD0 (Teledisk, read-only) support, plus raw CP/M floppy images (PRO, CPM, ATM, KDI, ODI, OD2, QDI, FDD, SCO, XDI; geometry from file size). Fast and realtime modes. Per-drive Write Protect, inline drive status in the Drives menu, F5 slot-picker popup (F2 toggle WP, F8 eject) when mounting from the file browser.
 - TR-DOS auto-boot: optionally inject a boot loader into TRD/SCL images that lack one, so downloaded disks auto-start (Storage → Betadisk → Auto-boot) (RP2350 only).
 - IDE/HDD emulation: NEMO, Profi, **SMUC** (the Scorpion HDD/NVRAM/RTC controller driven by the ProfROM and GMX firmware — partition the disk and mount TR-DOS pseudo-disks from the Shadow monitor), **IDEDOS** (+3e) and **DivIDE** (+3 divIDE) schemes, HDF / raw .hdd/.img / Fixed VHD images, create-empty-image helper, mounted from the Devices → IDE/HDD menu; a slot can also be served straight off the SD card — the whole card, one MBR partition or a start/length window, read-only unless Write is confirmed (RP2350 only).
 - MB-02+ disk interface emulation: WD2797 FDC, Z80-DMA, 512KB SRAM paging, BS-DOS 308, MBD disk images, 4 drives, NMI menu (RP2350 only).
+- MGT Plus D and Opus Discovery disk interfaces on the 48K / 128K / grey +2 (Devices → Plus D, Devices → Opus Discovery): the Plus D with its G+DOS ROM, 8K RAM and WD1772 (.mgt images), the Opus with the 2.22 or QuickDOS 2.31 ROM (Devices → Opus Discovery → ROM version), its WD1770 and 6821 PIA (.opd / .opu images); two drives each, saved in .pss snapshots. F5 on such an image switches the interface on and power-cycles the machine, or only changes the disk when the interface is already running (a resident G+DOS stays); F8 shows the drive line. Exclusive with esxDOS, MB-02+ and Betadisk (RP2350 only).
 - USB flash drive support: browse and load images from a USB mass-storage stick (mounted as a FatFs `USB:` volume) at ~0.9 MB/s; appears as a location in the F5 file browser and, when no SD card is present at boot, becomes the default storage. A stick plugged in or pulled out while the emulator runs is mounted/unmounted automatically and announced on screen (RP2350 only).
 - SD card hot-insert and removal: a card inserted after boot is mounted automatically, no reboot needed — the running session also picks up what the card carries (esxDOS/DivMMC and IDE images, the battery-backed CMOS/NVRAM files, the GM.DLS bank), and a card pulled out from under a running session is noticed and recovered from. Settings that can only be applied at boot offer a reboot instead of failing in silence.
 - esxDOS support (DivMMC, DivIDE, DivSD); DivIDE mounts HDF, Fixed VHD and raw HDD/IMG images in both hd0/hd1 slots (dynamic/differencing VHD is not supported) — [esxdos.org](https://esxdos.org/index.html). esxDOS 0.9.0 by default, with 0.8.9 kept behind Devices → esxDOS → ROM version for a card whose /SYS is still the old release; the TC2068 gets its own 0.9.0 build (Hugo Pinto's). esxDOS now works beside IDE/HDD and MB-02+ (BS-DOS) instead of switching them off.
@@ -214,7 +225,7 @@ Default hotkey bindings (all hotkeys except F1 and ALT+F1 are reconfigurable via
 - F2 Load (PSS, SNA, Z80, P, SPG, RZX, NEX, SNX)
 - F3 Load custom snapshot
 - F4 Save custom snapshot
-- F5 Load file (TAP, TZX, PZX, CSW, TRD, SCL, UDI, FDI, MBD, PSS, SNA, Z80, SPG, RZX, NEX, SNX, BAS, MMC, HDF, VHD, HDD, IMG, DSK, DCK, ROM, COM, 128, EPT, ZIP, GZ) — opens a location chooser (Local / Remote / Web Archives) when WiFi is configured (RP2350)
+- F5 Load file (TAP, TZX, PZX, CSW, TRD, SCL, UDI, FDI, MBD, PSS, SNA, Z80, SPG, RZX, NEX, SNX, BAS, MMC, HDF, VHD, HDD, IMG, DSK, MGT, OPD, OPU, DCK, ROM, COM, 128, EPT, ZIP, GZ) — opens a location chooser (Local / Remote / Web Archives) when WiFi is configured (RP2350)
 - F6 Play/Stop tape
 - F7 Tape Browser
 - F8 CPU / Tape load stats ( [CPU] microsecs per CPU cycle, [IDL] idle microsecs, [FPS] Frames per second, [FND] FPS w/no delay applied )
@@ -274,7 +285,7 @@ Four modes are available:
   - **Organ** — All square wave (75% duty), sustained tone with minimal decay.
   - **Music Box** — Triangle wave with fast decay and low sustain — delicate and percussive.
   - **Synth** — All saw wave with medium low-pass filter.
-- **GM.DLS Wavetable** — A fixed-point General MIDI **wavetable** synthesizer that plays a real GM sound bank, for far more realistic instruments than the procedural Software synth. No external hardware. You supply the bank (`gm_bank.bin`): pack it once on a PC, copy it to the SD card, and select this mode — on a board with QSPI PSRAM the bank is loaded into PSRAM at every boot, and on one without it the device installs it into the flash left above the firmware (one-time write, ~20–30 s, LED blinks) where it persists across reboots. A firmware update moves that region, so a flash-installed bank is simply re-installed from the SD card on the first boot after it — keep the `.bin` on the card. A bank too large for the space available is refused with a message naming both figures.
+- **GM.DLS Wavetable** — A fixed-point General MIDI **wavetable** synthesizer that plays a real GM sound bank, for far more realistic instruments than the procedural Software synth. No external hardware. A 16 MB image has a bank built in; otherwise you supply it (`gm_bank.bin`): pack it once on a PC, copy it to the SD card, and select this mode — the bank is loaded from the card into QSPI (butter) PSRAM at every boot, and a bank picked from the Instrument set list loads live. Without butter PSRAM a 4 MB image does not offer this mode. A bank too large for the PSRAM available is refused with a message naming both figures.
 
 ### GM.DLS instrument bank
 
@@ -283,7 +294,7 @@ The GM.DLS wavetable mode needs a packed `gm_bank.bin` on the SD card — it is 
 - DLS bank (e.g. Microsoft `gm.dls`): `python3 tools/dls_pack.py gm.dls gm_bank.bin 31250`
 - GUS / freepats patch set: `python3 tools/gus_pack.py timidity.cfg gm_bank.bin 31250`
 
-Copy the resulting `gm_bank.bin` (~1.6 MB, 8-bit µ-law) to `/gm_bank.bin` or `/.config/pico-speccy/gm_bank.bin` on the SD card, then select **Audio → MIDI → GM.DLS Wavetable**. To update/reinstall, drop a new bank on SD and re-select the mode (confirm the reinstall prompt). When the SD card holds more than one bank, an **Instrument set** picker lets you choose which one to install. Requires a board with ≥ 4 MB flash.
+Copy the resulting `gm_bank.bin` (~1.6 MB, 8-bit µ-law) to `/gm_bank.bin` or `/.config/pico-speccy/gm_bank.bin` on the SD card, then select **Audio → MIDI → GM.DLS Wavetable**. The **Instrument set** picker lists the built-in bank (16 MB images) and every bank on the SD card, and can convert a `.dls` on the card into a bank on the device. Requires a board with QSPI (butter) PSRAM, or a 16 MB image for the built-in bank.
 
 > Microsoft's `gm.dls` is copyrighted and **not redistributable** — pack your own copy for personal use, or use the freely-licensed [freepats](https://freepats.zenvoid.org/) GUS set.
 
@@ -368,9 +379,10 @@ Your filesystem tree must be look like:
 | `-DMURM2=ON` | Build for Murmulator 2.0 (default) |
 | `-DPICO_PC=ON` | Build for Olimex RP2040-PICO-PC carrier board |
 | `-DPICO_DV=ON` | Build for Pimoroni Pico DV Demo Base |
+| `-DPICO_PC2=ON` | Build for the Olimex RP2350pc (PC2p2): RP2350B, 16 MB flash and 8 MB PSRAM on the board, HDMI through HSTX only (no VGA, no PIO image), ES8311 I2S codec. 16 MB image only. |
 | `-DZERO2=ON` | Build for Waveshare RP2350-PiZero |
 | `-DFLASH_16MB=ON` | 16 MB flash type of the board (`-16MB` in the file name): embeds the ZXM-MoonSound YRW801 ROM (the 4 MB image reads it from SD). Default OFF = the 4 MB image; the WS boards turn it on themselves (`*_W`: OFF = Raspberry Pi Pico 2 W, ON = Pimoroni Pico Plus 2 W). |
-| `-DMURM_W=ON` / `-DMURM2_W=ON` / `-DPICO_DV_W=ON` / `-DPICO_PC_W=ON` | Build for the same carrier + Pimoroni Pico Plus 2 W (m1p2w / m2p2w / DVp2w / PCp2w, on-chip CYW43439 WiFi on GP23/24/25/29, 16 MB flash, 8 MB PSRAM on GPIO47). Every carrier pin stays where it is on the plain board; the LED is on the radio and the GP29 AY clock output is dropped. A 4 MB Raspberry Pi Pico 2 W has the same pins but these images do not fit its flash. |
+| `-DMURM_W=ON` / `-DMURM2_W=ON` / `-DPICO_DV_W=ON` / `-DPICO_PC_W=ON` | Build for the same carrier + Pimoroni Pico Plus 2 W (m1p2w / m2p2w / DVp2w / PCp2w, on-chip CYW43439 WiFi on GP23/24/25/29, 16 MB flash, 8 MB PSRAM on GPIO47). Every carrier pin stays where it is on the plain board; the LED is on the radio and the GP29 AY clock output is dropped. With `-DFLASH_16MB=OFF` the same option builds the `-4MB` image for a Raspberry Pi Pico 2 W. |
 | `-DMURM_WS=ON` | Build for Murmulator 1.x + Waveshare RP2350B-Plus-W (m1p2ws, on-chip CYW43439 WiFi). Same carrier as `-DMURM=ON`; the module moves audio to GPIO40/41/42, the LED to GPIO23 and PSRAM to GPIO47, and the carrier's PIO SPI PSRAM is dropped so the radio fits on pio0. |
 | `-DMURM2_WS=ON` | Build for Murmulator 2.0 + Waveshare RP2350B-Plus-W (m2p2ws). Same carrier as `-DMURM2=ON`; audio is unchanged, the gamepad data pins move to GPIO40/41, the LED to GPIO23 and PSRAM to GPIO47. |
 | `-DPICO_DV_WS=ON` | Build for Pimoroni Pico DV Demo Base + Waveshare RP2350B-Plus-W (DVp2ws). Same carrier as `-DPICO_DV=ON`; the module moves audio to GPIO40/41/42 and the LED to GPIO23, and brings the radio up on the PIO block the display is not using (pio0 under HDMI, pio2 under VGA). 16 MB flash, PSRAM pads on GPIO47. |
@@ -404,9 +416,9 @@ To build firmware for all supported boards and display variants at once, use the
 ./build_all.sh [--clean] [-j JOBS_PER_BUILD] [-p MAX_PARALLEL] [TARGETS...]
 ```
 
-- Targets: `MURM MURM2 PICO_PC PICO_DV ZERO2 MURM_W MURM2_W PICO_DV_W PICO_PC_W MURM_WS MURM2_WS PICO_DV_WS PICO_PC_WS` (default: all)
+- Targets: `MURM MURM2 PICO_PC PICO_DV ZERO2 PICO_PC2 MURM_W MURM2_W PICO_DV_W PICO_PC_W MURM_WS MURM2_WS PICO_DV_WS PICO_PC_WS` (default: all)
 - ZERO2 builds twice: the plain image and a `PIOUSB` one (`-DZERO2_PIO_USB=ON`, USB host on the second Type-C)
-- PICO_PC, PICO_PC_W, MURM2 and MURM2_W build twice: the plain image (PIO HDMI, `-DHDMI_HSTX=OFF`) and an `HSTX` one (`-DHDMI_HSTX=TMDS`, `...-VGA-HDMI-HSTX-*.uf2`)
+- PICO_PC, PICO_PC_W, MURM2 and MURM2_W build twice: the plain image (PIO HDMI, `-DHDMI_HSTX=OFF`) and an `HSTX` one (`-DHDMI_HSTX=TMDS`, `...-VGA-HDMI-HSTX-*.uf2`); PICO_PC2 builds the HSTX 16 MB image only
 - `--clean` — wipe build dirs first (default: incremental rebuild)
 - `-j` — threads per target build (default: `nproc / MAX_PARALLEL`)
 - `-p` — max number of targets built concurrently (default: 3)
