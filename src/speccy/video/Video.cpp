@@ -2786,10 +2786,29 @@ static void samPaletteFlush() {
 
 // Enterprise: the 128 colours of Ep::slotRgb own hardware slots 16..143 (the line
 // renderer writes Ep::PAL_SLOT0 + colour). Programmed at Reset and on every rebuild.
+#if HOST_BUILD
+extern volatile bool host_slot_elm;
+#endif
+#if ELM_PALW
+extern "C" volatile uint8_t g_palw_elm;
+uint32_t g_palw_rgb[256], g_palw_c[256];   // ElmHgfx.cpp: what elmPaletteSet last got / wrote per slot
+#endif
 void VIDEO::elmPaletteSet(uint8_t slot, uint32_t rgb) {
     const uint32_t c = snapTransform(crtTransform(rgb));
+#if HOST_BUILD
+    host_slot_elm = true;
+#endif
+#if ELM_PALW
+    g_palw_elm = 1; g_palw_rgb[slot] = rgb; g_palw_c[slot] = c & 0x00FFFFFF;
+#endif
     graphics_set_palette(slot, c);
     if (!Config::vga_dither) vga_set_palette_entry_solid(slot, c);
+#if HOST_BUILD
+    host_slot_elm = false;
+#endif
+#if ELM_PALW
+    g_palw_elm = 0;
+#endif
 }
 
 uint32_t VIDEO::zxRgb(uint8_t i) { return paletteTransform(spectrum_rgb888[i & 15]) & 0x00FFFFFF; }

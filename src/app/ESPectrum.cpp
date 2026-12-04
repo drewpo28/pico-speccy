@@ -5742,6 +5742,22 @@ void ESPectrum::loop() {
       processKeyboard();
       g_kbd_us = (uint32_t)(time_us_64() - _kbd_t0);
     }
+#if HOST_BUILD
+    // Bench: PICOSPECCY_SWITCH=<frame>:<arch name> runs the menu's machine switch at that
+    // emulated frame (once: the variable is dropped first, the switch may re-exec us).
+    {
+      static uint32_t swFrames;
+      static const char* sw = getenv("PICOSPECCY_SWITCH");
+      if (sw && ++swFrames == (uint32_t)atoi(sw) && strchr(sw, ':')) {
+        const char* name = strchr(sw, ':') + 1;
+        ArchIdx a = A_48K;
+        for (int i = 0; i < (int)ARCH_COUNT; i++) if (!strcmp(archToStr((ArchIdx)i), name)) a = (ArchIdx)i;
+        Debug::log("host: PICOSPECCY_SWITCH -> %s", archToStr(a));
+        unsetenv("PICOSPECCY_SWITCH");
+        MachineSwitch::commit(a, defaultRomsetFor(a));
+      }
+    }
+#endif
     POST_MARK(4);
 #if NEXT_TRACE
     wf_post[3] = g_kbd_us;

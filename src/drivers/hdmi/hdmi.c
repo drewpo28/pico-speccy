@@ -2647,7 +2647,44 @@ bool hdmi_mode_uses_x3(int mode) {
 #endif
 }
 
+#if ELM_PALW
+// eLeMeNt HGFX palette probe (CMake ELM_PALW, test builds only): a write into a slot
+// HGFX owns from anybody but VIDEO::elmPaletteSet is queued with its caller, and
+// hdmi_palw_verify() tells whether a slot's TMDS words still encode palette[].
+volatile uint32_t g_palw_own[8];        // slots HGFX owns (ElmHgfx sets them)
+volatile uint8_t g_palw_elm;            // VIDEO::elmPaletteSet is writing
+typedef struct { uint8_t slot; uint32_t was, c, ra; } palw_ev_t;
+palw_ev_t g_palw_ev[16];
+volatile uint32_t g_palw_n;
+static void __attribute__((noinline)) palw_note(uint8_t i, uint32_t c, uint32_t ra) {
+    const uint32_t n = g_palw_n++;
+    if (n < 16) { g_palw_ev[n].slot = i; g_palw_ev[n].was = palette[i]; g_palw_ev[n].c = c; g_palw_ev[n].ra = ra; }
+}
+uint32_t hdmi_palw_rgb(uint8_t i) { return palette[i]; }
+// 1: page A of slot i does not encode palette[i]. The words are put back as they were,
+// so the probe never repairs what it is looking for.
+int hdmi_palw_verify(uint8_t i) {
+#if HDMI_EXPANDER
+    (void)i; return 0;
+#else
+    if (!conv_color || profi_ds80_active || !hdmi_palette_slot_writable(i)) return 0;
+    hdmi_word_t *a = HDMI_PAGE_A, *b = HDMI_PAGE_B;
+    const hdmi_word_t a0 = a[HDMI_SLOT_IX(i, 0)], a1 = a[HDMI_SLOT_IX(i, 1)];
+    const hdmi_word_t b0 = b[HDMI_SLOT_IX(i, 0)], b1 = b[HDMI_SLOT_IX(i, 1)];
+    hdmi_emit_slot(i, palette[i]);
+    const int bad = a[HDMI_SLOT_IX(i, 0)] != a0 || a[HDMI_SLOT_IX(i, 1)] != a1;
+    a[HDMI_SLOT_IX(i, 0)] = a0; a[HDMI_SLOT_IX(i, 1)] = a1;
+    b[HDMI_SLOT_IX(i, 0)] = b0; b[HDMI_SLOT_IX(i, 1)] = b1;
+    return bad;
+#endif
+}
+#endif
+
 void graphics_set_palette(uint8_t i, uint32_t color888) {
+#if ELM_PALW
+    if (!g_palw_elm && ((g_palw_own[i >> 5] >> (i & 31)) & 1) && palette[i] != (color888 & 0x00ffffff))
+        palw_note(i, color888 & 0x00ffffff, (uint32_t)__builtin_return_address(0));
+#endif
     palette[i] = color888 & 0x00ffffff;
 
 #ifdef VGA_HDMI

@@ -37,9 +37,28 @@ extern "C" {
 bool SELECT_VGA = false;
 volatile bool profi_ds80_active = false;
 
-void graphics_set_palette(uint8_t i, uint32_t c) { host_palette[i] = c & 0x00ffffff; }
+}
+// Bench probe (PICOSPECCY_SLOTWATCH=1): a write into the eLeMeNt HGFX slots (16..231)
+// from anything but VIDEO::elmPaletteSet while the extra video is live.
+#include <execinfo.h>
+#include <cstdio>
+volatile bool host_slot_guard = false;   // ElmHgfx: s_live
+volatile bool host_slot_elm = false;     // VIDEO::elmPaletteSet is writing
+static void slotWatch(uint8_t i, uint32_t c) {
+    static const bool on = getenv("PICOSPECCY_SLOTWATCH") != nullptr;
+    if (!on || !host_slot_guard || host_slot_elm || i < 16 || i > 231) return;
+    static int n;
+    if (n >= 40) return;
+    if (host_palette[i] == (c & 0x00ffffff)) return;
+    n++;
+    fprintf(stderr, "[SLOTWATCH] frame %u slot %u %06X -> %06X\n", (unsigned)host_frames.load(), i, host_palette[i], c & 0x00ffffff);
+    void* bt[8]; const int k = backtrace(bt, 8);
+    backtrace_symbols_fd(bt, k, 2);
+}
+extern "C" {
+void graphics_set_palette(uint8_t i, uint32_t c) { slotWatch(i, c); host_palette[i] = c & 0x00ffffff; }
 void vga_set_palette_entry(uint8_t i, uint32_t c) { (void)i; (void)c; }
-void vga_set_palette_entry_solid(uint8_t i, uint32_t c) { host_palette[i] = c & 0x00ffffff; }
+void vga_set_palette_entry_solid(uint8_t i, uint32_t c) { slotWatch(i, c); host_palette[i] = c & 0x00ffffff; }
 
 
 static void pair_mode(bool active, const uint32_t* pal16, const uint8_t* lut) {

@@ -22,6 +22,20 @@
 #include <hardware/sync.h>        // __dsb: the blit rows through the non-allocating alias (psramRow8)
 #endif
 #include "speccy/z80/CPU.h"
+#if HOST_BUILD
+extern volatile bool host_slot_guard;   // host_video.cpp: PICOSPECCY_SLOTWATCH
+#endif
+#if ELM_PALW
+extern "C" {
+extern volatile uint32_t g_palw_own[8];
+extern volatile uint32_t g_palw_n;
+typedef struct { uint8_t slot; uint32_t was, c, ra; } palw_ev_t;
+extern palw_ev_t g_palw_ev[16];
+uint32_t hdmi_palw_rgb(uint8_t i);
+int hdmi_palw_verify(uint8_t i);
+}
+extern uint32_t g_palw_rgb[256], g_palw_c[256];
+#endif
 
 volatile bool g_elm_c1_live;
 size_t getFreeHeap(void);
@@ -1567,6 +1581,21 @@ static void paletteProgram(bool all) {
     }
 #endif
     for (int i = 0; i < 256; i++) H->map[i] = kSlots(H->mapK[i]);
+#if ELM_PALW
+    { uint32_t own[8] = {};
+      for (int k = 0; k < 168; k++) if (H->claim[k]) { const uint8_t sl = kSlots(k); own[sl >> 5] |= 1u << (sl & 31); }
+      for (int w = 0; w < 8; w++) g_palw_own[w] = own[w]; }
+#endif
+#if HOST_BUILD
+    if (getenv("PICOSPECCY_PALDUMP")) {
+        static int s_n;
+        if (++s_n % 50 == 0) {
+            int cl = 0, ap = 0; for (int k = 0; k < 168; k++) cl += H->claim[k]; for (int i = 0; i < 256; i++) ap += H->approx[i];
+            fprintf(stderr, "[PALDUMP] call %d claimed %d approx %d\n", s_n, cl, ap);
+            for (int i = 0; i < 256; i++) fprintf(stderr, "[PALDUMP] %3d %06X k%3d slot%3d %06X%s\n", i, (unsigned)rgb[i], H->mapK[i], H->map[i], (unsigned)H->slotCol[H->mapK[i]], H->approx[i] ? " APPROX" : "");
+        }
+    }
+#endif
 }
 
 // The ZX layer of one row, colours 0..15.
@@ -3372,6 +3401,51 @@ static void frameSetup() {
     }
 }
 
+#if ELM_PALW
+// Test builds: is what HGFX believes about its slots what the HDMI driver holds?
+// Every 50 frames while paletteProgram owns the slots: (a) the slot cache (slotCol) vs the
+// colour elmPaletteSet last got, (b) the driver's palette[] vs what elmPaletteSet wrote,
+// (c) the TMDS words vs palette[]. Plus every foreign write into an owned slot, with its
+// caller (symbolize `ra` against the ELF).
+static void palwCheck() {
+    const bool prog = s_live && mode && !s_pair && !(hrcGiga() || (mode >= 3 && s_r[REG_FEATURE] == 2)) && s_hot;
+    if (!prog) { for (int w = 0; w < 8; w++) g_palw_own[w] = 0; }
+    const uint32_t ne = g_palw_n;
+    if (ne) {
+        for (uint32_t e = 0; e < ne && e < 16; e++)
+            Debug::log("[PALW] foreign write slot %u %06X -> %06X by %08X", g_palw_ev[e].slot, (unsigned)g_palw_ev[e].was,
+                       (unsigned)g_palw_ev[e].c, (unsigned)g_palw_ev[e].ra);
+        if (ne > 16) Debug::log("[PALW] ... %u foreign writes in all", (unsigned)ne);
+        g_palw_n = 0;
+    }
+    static uint16_t s_tick;
+    if (!prog || ++s_tick < 50) return;
+    s_tick = 0;
+    Hot* H = s_hot;
+    int nA = 0, nB = 0, nC = 0, cl = 0, ap = 0;
+    char ex[3][48]; int nex = 0;
+    for (int k = 0; k < 168; k++) {
+        if (!H->claim[k]) continue;
+        cl++;
+        const uint8_t sl = kSlots(k);
+        const bool a = g_palw_rgb[sl] != H->slotCol[k];
+        const bool b = hdmi_palw_rgb(sl) != g_palw_c[sl];
+        const bool c = hdmi_palw_verify(sl) != 0;
+        nA += a; nB += b; nC += c;
+        if ((a || b || c) && nex < 3)
+            snprintf(ex[nex++], sizeof ex[0], "k%u/s%u %06X %06X %06X%s", k, sl, (unsigned)H->slotCol[k], (unsigned)g_palw_rgb[sl],
+                     (unsigned)hdmi_palw_rgb(sl), c ? " TMDS" : "");
+    }
+    for (int i = 0; i < 256; i++) ap += H->approx[i];
+    static int s_last = -1;
+    const int bad = nA + nB + nC;
+    if (bad || s_last != 0)
+        Debug::log("[PALW] mode %u slots %d approx %d: cache %d rgb %d tmds %d %s %s %s", mode, cl, ap, nA, nB, nC,
+                   nex > 0 ? ex[0] : "", nex > 1 ? ex[1] : "", nex > 2 ? ex[2] : "");
+    s_last = bad;
+}
+#endif
+
 static void frameEndBody();
 void frameEnd() {
 #if PERF_TRACE
@@ -3384,6 +3458,9 @@ void frameEnd() {
 #else
     frameEndBody();
     pairSnapWait();
+#endif
+#if ELM_PALW
+    palwCheck();
 #endif
 }
 static void frameEndBody() {
@@ -3411,6 +3488,9 @@ static void frameEndBody() {
             borderFollow(true);
         }
         Debug::log("[ELM] extra video %s (mode %u key %d rad %d)", want ? "on" : "off", mode, keyBottom != nullptr, (int)radastan);
+#if HOST_BUILD
+        ::host_slot_guard = want;
+#endif
     }
 #if PERF_TRACE && PERF_HIST
     // Without the extra video the [HGFX] line below never runs: the PC sampler still
