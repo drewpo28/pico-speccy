@@ -1514,15 +1514,111 @@ static inline uint32_t dist(uint32_t a, uint32_t b) {
 // on every step of a fade: core1 draws the next frame later, and until then the old
 // pixels showed under the new numbers (Nether Earth's title fade, "negative" frames).
 // all: the slots were rewritten under us (cube, pair frame, applyPalette).
-static void paletteProgram(bool all) {
+// More colours than slots (Nether Earth's menu: 256): the sticky rule below handed the
+// slots out by index and by history, so which ~90 indices fell on a nearest colour
+// depended on what was shown before - the same menu came with orange or olive text and
+// a planet with or without its greens (owner 2026-12-04, after a 48K -> eLeMeNt path).
+// Then the slots go by what the picture shows (paletteOverflow): the colours with the
+// most pixels get their own, an index that already had a slot keeps it on a near tie
+// (and takes its new colour in place, the fade rule), the rest go to the nearest. Re-run
+// twice a second while over (frameSetup), as the picture is drawn after its palette.
+static bool s_palOver;
+static uint8_t s_palRecheck;
+static inline bool indexedBorder();
+// Pixels per table index of the shown picture, sampled (every 8th row, every 3rd pixel).
+static void paletteHist(uint32_t* hist) {
+    memset(hist, 0, 256 * sizeof(uint32_t));
+    if (s_buf) {
+        const uint8_t* buf = bufN(s_r[REG_VP] & 1);
+        for (int y = 0; y < s_h; y += 8) {
+            const uint8_t* row = buf + (uint32_t)y * s_stride;
+            for (int x = 0; x < s_w; x += 3) hist[pxGet(row, x)]++;
+        }
+    }
+    if (indexedBorder()) hist[VIDEO::borderColor & 7] += 2000;   // a third of the area
+}
+// rep[i]: the first index of i's colour. Fills claim / mapK / approx through take.
+template <class Take>
+static void paletteOverflow(const uint8_t* rep, Take take) {
+    Hot* H = s_hot;
+    const uint32_t* rgb = H->rgb;
+    uint32_t* w = H->h;                      // per colour (at its rep): the score
+    uint32_t* ord = H->hist;                 // the histogram, then the colours in score order
+    paletteHist(ord);
+    memset(w, 0, 256 * sizeof(uint32_t));
+    for (int i = 0; i < 256; i++) w[rep[i]] += ord[i];
+    // The slot each colour had (one of its indices' own slot), preferring one that holds
+    // the colour already (no write).
+    uint8_t slot[256];
+    memset(slot, 0xFF, sizeof slot);
+    for (int i = 0; i < 256; i++) {
+        const uint8_t k = H->mapK[i], r = rep[i];
+        if (k == 0xFF || H->approx[i]) continue;
+        if (slot[r] == 0xFF || (H->slotCol[k] == rgb[r] && H->slotCol[slot[r]] != rgb[r])) slot[r] = k;
+    }
+    // A held colour counts double (+4 samples): a near tie does not move it, so a picture
+    // that changes a little does not trade slots (and redraw) twice a second.
+    int n = 0;
+    for (int r = 0; r < 256; r++) {
+        if (rep[r] != r) continue;
+        if (slot[r] != 0xFF) w[r] = w[r] * 2 + 4;
+        int j = n++;                         // insertion: score down, index up
+        while (j > 0 && w[ord[j - 1]] < w[r]) { ord[j] = ord[j - 1]; j--; }
+        ord[j] = (uint32_t)r;
+    }
+    const int keep = n < 168 ? n : 168;
+    memset(H->claim, 0, sizeof H->claim);
+    for (int m = keep; m < n; m++) slot[ord[m]] = 0xFF;      // out: to the nearest
+    for (int m = 0; m < keep; m++) {
+        const uint8_t r = (uint8_t)ord[m], k = slot[r];
+        if (k != 0xFF && !H->claim[k]) take(k, rgb[r]);
+        else slot[r] = 0xFE;                 // in, needs a free slot
+    }
+    int freeK = 0;
+    for (int m = 0; m < keep; m++) {
+        const uint8_t r = (uint8_t)ord[m];
+        if (slot[r] != 0xFE) continue;
+        while (H->claim[freeK]) freeK++;     // keep <= 168 colours on 168 slots: always one
+        take(freeK, rgb[r]);
+        slot[r] = (uint8_t)freeK;
+    }
+    for (int i = 0; i < 256; i++) {
+        const uint8_t r = rep[i];
+        if (r != i) { H->mapK[i] = H->mapK[r]; H->approx[i] = H->approx[r]; continue; }
+        if (slot[i] != 0xFF) { H->mapK[i] = slot[i]; H->approx[i] = 0; continue; }
+        uint32_t best = ~0u; int hit = 0;
+        for (int k = 0; k < 168; k++) {
+            if (!H->claim[k]) continue;
+            const uint32_t d = dist(H->slotCol[k], rgb[i]);
+            if (d < best) { best = d; hit = k; }
+        }
+        H->mapK[i] = (uint8_t)hit; H->approx[i] = 1;
+    }
+}
+
+// Returns true when an index moved to another slot (the framebuffer needs a full draw).
+static bool paletteProgram(bool all) {
     Hot* H = s_hot;
     uint32_t* rgb = H->rgb;
     for (int i = 0; i < 256; i++) rgb[i] = tableRgb(s_col + i * 3);
-    memset(H->claim, 0, sizeof H->claim);
+    uint32_t before = 2166136261u;
+    for (int i = 0; i < 256; i++) before = (before ^ H->map[i]) * 16777619u;
     auto take = [&](int k, uint32_t c) {
         H->claim[k] = 1;
         if (all || H->slotCol[k] != c) { H->slotCol[k] = c; VIDEO::elmPaletteSet(kSlots(k), c); }
     };
+    uint8_t rep[256];
+    int colours = 0;
+    for (int i = 0; i < 256; i++) {
+        int j = 0;
+        while (j < i && rgb[j] != rgb[i]) j++;
+        rep[i] = (uint8_t)j;
+        colours += j == i;
+    }
+    s_palOver = colours > 168;
+    if (s_palOver) paletteOverflow(rep, take);
+    else {
+    memset(H->claim, 0, sizeof H->claim);
     // An index on its own colour keeps the slot; a second index on that slot shares it if
     // the colours still match, otherwise it moves.
     for (int i = 0; i < 256; i++) {
@@ -1571,6 +1667,7 @@ static void paletteProgram(bool all) {
         }
         H->mapK[i] = (uint8_t)hit;
     }
+    }
 #if HOST_BUILD
     if (getenv("PICOSPECCY_ELMPAL")) {
         int cl = 0, ap = 0, dup = 0;
@@ -1596,6 +1693,9 @@ static void paletteProgram(bool all) {
         }
     }
 #endif
+    uint32_t after = 2166136261u;
+    for (int i = 0; i < 256; i++) after = (after ^ H->map[i]) * 16777619u;
+    return after != before;
 }
 
 // The ZX layer of one row, colours 0..15.
@@ -3397,7 +3497,13 @@ static void frameSetup() {
     }
     if (s_palDirty || !s_palValid) {
         s_palDirty = false; s_palValid = true;
+        s_palRecheck = 0;
         if (mode) { paletteProgram(s_palAll); s_palAll = false; s_fullDraw = true; }
+    } else if (mode && s_palOver && ++s_palRecheck >= 25) {
+        // Over the slots: the picture decides who has one, and it is drawn after its
+        // palette came. Slots move only when the picture's colours moved.
+        s_palRecheck = 0;
+        if (paletteProgram(false)) s_fullDraw = true;
     }
 }
 

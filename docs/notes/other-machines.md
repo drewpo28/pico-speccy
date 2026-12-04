@@ -1002,6 +1002,57 @@ only set dirty, and in HAM / HRC mixed `hamProgram` writes just the colours its 
 ramp stayed in every slot. `paletteLost` now re-pushes the `s_ham->n` cached slots when the HAM branch is live (not on
 the cube). SRAM +0, flash code.
 
+**NETHER title: darkest colours shown cyan (a user's report via the owner 2026-12-03; FIXED 2026-12-04, slot allocation, see CAUSE below).** The user's
+recipe: boot an ordinary machine (48K), switch to eLeMeNt, run NETHER; staying on eLeMeNt (F11 / F12) never shows it.
+Photo: the dark sky/ground is a black + cyan mosaic, red and white are right. Bench (2026-12-03), all pictures right:
+direct eLeMeNt boot; 48K -> eLeMeNt and P1024 -> eLeMeNt through the real `MachineSwitch::commit` (both warm-restart:
+48K/P1024 strips are 64 pages, eLeMeNt 128); `s_hot` filled with garbage (0x00 / 0xFF / random) before first use.
+Bench knobs (committed with ELM_PALW): `PICOSPECCY_SWITCH=<frame>:<arch name>` (menu machine switch at that frame, once),
+`PICOSPECCY_SLOTWATCH=1` (logs any write into slots 16..231 while the extra video is live that is not
+`VIDEO::elmPaletteSet`, with a backtrace). NETHER writes nothing foreign and never
+turns ULA+ on.
+- First lead (2026-12-03), by the shape of the picture: the HDMI ULA+ dither ORed 0x40 into EVERY index, so HGFX slots
+  16..63 (the darkest, first indices) showed slots 80..127 on half the pixels. The user's output is HDMI but the
+  owner thinks the dither unlikely; the dither was REMOVED the same day (video-hdmi-vga.md), so it is out either way.
+  Still open: what differs after the machine switch. The bench cannot show anything warm-restart-specific (the host
+  restarts as a new process).
+- Owner reproduced it 2026-12-03/04 (HDMI): eLeMeNt -> ZX48 (esxDOS stays on) -> Alt+F10 -> NETHER says "Only for
+  Element" -> pick eLeMeNt **4 MB** (AA-SRAM) -> reboot -> Alt+F10 -> NETHER. After the dither removal (2b1e1a80) the
+  first round showed fewer bad pixels (yellow specks); the next one the menu planet full of yellow / green / magenta
+  pixels, text right. Bench with the same path (48K + esxDOS -> 4 MB eLeMeNt via `PICOSPECCY_SWITCH`, FRAM #38 bit 0,
+  `PICOSPECCY_ELM_TAIL=12544`): clean. Note: the menu table has 256 colours on 168 slots, 87 indices approximated;
+  the bench gives index 254 (FFFF00, the menu text) no slot (-> 95B7CC grey-blue) and the orange A45C04/B44C04 go
+  to 7A0000, while the hw shows the text orange: the deal depends on history (sticky slots), so an approximation is
+  not a fault by itself - but the hw specks are not nearest colours. Host knob `PICOSPECCY_PALDUMP=1` (index, rgb,
+  slot, slot colour, APPROX every 50th paletteProgram).
+- Test build `debug/DVp2w-elmpalw-1.1.5` (CMake `ELM_PALW`, built from a HEAD worktree with the diag patch, build
+  Dec 4 10:08:08): `[PALW] foreign write slot S was -> new by RA` for any write into a slot HGFX owns that is not
+  `elmPaletteSet`; every 50 frames `[PALW] mode M slots N approx A: cache a rgb b tmds c` (a = slotCol vs what
+  elmPaletteSet last got, b = driver palette[] vs what elmPaletteSet wrote, c = TMDS words vs palette[]), printed
+  while non-zero and once when clean. Symbolize RA against that ELF.
+- First hw run (2026-12-04, DVp2w, log `devttyACM0_2026_12_04.13.39.33`, owner's recipe 48K -> eLeMeNt 4 MB, glitch
+  NOT seen that run): during the whole mode 4 session no foreign write and no cache/rgb/tmds mismatch (one clean
+  stat line, `slots 10`). The only foreign writes (169, RA = `VIDEO::applyPalette`) come at the Reset button while
+  the video is still live: expected, applyPalette calls paletteLost. Inconclusive until a run WITH the glitch.
+- CAUSE (2026-12-04, owner's two photos of the same menu): the slot allocation, not a foreign writer. The menu has
+  ~255 colours on 168 slots; the sticky rule handed slots out by index and history, so WHICH ~87 indices sat on a
+  nearest colour depended on what was shown before. Correct = YELLOW text (index 254 = FFFF00, exact on the bench
+  now); the orange text and the green specks on the planet are the broken run (an earlier note here said orange
+  was right: wrong, the bench then had 254 approximated too). Fix (committed 2026-12-04): `paletteOverflow` in ElmHgfx.cpp -
+  with more colours than slots the slots go by a sampled histogram of the shown picture (`paletteHist`, every 8th
+  row / 3rd pixel, indexed border +2000), a colour that already holds a slot scores 2w+4 (no trading on near ties,
+  keeps the fade-in-place rule), the rest go to the nearest; frameSetup re-runs it every 25 frames while over and
+  full-draws only when the map moved. <= 168 colours: the old sticky path unchanged. Bench (48K -> eLeMeNt 4 MB,
+  hw tail): 254 exact, approx 86/87 (the game rewrites the palette about every 2nd frame). Flash only, +2 B .bss.
+  Test build `debug/DVp2w-elmslots-1.1.5` (build Dec 4 17:13:41, also has ELM_PALW). hw-confirmed 2026-12-04
+  (DVp2w, owner: yellow text, no specks after the 48K -> eLeMeNt path).
+- Free more slots (owner asked 2026-12-04, not done): 152..167 (UI block, only while the OSD is up) and 0..15 (ZX
+  colours, needed only where index 0 shows the ZX layer) could be lent to HGFX; the Data Island slots only with
+  HDMI audio off.
+- Side find (not this bug): `MachineSwitch::commit` sets `Config::arch` before `Config::requestMachine`, so the latter's
+  "eLeMeNt always reboots" clause (`newArch == A_ELM && arch != A_ELM`) never fires from the menu; only the page-count
+  test reboots. A 128-page strip (Scorpion GMX / Phoenix) -> eLeMeNt therefore skips the boot-time layout.
+
 **PF2026 sound and WOWDEMO colours (owner on the bench build, 2026-11-14: "звук очень странный", wrong colours; fixed on the bench, NOT hw-tested).**
 - PF2026 streams ADC.BIN through a 64 KB SoundDMA loop at #0F0000 (URAM pages #78-#7F; par #9D = play, loop, signed,
   extended period, stereo; period #1612 = 20298.67 Hz, 1600 bytes a video packet) and paces the video on g_zxi_04A.
