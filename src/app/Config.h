@@ -973,6 +973,11 @@ public:
     static void savePendingVideoMode();
     static bool loadPendingVideoMode(uint8_t &hdmi_vm, uint8_t &vga_vm);
     static void clearPendingVideoMode();
+    // Boot-time half of the rollback, called right after load() and BEFORE the video
+    // init: the first boot into a pending mode marks the record "armed"; a boot that
+    // finds it already armed knows the previous one never reached ESPectrum::loop's
+    // confirm dialog (crashed/hung in setup) and reverts the mode here. True = reverted.
+    static bool armPendingVideoMode();
 
     // Hotkey indices
     enum HotkeyId {
