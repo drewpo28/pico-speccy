@@ -52,7 +52,7 @@ static void joy2Set(fabgl::VirtualKey vk, bool d) {
 static void derive(fabgl::Keyboard* k, uint16_t o) {
     const OutKind kind = outKind(o);
     const fabgl::VirtualKey vk = outVk(o);
-    if (kind == O_EVENT) return;
+    if (kind == O_EVENT || kind == O_JOY1) return;   // O_JOY1: read by joy1Mask()
     if (kind == O_JOY2) { joy2Set(vk, outHeld(o)); return; }
     // O_KEY and O_STATE share the key bit: either kind holding it keeps it down.
     const bool d = outHeld(out(O_KEY, vk)) || outHeld(out(O_STATE, vk));
@@ -97,6 +97,14 @@ void release(uint8_t dev, uint16_t code) {
 }
 
 bool held(uint8_t dev, uint16_t code) { return find(dev, code) >= 0; }
+
+uint8_t joy1Mask() {
+    uint8_t m = 0;
+    for (int i = 0; i < s_n; i++)
+        for (int j = 0; j < s_held[i].p.n; j++)
+            if (outKind(s_held[i].p.out[j]) == O_JOY1) m |= (uint8_t)(1u << ((outVk(s_held[i].p.out[j]) - 1) & 7));
+    return m;
+}
 
 void synth(fabgl::VirtualKey vk, bool down) {
     if (vk == fabgl::VK_NONE) return;

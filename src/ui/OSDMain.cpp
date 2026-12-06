@@ -5675,6 +5675,7 @@ c:
                         bitWrite(Ports::port[Config::kempstonPort], i - fabgl::VK_JOY_RIGHT, 1);
                     }
                 }
+                Ports::port[Config::kempstonPort] |= InputLogic::joy1Mask();   // the keyboard as joystick
             }
 
             if (Nextkey.vk == fabgl::VK_LALT || Nextkey.vk == fabgl::VK_RALT) {

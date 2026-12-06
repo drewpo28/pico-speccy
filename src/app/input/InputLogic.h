@@ -22,6 +22,7 @@ enum OutKind : uint16_t {
     O_STATE = 0x1000,   // key state only (a ZX key a pad control stands for, VK_JOY_*)
     O_EVENT = 0x2000,   // a queued event only (no state)
     O_JOY2  = 0x3000,   // joystick 2 (gamepad2_bits): the VK is the VK_DPAD_* action
+    O_JOY1  = 0x4000,   // joystick 1 straight, no joydef: the "VK" is Kempston bit + 1 (0 = VK_NONE)
 };
 static inline uint16_t out(OutKind k, fabgl::VirtualKey vk) { return (uint16_t)(k | (uint16_t)vk); }
 static inline fabgl::VirtualKey outVk(uint16_t o) { return (fabgl::VirtualKey)(o & 0x03FF); }
@@ -61,6 +62,11 @@ bool outHeld(uint16_t o);
 // release. Events only for a VK that is already held (a typematic repeat).
 void synth(fabgl::VirtualKey vk, bool down);
 void synthEvent(fabgl::VirtualKey vk, bool down);   // an event, no state change
+
+// The Kempston bits (0 R, 1 L, 2 D, 3 U, 4 fire, 5 fire 2, 6 Select, 7 Start) the held
+// O_JOY1 outputs stand for: the keyboard acting as joystick 1 (WASD, numpad, cursor-
+// as-joystick, Ctrl, Tab), which never goes through the pad profile.
+uint8_t joy1Mask();
 
 // Drop every held entry of a device (a pad unplugged) or of all devices.
 void releaseDev(uint8_t dev);

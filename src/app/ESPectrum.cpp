@@ -3627,6 +3627,9 @@ void ESPectrum::processKeyboard() {
           if (bit >= 0)
             bitWrite(Ports::port[kp], bit, 1);
         }
+        // The keyboard acting as joystick 1 (WASD, numpad, cursor-as-joystick...):
+        // its own actions, never the pad profile (InputRules.cpp kbdJoy).
+        Ports::port[kp] |= InputLogic::joy1Mask();
       } else if (jt == JOY_FULLER) { // Fuller
         if (Kbd->isVKDown(fabgl::VK_JOY_RIGHT) && !Config::joyKeyTarget(1)) {
           bitWrite(Ports::port[0x7f], 3, 0);
@@ -3643,6 +3646,13 @@ void ESPectrum::processKeyboard() {
         if (Kbd->isVKDown(fabgl::VK_JOY_A) && !Config::joyKeyTarget(6)) {
           bitWrite(Ports::port[0x7f], 7, 0);
         }
+        // The keyboard as joystick 1, in Kempston bits (InputRules.cpp kbdJoy).
+        const uint8_t km = InputLogic::joy1Mask();
+        if (km & 0x01) bitWrite(Ports::port[0x7f], 3, 0);
+        if (km & 0x02) bitWrite(Ports::port[0x7f], 2, 0);
+        if (km & 0x04) bitWrite(Ports::port[0x7f], 1, 0);
+        if (km & 0x08) bitWrite(Ports::port[0x7f], 0, 0);
+        if (km & 0x10) bitWrite(Ports::port[0x7f], 7, 0);
       }
 
       jShift =

@@ -940,14 +940,22 @@ Plan and its history: `docs/input-layers-plan.md`. Code: `src/app/input/`.
   (`emptyVirtualKeyQueue`, a full ring) loses no state: the ring is notification only.
   `injectVirtualKey` / `kbdPushData` / `joyPushData` (+3 / TS-Conf boot keys, consumer
   keys, the software typematic) are `InputLogic::synth`: a DEV_SYNTH entry keyed by the VK.
-- **Q1 (owner 2026-12-06):** cursor-as-joy on and the profile turns the arrow into a ZX key
-  (Sinclair / Cursor type, or a key target such as Down = 8): the arrow is the joystick
-  only, its own CS+6 is not pressed. Down in 128 BASIC with Kempston + Down = 8 now types
-  8 (it was dead: CS+6+8 is three keys, KEY-SCAN drops them). Only in guest focus:
-  `InputRules::UiFocusScope` in `OSD::do_OSD` and `OSD::osdDebug` keeps raw arrows there.
-  ScrollLock / Ctrl+J still switch cursor-as-joy.
-- **Not changed, known:** WASD + a key-target profile gives letter + digit (W = 'w' + '9'):
-  in a game that is fine, in BASIC KEY-SCAN drops the pair. Q1 does not cover WASD.
+- **The keyboard as a joystick never uses the pad profile (owner, variant 1, 2026-12-06).**
+  WASD + K/L (`wasd`, on by default), the numpad, Tab (`TABasfire1`), LCtrl / RCtrl and
+  the arrows (cursor-as-joy) give the slot's OWN action on the joystick type
+  (`InputRules.cpp kbdJoy`): a Kempston bit (output kind `O_JOY1`, read by
+  `InputLogic::joy1Mask()` in the Kempston / Fuller loops of `processKeyboard` and the
+  OSD's Kempston loop), the Sinclair / Cursor digit (`fabgl::joyZxKeyAct`), the
+  `VK_JOY_*` code on Custom. Keyboard mapping (key targets, aliases) is for the pads
+  only. Owner report: a Goblins (ATM) profile with pad buttons on keys made K, L, WASD
+  and the numpad also fire those keys ("Fn" from other keys) until the profile was reset.
+- **Q1 (owner 2026-12-06):** cursor-as-joy on and the joystick type turns the arrow into a
+  ZX digit (Sinclair 1/2, Cursor): the arrow is the joystick only, its own CS+5..8 is not
+  pressed. On Kempston the arrow is CS+5..8 plus the Kempston bit, as before. Only in
+  guest focus: `InputRules::UiFocusScope` in `OSD::do_OSD` and `OSD::osdDebug` keeps raw
+  arrows there. ScrollLock / Ctrl+J still switch cursor-as-joy.
+- **Known:** WASD on Sinclair / Cursor gives letter + digit (W = 'w' + '9'): in a game that
+  is fine, in BASIC KEY-SCAN drops the pair. On Kempston / Fuller WASD letters type.
 - **Joystick > Setup mode learn:** `learnSet` no longer lets the old target go by hand;
   the held press keeps its outputs until its own release.
 - RAM (DVp2w MinSizeRel, GCC 13.2 here): `.data` unchanged, `.bss` +224 B
@@ -955,7 +963,8 @@ Plan and its history: `docs/input-layers-plan.md`. Code: `src/app/input/`.
   no RAM-resident function changed; `.text` −2.2 KB.
 
 Host checks 2026-12-06 (`PICOSPECCY_KEYS` / `_PAD`, 128K, Kempston, Up 9 / Left 6 /
-Right 7 / Down 8, A 0, X 1, WASD on):
+Right 7 / Down 8, A 0, X 1, WASD on; the first three rows are from before the keyboard
+stopped using the profile, when cursor-as-joy Down still typed 8):
 - Down held 60 frames, ScrollLock mid-hold: 8 repeats while held and stops at the
   release; Down held, F1, Esc in the release frame: one 8, nothing stuck.
 - cursor-as-joy on, Down / Up / Left / Right in 128 BASIC type 8 / 9 / 6 / 7.
@@ -963,6 +972,13 @@ Right 7 / Down 8, A 0, X 1, WASD on):
 - Scripted pad (Down, A, X, Up, Start, B) in 128 BASIC: "8019", pixel-identical to the old build.
 - Keyboard 8 held 80 frames + pad Down (= 8) pressed and released inside it: the 8 keeps
   repeating until the key is released.
+- After variant 1, the same profile, `1 PRINT AT 0,0;IN 31+100` / `2 GO TO 1`: S 4, L 16,
+  cursor-as-joy Down 4 / Right 1, KP8 8, KP6 1, KP4 2, KP2 4, KP9 9, LCtrl 16, RCtrl 32,
+  K 32, A 2, D 1, Tab 0 (TABasfire1 off): no key of the profile pressed. Sinclair 1:
+  cursor-as-joy arrows type 8 / 9 / 6 / 7, KP5 8. The scripted pad is still
+  pixel-identical to the old build (the profile still applies to pads).
+- `PICOSPECCY_KEYS` takes SDL scancode names: "Left Ctrl", not "LCtrl" (an unknown name
+  is logged and skipped; the earlier Ctrl presses in these sequences never happened).
 
 ### History: the two stuck paths (2026-12-06, fixed by the layers above)
 

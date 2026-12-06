@@ -66,19 +66,6 @@ static void profile(Press& p, int slot) {
     p.add(O_STATE, fabgl::joyZxKey(slot, jt));
 }
 
-// Does the profile turn this control into a key of the keyboard (a ZX digit, a key
-// target)? Q1 (owner 2026-12-06): then cursor-as-joystick gives the arrow to the
-// joystick alone.
-static bool profileIsKey(int slot) {
-    Press p;
-    profile(p, slot);
-    for (int i = 0; i < p.n; i++) {
-        const VirtualKey vk = outVk(p.out[i]);
-        if (vk < fabgl::VK_JOY_RIGHT) return true;   // a keyboard key, not a VK_JOY_* bit
-    }
-    return false;
-}
-
 // A pad control on joystick 1: its VK_DPAD_* (Setup mode, JoyTest, the learn page)
 // and the profile.
 static void padCtl(Press& p, int slot) {
@@ -86,11 +73,43 @@ static void padCtl(Press& p, int slot) {
     profile(p, slot);
 }
 
+// ── Rule: the keyboard acting as joystick 1 ──────────────────────────────────
+// WASD, K/L, the numpad, Tab, Ctrl and cursor-as-joystick arrows are a joystick, NOT
+// the pad: the profile (Joystick > Keyboard mapping) is for the pads only. A profile
+// that put pad buttons on keys (Goblins on the ATM) also fired those keys from K, L,
+// WASD and the numpad (owner report 2026-12-06: "Fn" from other keys until the
+// profile was reset). So a keyboard source gives the slot's own action on the
+// joystick type: the Kempston / Fuller bit, the Sinclair / Cursor digit.
+static VirtualKey kbdZxKey(int slot) {
+    const uint8_t jt = Config::joyLive();
+    if (jt != JOY_SINCLAIR1 && jt != JOY_SINCLAIR2 && jt != JOY_CURSOR) return fabgl::VK_NONE;
+    return fabgl::joyZxKeyAct(slot, jt);
+}
+
+static void kbdJoy(Press& p, int slot) {
+    if (slot < 8) p.add(O_KEY, kSlotDpad[slot]);   // Setup mode, JoyTest (the control's name)
+    const uint8_t jt = Config::joyLive();
+    if (jt == JOY_KEMPSTON || jt == JOY_FULLER) {
+        // Kempston bit of the slot's own action, + 1 (the Fuller loop maps them).
+        static const uint8_t kBit[8] = { 1, 0, 3, 2, 7, 6, 4, 5 };
+        if (slot < 8) p.add(O_JOY1, (VirtualKey)(kBit[slot] + 1));
+    } else if (jt == JOY_CUSTOM) {
+        static const VirtualKey slotVk[8] = {
+            fabgl::VK_JOY_LEFT, fabgl::VK_JOY_RIGHT, fabgl::VK_JOY_UP, fabgl::VK_JOY_DOWN,
+            fabgl::VK_JOY_START, fabgl::VK_JOY_MODE, fabgl::VK_JOY_A, fabgl::VK_JOY_B
+        };
+        if (slot < 8) p.add(O_STATE, slotVk[slot]);
+    } else {
+        // State only: a queued VK_9 is a '9' typed into the nm:: UI (z0p2 2026-10-06).
+        p.add(O_STATE, kbdZxKey(slot));
+    }
+}
+
 // A keyboard key acting as a pad control (cursor-as-joystick, WASD, Tab, numpad).
 // toJoy2: the numpad / Tab go to joystick 2 when Second joystick = NUMPAD (was JPAD).
 static void kbdPad(Press& p, int slot, bool toJoy2) {
     if (toJoy2) p.add(O_JOY2, kSlotDpad[slot]);
-    else        padCtl(p, slot);
+    else        kbdJoy(p, slot);
 }
 
 // ── Rule set: the keyboard (was kbdExtraMapping + kbdPushData) ─────────────────
@@ -109,12 +128,12 @@ void key(uint8_t usage, bool down) {
             const int slot = vk == fabgl::VK_LEFT ? 0 : vk == fabgl::VK_RIGHT ? 1 : vk == fabgl::VK_UP ? 2 : 3;
             static const VirtualKey menu[4] = { fabgl::VK_MENU_LEFT, fabgl::VK_MENU_RIGHT, fabgl::VK_MENU_UP, fabgl::VK_MENU_DOWN };
             if (cj) {
-                padCtl(p, slot);
+                kbdJoy(p, slot);
                 // Q1: the joystick turns the arrow into a ZX key (Sinclair / Cursor
-                // type, or Keyboard mapping Down = 8): the arrow is the joystick then,
-                // not CS+6 as well (CS+6+8 is three keys: KEY-SCAN dropped them all,
-                // Down was dead in 128 BASIC). The menu and the debugger keep the arrow.
-                if (!InputRules::uiFocus() && profileIsKey(slot)) raw = fabgl::VK_NONE;
+                // type): the arrow is the joystick then, not CS+5..8 as well (CS+6+8
+                // is three keys: KEY-SCAN dropped them all). The menu and the debugger
+                // keep the arrow.
+                if (!InputRules::uiFocus() && kbdZxKey(slot) != fabgl::VK_NONE) raw = fabgl::VK_NONE;
             }
             p.add(O_KEY, menu[slot]);
             break;

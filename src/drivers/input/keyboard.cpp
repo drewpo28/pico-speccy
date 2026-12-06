@@ -374,6 +374,10 @@ VirtualKey joyZxKey(int slot, uint8_t jt) {
   if (Config::joyKeyTarget(slot) || target == fabgl::VK_NONE) return fabgl::VK_NONE;
   int act = padSlot((VirtualKey)target);        // a joystick action aliases the control
   if (act < 0) act = slot;
+  return joyZxKeyAct(act, jt);
+}
+
+VirtualKey joyZxKeyAct(int act, uint8_t jt) {
   static const VirtualKey s2[5]  = { fabgl::VK_1, fabgl::VK_2, fabgl::VK_4, fabgl::VK_3, fabgl::VK_5 };
   static const VirtualKey s1[5]  = { fabgl::VK_6, fabgl::VK_7, fabgl::VK_9, fabgl::VK_8, fabgl::VK_0 };
   static const VirtualKey cur[5] = { fabgl::VK_5, fabgl::VK_8, fabgl::VK_7, fabgl::VK_6, fabgl::VK_0 };
