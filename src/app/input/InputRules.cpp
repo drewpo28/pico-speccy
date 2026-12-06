@@ -73,105 +73,130 @@ static void padCtl(Press& p, int slot) {
     profile(p, slot);
 }
 
-// ── Rule: the keyboard acting as joystick 1 ──────────────────────────────────
-// WASD, K/L, the numpad, Tab, Ctrl and cursor-as-joystick arrows are a joystick, NOT
-// the pad: the profile (Joystick > Keyboard mapping) is for the pads only. A profile
-// that put pad buttons on keys (Goblins on the ATM) also fired those keys from K, L,
-// WASD and the numpad (owner report 2026-12-06: "Fn" from other keys until the
-// profile was reset). So a keyboard source gives the slot's own action on the
-// joystick type: the Kempston / Fuller bit, the Sinclair / Cursor digit.
-static VirtualKey kbdZxKey(int slot) {
-    const uint8_t jt = Config::joyLive();
-    if (jt != JOY_SINCLAIR1 && jt != JOY_SINCLAIR2 && jt != JOY_CURSOR) return fabgl::VK_NONE;
-    return fabgl::joyZxKeyAct(slot, jt);
-}
-
-static void kbdJoy(Press& p, int slot) {
-    if (slot < 8) p.add(O_KEY, kSlotDpad[slot]);   // Setup mode, JoyTest (the control's name)
-    const uint8_t jt = Config::joyLive();
-    if (jt == JOY_KEMPSTON || jt == JOY_FULLER) {
-        // Kempston bit of the slot's own action, + 1 (the Fuller loop maps them).
-        static const uint8_t kBit[8] = { 1, 0, 3, 2, 7, 6, 4, 5 };
-        if (slot < 8) p.add(O_JOY1, (VirtualKey)(kBit[slot] + 1));
-    } else if (jt == JOY_CUSTOM) {
-        static const VirtualKey slotVk[8] = {
-            fabgl::VK_JOY_LEFT, fabgl::VK_JOY_RIGHT, fabgl::VK_JOY_UP, fabgl::VK_JOY_DOWN,
-            fabgl::VK_JOY_START, fabgl::VK_JOY_MODE, fabgl::VK_JOY_A, fabgl::VK_JOY_B
-        };
-        if (slot < 8) p.add(O_STATE, slotVk[slot]);
-    } else {
-        // State only: a queued VK_9 is a '9' typed into the nm:: UI (z0p2 2026-10-06).
-        p.add(O_STATE, kbdZxKey(slot));
-    }
-}
-
-// A keyboard key acting as a pad control (cursor-as-joystick, WASD, Tab, numpad).
-// toJoy2: the numpad / Tab go to joystick 2 when Second joystick = NUMPAD (was JPAD).
+// A keyboard key acting as a pad control (an overlay in game mode, or the numpad as
+// joystick 2): toJoy2 = Second joystick = NUMPAD (was JPAD).
 static void kbdPad(Press& p, int slot, bool toJoy2) {
     if (toJoy2) p.add(O_JOY2, kSlotDpad[slot]);
-    else        kbdJoy(p, slot);
+    else        padCtl(p, slot);
 }
 
+// HID usages the hot keys look at. They are read from the PHYSICAL keys held (the
+// held entries), not from the logical key bits: in game mode Ctrl is a fire button
+// and never sets VK_LCTRL, and Ctrl+J must still leave game mode.
+enum : uint8_t {
+    U_J = 0x0D, U_DELETE = 0x4C, U_KP_PERIOD = 0x63,
+    U_LCTRL = 0xE0, U_LALT = 0xE2, U_RCTRL = 0xE4, U_RALT = 0xE6,
+};
+static bool physDown(uint8_t usage) { return held(DEV_KBD, usage); }
+
+} // namespace InputPhys
+
+// ── Keyboard game mode (ScrollLock, Ctrl+J): the overlays on or off ───────────
+void InputRules::setKbdJoy(bool on) {
+    Config::kbdJoy = on;
+    if (fabgl::Keyboard* k = ESPectrum::PS2Controller.keyboard()) k->setLEDs(false, false, on);
+    Config::save();
+    // The Scroll Lock LED was the only feedback, and USB keyboards often have none.
+    char msg[64];
+    if (!on) {
+        snprintf(msg, sizeof msg, " Keyboard joystick: OFF ");
+    } else {
+        int n = snprintf(msg, sizeof msg, " Keyboard joystick: ON");
+        const char* sep = " (";
+        auto part = [&](bool en, const char* name) {
+            if (!en || n >= (int)sizeof msg) return;
+            n += snprintf(msg + n, sizeof msg - n, "%s%s", sep, name);
+            sep = ", ";
+        };
+        part(Config::kjArrows, "arrows");
+        part(Config::wasd, "WASD");
+        part(Config::kjNumpad, "numpad");
+        part(Config::TABasfire1, "Tab");
+        if (n < (int)sizeof msg)
+            snprintf(msg + n, sizeof msg - n, "%s ", *sep == ',' ? ")" : " - no keys chosen");
+    }
+    OSD::notify(msg);
+}
+
+namespace InputPhys {
+
 // ── Rule set: the keyboard (was kbdExtraMapping + kbdPushData) ─────────────────
+// Game mode (Config::kbdJoy, outside the menu and the debugger): the keys of the
+// chosen overlays are a PAD, nothing else. They go through the pad profile like a
+// real pad's controls (Keyboard mapping Down = 8: the Down arrow gives 8), and their
+// own meaning is gone (W is Joy Up, not 'w'; the arrow is not CS+5..8), so a key
+// never presses two ZX keys at once (KEY-SCAN drops that: Down was dead in 128 BASIC).
+// Out of game mode the keyboard is a keyboard: a profile with pad buttons on keys
+// (Goblins on the ATM) no longer fires them from K, L, WASD or the numpad (owner
+// report 2026-12-06).
 void key(uint8_t usage, bool down) {
     if (!down) { release(DEV_KBD, usage); return; }
     if (held(DEV_KBD, usage)) return;           // a PS/2 typematic make code
     fabgl::Keyboard* k = kbd();
     const VirtualKey vk = hidToVk(usage);
     if (vk == fabgl::VK_NONE || !k) return;
+
+    const bool ctrl = physDown(U_LCTRL) || physDown(U_RCTRL);
+    if (usage == U_J && ctrl) {                 // Ctrl+J: game mode on/off; J goes nowhere
+        InputRules::setKbdJoy(!Config::kbdJoy);
+        return;
+    }
+
     const bool jpad2 = Config::secondJoy == 3;
-    const bool cj = Config::CursorAsJoy;
+    const bool game = Config::kbdJoy && !InputRules::uiFocus();
+    const bool arrows = game && Config::kjArrows;
+    const bool wasd = game && Config::wasd;
+    const bool numpad = game && Config::kjNumpad;
     Press p;
     VirtualKey raw = k->manageCAPSLOCK(vk);
+    // A key an overlay takes: a pad control and nothing else.
+    auto take = [&](int slot, bool toJoy2) { kbdPad(p, slot, toJoy2); raw = fabgl::VK_NONE; };
+    // The numpad: joystick 2 when Second joystick = NUMPAD (always, its own setting,
+    // the key stays a key as before), else joystick 1 in game mode (overlay).
+    auto kp = [&](int slot) {
+        if (jpad2) kbdPad(p, slot, true);
+        else if (numpad) take(slot, false);
+    };
     switch (vk) {
         case fabgl::VK_UP: case fabgl::VK_DOWN: case fabgl::VK_LEFT: case fabgl::VK_RIGHT: {
             const int slot = vk == fabgl::VK_LEFT ? 0 : vk == fabgl::VK_RIGHT ? 1 : vk == fabgl::VK_UP ? 2 : 3;
             static const VirtualKey menu[4] = { fabgl::VK_MENU_LEFT, fabgl::VK_MENU_RIGHT, fabgl::VK_MENU_UP, fabgl::VK_MENU_DOWN };
-            if (cj) {
-                kbdJoy(p, slot);
-                // Q1: the joystick turns the arrow into a ZX key (Sinclair / Cursor
-                // type): the arrow is the joystick then, not CS+5..8 as well (CS+6+8
-                // is three keys: KEY-SCAN dropped them all). The menu and the debugger
-                // keep the arrow.
-                if (!InputRules::uiFocus() && kbdZxKey(slot) != fabgl::VK_NONE) raw = fabgl::VK_NONE;
-            }
+            if (arrows) take(slot, false);
             p.add(O_KEY, menu[slot]);
             break;
         }
-        case fabgl::VK_RCTRL:     if (cj) kbdPad(p, 7, false); break;   // alt fire
-        case fabgl::VK_LCTRL:     if (cj) kbdPad(p, 6, jpad2); break;   // fire (was Left Alt: the hot-key modifier, Next EXTEND)
+        case fabgl::VK_RCTRL:     if (arrows) take(7, false); break;   // fire 2
+        case fabgl::VK_LCTRL:     if (arrows) take(6, jpad2); break;   // fire
         case fabgl::VK_HOME:      p.add(O_KEY, fabgl::VK_MENU_HOME); break;
-        // WASD ("WASD as Kempston") gives ONLY the joystick twins, never the VK_MENU_*
-        // ones: in the nm:: UI a letter is a letter (text fields, type-to-search). Its
-        // MENU twin was queued BEFORE the raw VK_A, so uiEditLine moved left and then
-        // inserted: "ma" came out as "am" (hw report z0p2).
-        case fabgl::VK_W:         if (Config::wasd) kbdPad(p, 2, false); break;
-        case fabgl::VK_A:         if (Config::wasd) kbdPad(p, 0, false); break;
-        case fabgl::VK_S:         if (Config::wasd) kbdPad(p, 3, false); break;
-        case fabgl::VK_D:         if (Config::wasd) kbdPad(p, 1, false); break;
-        case fabgl::VK_L:         if (Config::wasd) kbdPad(p, 6, false); break;
-        case fabgl::VK_K:         if (Config::wasd) kbdPad(p, 7, false); break;
+        // WASD never adds the VK_MENU_* twins: in the nm:: UI a letter is a letter
+        // (text fields, type-to-search; "ma" came out as "am", hw report z0p2).
+        case fabgl::VK_W: case fabgl::VK_w: if (wasd) take(2, false); break;
+        case fabgl::VK_A: case fabgl::VK_a: if (wasd) take(0, false); break;
+        case fabgl::VK_S: case fabgl::VK_s: if (wasd) take(3, false); break;
+        case fabgl::VK_D: case fabgl::VK_d: if (wasd) take(1, false); break;
+        case fabgl::VK_L: case fabgl::VK_l: if (wasd) take(6, false); break;
+        case fabgl::VK_K: case fabgl::VK_k: if (wasd) take(7, false); break;
         case fabgl::VK_KP_ENTER:  raw = Config::rightSpace ? fabgl::VK_SPACE : fabgl::VK_RETURN; break;
         case fabgl::VK_BACKSPACE: p.add(O_KEY, fabgl::VK_MENU_BS); break;
         // Space doubles as Enter in menus, but inside a line editor it is a character:
         // uiEditLine confirms on VK_MENU_ENTER, queued BEFORE the raw VK_SPACE.
         case fabgl::VK_SPACE:     if (!g_ui_text_entry) p.add(O_KEY, fabgl::VK_MENU_ENTER); break;
-        case fabgl::VK_TAB:       if (Config::TABasfire1) kbdPad(p, 6, jpad2); break;
+        case fabgl::VK_TAB:       if (game && Config::TABasfire1) take(6, jpad2); break;
         case fabgl::VK_RETURN:    p.add(O_KEY, fabgl::VK_MENU_ENTER); break;
-        case fabgl::VK_KP_MULTIPLY: kbdPad(p, 4, jpad2); break;
-        case fabgl::VK_KP_MINUS:  kbdPad(p, 5, jpad2); break;
+        case fabgl::VK_KP_MULTIPLY: kp(4); break;
+        case fabgl::VK_KP_MINUS:  kp(5); break;
         case fabgl::VK_KP_PLUS:
-        case fabgl::VK_KP_PERIOD: kbdPad(p, 6, jpad2); break;
-        case fabgl::VK_KP_0:      kbdPad(p, 7, jpad2); break;
-        case fabgl::VK_KP_1:      kbdPad(p, 0, jpad2); kbdPad(p, 3, jpad2); break;
+        case fabgl::VK_KP_PERIOD: kp(6); break;
+        case fabgl::VK_KP_0:      kp(7); break;
+        case fabgl::VK_KP_1:      kp(0); kp(3); break;
         case fabgl::VK_KP_2:
-        case fabgl::VK_KP_5:      kbdPad(p, 3, jpad2); break;
-        case fabgl::VK_KP_3:      kbdPad(p, 1, jpad2); kbdPad(p, 3, jpad2); break;
-        case fabgl::VK_KP_4:      kbdPad(p, 0, jpad2); break;
-        case fabgl::VK_KP_6:      kbdPad(p, 1, jpad2); break;
-        case fabgl::VK_KP_7:      kbdPad(p, 0, jpad2); kbdPad(p, 2, jpad2); break;
-        case fabgl::VK_KP_8:      kbdPad(p, 2, jpad2); break;
-        case fabgl::VK_KP_9:      kbdPad(p, 1, jpad2); kbdPad(p, 2, jpad2); break;
+        case fabgl::VK_KP_5:      kp(3); break;
+        case fabgl::VK_KP_3:      kp(1); kp(3); break;
+        case fabgl::VK_KP_4:      kp(0); break;
+        case fabgl::VK_KP_6:      kp(1); break;
+        case fabgl::VK_KP_7:      kp(0); kp(2); break;
+        case fabgl::VK_KP_8:      kp(2); break;
+        case fabgl::VK_KP_9:      kp(1); kp(2); break;
         default: break;
     }
     // The key itself goes last: the twins are queued before it (UiGame collapses the
@@ -180,11 +205,9 @@ void key(uint8_t usage, bool down) {
     p.typematic = raw;
     press(DEV_KBD, usage, p, JSRC_NONE);
 
-    // Hot keys on the logical state (the keys just pressed included).
-    const bool ctrl = k->isVKDown(fabgl::VK_LCTRL) || k->isVKDown(fabgl::VK_RCTRL);
-    if (vk == fabgl::VK_J && ctrl) Config::CursorAsJoy = !Config::CursorAsJoy;
-    if (ctrl && (k->isVKDown(fabgl::VK_LALT) || k->isVKDown(fabgl::VK_RALT)) &&
-        (k->isVKDown(fabgl::VK_DELETE) || k->isVKDown(fabgl::VK_KP_PERIOD)))
+    // Ctrl+Alt+Del (or Ctrl+Alt+KP .) on the physical keys, this one included.
+    if (ctrl && (physDown(U_LALT) || physDown(U_RALT)) &&
+        (physDown(U_DELETE) || physDown(U_KP_PERIOD)))
         OSD::esp_hard_reset();   // single reboot choke point (logs the caller, the 595 latch)
 }
 

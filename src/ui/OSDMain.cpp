@@ -5675,7 +5675,6 @@ c:
                         bitWrite(Ports::port[Config::kempstonPort], i - fabgl::VK_JOY_RIGHT, 1);
                     }
                 }
-                Ports::port[Config::kempstonPort] |= InputLogic::joy1Mask();   // the keyboard as joystick
             }
 
             if (Nextkey.vk == fabgl::VK_LALT || Nextkey.vk == fabgl::VK_RALT) {
@@ -7416,15 +7415,19 @@ static void buildEmulatorInfoText() {
         }
 
         pos += infoAppend(buf, pos, bufsz,
-            " TAB as fire    : %s\n"
-            " Cursor as joy  : %s\n"
+            " Keyboard joy   : %s\n"
+            "  arrows+Ctrl   : %s\n"
+            "  WASD + K/L    : %s\n"
+            "  numpad        : %s\n"
+            "  TAB as fire   : %s\n"
             " Joy to cursor  : %s\n"
-            " WASD as Kempst.: %s\n"
             " R.Enter as Spc : %s\n",
-            Config::TABasfire1 ? "On" : "Off",
-            Config::CursorAsJoy ? "On" : "Off",
-            Config::joy2cursor ? "On" : "Off",
+            Config::kbdJoy ? "On" : "Off",
+            Config::kjArrows ? "On" : "Off",
             Config::wasd ? "On" : "Off",
+            Config::kjNumpad ? "On" : "Off",
+            Config::TABasfire1 ? "On" : "Off",
+            Config::joy2cursor ? "On" : "Off",
             Config::rightSpace ? "On" : "Off");
     }
 
@@ -9609,8 +9612,8 @@ bool hotkeyCapture(int idx) {
     fabgl::VirtualKeyItem Nextkey;
 
     // Joystick mapping off for the duration: LALT/cursors must not arrive as DPAD.
-    const bool savedCursorAsJoy = Config::CursorAsJoy;
-    Config::CursorAsJoy = false;
+    const bool savedKbdJoy = Config::kbdJoy;
+    Config::kbdJoy = false;
 
     while (Kbd->virtualKeyAvailable()) Kbd->getNextVirtualKey(&Nextkey);
 
@@ -9674,7 +9677,7 @@ bool hotkeyCapture(int idx) {
         break;
     }
 
-    Config::CursorAsJoy = savedCursorAsJoy;
+    Config::kbdJoy = savedKbdJoy;
     return changed;
 }
 

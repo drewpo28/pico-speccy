@@ -154,11 +154,13 @@
 #define TXT_TAPE_WEAR       "Tape wear (for fun)"
 
 // ── Joystick / Additional preferences ──────────────────────────────────────────
-#define TXT_JOY_CURSOR_AS   "Cursor as joy"
+#define TXT_JOY_CURSOR_AS   "Keyboard joystick"
+#define TXT_JOY_KJ_ARROWS   "Arrows + Ctrl"
+#define TXT_JOY_KJ_NUMPAD   "Numpad"
 #define TXT_JOY_TO_CURSOR   "Joy to cursor"
-#define TXT_JOY_TAB_FIRE    "TAB as Fire 1"
+#define TXT_JOY_KJ_TAB      "TAB as fire"
 #define TXT_JOY_RIGHT_ENTER "R.Enter as Space"
-#define TXT_JOY_WASD        "WASD as Kempston"
+#define TXT_JOY_WASD        "WASD + K/L"
 #define TXT_JOY_SECOND      "Second joystick"
 #define TXT_JOY_KPORT       "Kempston port"
 

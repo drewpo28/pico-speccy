@@ -414,8 +414,8 @@ static void mappingPage() {
     s_test = false;
 
     // The pad's own VKs must not steer the cursor while we are mapping it.
-    const bool savedCursorAsJoy = Config::CursorAsJoy;
-    Config::CursorAsJoy = false;
+    const bool savedKbdJoy = Config::kbdJoy;
+    Config::kbdJoy = false;
     // JoyTest drives the LIVE pad; what it was is put back afterwards, so testing a
     // map that is never saved leaves the running one alone.
     uint8_t  liveType = Config::joystick;
@@ -536,7 +536,7 @@ static void mappingPage() {
         }
     }
 
-    Config::CursorAsJoy = savedCursorAsJoy;
+    Config::kbdJoy = savedKbdJoy;
     gfxEnd();
 }
 

@@ -140,6 +140,7 @@ extern "C" volatile uint32_t hdmi_au_late_write_ct;
 #include "speccy/core/roms.h"      // gb_rom_tbblue_loader (Next TBBLUE boot chain)
 #include "CodeOverlay.h"
 #include "app/input/InputLogic.h"
+#include "app/input/InputPhys.h"
 #include "speccy/devices/gs/NgsSd.h"
 #include "speccy/devices/gs/NgsMp3.h"
 #include "speccy/core/Rzx.h"
@@ -1536,8 +1537,8 @@ void ESPectrum::setup() {
   // INIT PS/2 KEYBOARD
   //=======================================================================================
 
-  // Set Scroll Lock Led as current CursorAsJoy value
-  PS2Controller.keyboard()->setLEDs(false, false, Config::CursorAsJoy);
+  // Scroll Lock LED = keyboard game mode
+  PS2Controller.keyboard()->setLEDs(false, false, Config::kbdJoy);
 
   // Set TAB and GRAVEACCENT behaviour
   if (Config::TABasfire1) {
@@ -2963,14 +2964,10 @@ IRAM_ATTR bool ESPectrum::readKbd(fabgl::VirtualKeyItem *Nextkey) {
         r = false;
       }
     } else if (Nextkey->vk ==
-               fabgl::VK_SCROLLLOCK) { // Change CursorAsJoy setting
+               fabgl::VK_SCROLLLOCK) { // keyboard game mode on / off
       // ZX Evolution BaseConf: Scroll Lock is the AVR's raster switch (zx.c, MODES_RASTER).
       if (Config::isEvoBase()) { EvoBase::scrollLockRaster(); return false; }
-      Config::CursorAsJoy = !Config::CursorAsJoy;
-      PS2Controller.keyboard()->setLEDs(false, false, Config::CursorAsJoy);
-      Config::save();
-      // The Scroll Lock LED was the only feedback — and USB keyboards often have none.
-      OSD::notify(Config::CursorAsJoy ? " Cursor as joystick: ON " : " Cursor as joystick: OFF ");
+      InputRules::setKbdJoy(!Config::kbdJoy);
       r = false;
     }
   }
@@ -3627,9 +3624,6 @@ void ESPectrum::processKeyboard() {
           if (bit >= 0)
             bitWrite(Ports::port[kp], bit, 1);
         }
-        // The keyboard acting as joystick 1 (WASD, numpad, cursor-as-joystick...):
-        // its own actions, never the pad profile (InputRules.cpp kbdJoy).
-        Ports::port[kp] |= InputLogic::joy1Mask();
       } else if (jt == JOY_FULLER) { // Fuller
         if (Kbd->isVKDown(fabgl::VK_JOY_RIGHT) && !Config::joyKeyTarget(1)) {
           bitWrite(Ports::port[0x7f], 3, 0);
@@ -3646,13 +3640,6 @@ void ESPectrum::processKeyboard() {
         if (Kbd->isVKDown(fabgl::VK_JOY_A) && !Config::joyKeyTarget(6)) {
           bitWrite(Ports::port[0x7f], 7, 0);
         }
-        // The keyboard as joystick 1, in Kempston bits (InputRules.cpp kbdJoy).
-        const uint8_t km = InputLogic::joy1Mask();
-        if (km & 0x01) bitWrite(Ports::port[0x7f], 3, 0);
-        if (km & 0x02) bitWrite(Ports::port[0x7f], 2, 0);
-        if (km & 0x04) bitWrite(Ports::port[0x7f], 1, 0);
-        if (km & 0x08) bitWrite(Ports::port[0x7f], 0, 0);
-        if (km & 0x10) bitWrite(Ports::port[0x7f], 7, 0);
       }
 
       jShift =

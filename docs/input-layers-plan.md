@@ -12,6 +12,8 @@
 - `joyTwin`, `joyMap`, the dropped-release replay, `kbdExtraMapping`, `map_key`, `JPAD`,
   `back2joy2`, `pressed_key`, `handleScancode` are gone; `padSlot` / `joyPadSlot` /
   `joyZxKey` stay (Setup mode and the profile use them).
+- Q1 grew into "Keyboard joystick" (game mode + overlays, owner 2026-12-06): the keyboard is
+  a pad only in game mode, then only a pad; `docs/notes/ui.md`.
 - Phase 0 step 1 (the core-number assert) was not built: every source is called from
   `repeat_me_for_input` on core0 (read, not measured).
 

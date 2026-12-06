@@ -940,43 +940,53 @@ Plan and its history: `docs/input-layers-plan.md`. Code: `src/app/input/`.
   (`emptyVirtualKeyQueue`, a full ring) loses no state: the ring is notification only.
   `injectVirtualKey` / `kbdPushData` / `joyPushData` (+3 / TS-Conf boot keys, consumer
   keys, the software typematic) are `InputLogic::synth`: a DEV_SYNTH entry keyed by the VK.
-- **The keyboard as a joystick never uses the pad profile (owner, variant 1, 2026-12-06).**
-  WASD + K/L (`wasd`, on by default), the numpad, Tab (`TABasfire1`), LCtrl / RCtrl and
-  the arrows (cursor-as-joy) give the slot's OWN action on the joystick type
-  (`InputRules.cpp kbdJoy`): a Kempston bit (output kind `O_JOY1`, read by
-  `InputLogic::joy1Mask()` in the Kempston / Fuller loops of `processKeyboard` and the
-  OSD's Kempston loop), the Sinclair / Cursor digit (`fabgl::joyZxKeyAct`), the
-  `VK_JOY_*` code on Custom. Keyboard mapping (key targets, aliases) is for the pads
-  only. Owner report: a Goblins (ATM) profile with pad buttons on keys made K, L, WASD
-  and the numpad also fire those keys ("Fn" from other keys) until the profile was reset.
-- **Q1 (owner 2026-12-06):** cursor-as-joy on and the joystick type turns the arrow into a
-  ZX digit (Sinclair 1/2, Cursor): the arrow is the joystick only, its own CS+5..8 is not
-  pressed. On Kempston the arrow is CS+5..8 plus the Kempston bit, as before. Only in
-  guest focus: `InputRules::UiFocusScope` in `OSD::do_OSD` and `OSD::osdDebug` keeps raw
-  arrows there. ScrollLock / Ctrl+J still switch cursor-as-joy.
-- **Known:** WASD on Sinclair / Cursor gives letter + digit (W = 'w' + '9'): in a game that
-  is fine, in BASIC KEY-SCAN drops the pair. On Kempston / Fuller WASD letters type.
+- **Keyboard joystick = game mode + overlays (owner 2026-12-06).** Joystick > Preferences:
+  `Keyboard joystick` (`Config::kbdJoy`, NVS key `kbdJoy`, remembered, default off) and
+  under it the overlays: `Arrows + Ctrl` (`kjArrows`, default on), `WASD + K/L` (`wasd`,
+  default now OFF), `Numpad` (`kjNumpad`, default off, new: the numpad was a joystick
+  always), `TAB as fire` (`TABasfire1`). ScrollLock and Ctrl+J switch game mode
+  (`InputRules::setKbdJoy`: Scroll Lock LED, save, notify "Keyboard joystick: ON (arrows,
+  WASD)"); Ctrl+J is the switch for keyboards with no ScrollLock (60 %).
+  - In game mode, outside the menu and the debugger (`InputRules::UiFocusScope` in
+    `OSD::do_OSD` / `OSD::osdDebug`), a key an overlay takes is a PAD CONTROL ONLY: it goes
+    through the pad profile like a real pad (Keyboard mapping Down = 8: the Down arrow and
+    S give 8) and its own meaning is gone (W is Joy Up, not 'w'; the arrow is not CS+5..8;
+    Ctrl is fire, not Symbol Shift). So a key never presses two ZX keys (CS+6+8 was three
+    keys: KEY-SCAN dropped them, Down was dead in 128 BASIC). The arrows keep their
+    VK_MENU_* twin.
+  - Out of game mode the keyboard is a keyboard: no overlay, no profile. Owner report: a
+    Goblins (ATM) profile with pad buttons on keys made K, L, WASD and the numpad fire
+    those keys too ("Fn" from other keys) while `wasd` was on by default, until the
+    profile was reset. `wasd` defaulted to on for keyboards without arrows.
+  - Second joystick = NUMPAD is its own setting: the numpad drives joystick 2 always, and
+    stays a key as before.
+  - The old `CursorAsJoy` NVS key is not read: it was on by default and saved, so carrying
+    it over would start everyone with the arrows taken.
+  - Hot keys read the PHYSICAL keys (`InputLogic::held(DEV_KBD, usage)`): in game mode Ctrl
+    is a fire button and never sets VK_LCTRL, and Ctrl+J must still leave it. Ctrl+J in
+    game mode presses fire first (Ctrl is down before J): with A = 0 a '0' is typed.
+    Other Ctrl hot keys do not work in game mode with the arrows overlay on.
+- **Known:** a numpad diagonal on a key profile (KP9 = Up 9 + Right 7) is two ZX keys:
+  BASIC drops it, a game reading both keys sees both.
 - **Joystick > Setup mode learn:** `learnSet` no longer lets the old target go by hand;
   the held press keeps its outputs until its own release.
-- RAM (DVp2w MinSizeRel, GCC 13.2 here): `.data` unchanged, `.bss` +224 B
-  (`InputLogic::s_held` 480 B, `pressed_key` −256 B), no symbol changed SRAM bank group,
-  no RAM-resident function changed; `.text` −2.2 KB.
+- RAM (DVp2w MinSizeRel, GCC 13.2 here): `.data` unchanged, `.bss` +228 B
+  (`InputLogic::s_held` 480 B, `pressed_key` −256 B, the Config bools), no symbol changed
+  SRAM bank group, no RAM-resident function changed; `.text` −2.1 KB.
 
 Host checks 2026-12-06 (`PICOSPECCY_KEYS` / `_PAD`, 128K, Kempston, Up 9 / Left 6 /
-Right 7 / Down 8, A 0, X 1, WASD on; the first three rows are from before the keyboard
-stopped using the profile, when cursor-as-joy Down still typed 8):
+Right 7 / Down 8, A 0, B Joy.B, X 1; overlays arrows + WASD, game mode off at boot):
+- ScrollLock in 128 BASIC: Down / Up / Left / Right type 8 / 9 / 6 / 7, S 8, W 9, L 0,
+  K nothing (Joy.B is a Kempston bit), LCtrl 0, Down held 40 frames repeats 8. Ctrl+J:
+  game mode off ('0' from the Ctrl first), then W / S / L type w / s / l.
+- Numpad overlay on: KP8 9, KP2 8, KP4 6, KP6 7, KP+ 0, KP0 nothing; off: nothing.
 - Down held 60 frames, ScrollLock mid-hold: 8 repeats while held and stops at the
   release; Down held, F1, Esc in the release frame: one 8, nothing stuck.
-- cursor-as-joy on, Down / Up / Left / Right in 128 BASIC type 8 / 9 / 6 / 7.
-- cursor-as-joy on, F1 and the arrows in the menu: pixel-identical to the old build.
-- Scripted pad (Down, A, X, Up, Start, B) in 128 BASIC: "8019", pixel-identical to the old build.
+- Game mode on, F1 and the arrows in the menu: the menu moves.
+- Scripted pad (Down, A, X, Up, Start, B) in 128 BASIC: "8019", pixel-identical to the
+  pre-layers build.
 - Keyboard 8 held 80 frames + pad Down (= 8) pressed and released inside it: the 8 keeps
   repeating until the key is released.
-- After variant 1, the same profile, `1 PRINT AT 0,0;IN 31+100` / `2 GO TO 1`: S 4, L 16,
-  cursor-as-joy Down 4 / Right 1, KP8 8, KP6 1, KP4 2, KP2 4, KP9 9, LCtrl 16, RCtrl 32,
-  K 32, A 2, D 1, Tab 0 (TABasfire1 off): no key of the profile pressed. Sinclair 1:
-  cursor-as-joy arrows type 8 / 9 / 6 / 7, KP5 8. The scripted pad is still
-  pixel-identical to the old build (the profile still applies to pads).
 - `PICOSPECCY_KEYS` takes SDL scancode names: "Left Ctrl", not "LCtrl" (an unknown name
   is logged and skipped; the earlier Ctrl presses in these sequences never happened).
 

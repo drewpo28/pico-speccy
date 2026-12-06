@@ -37,6 +37,9 @@ namespace InputRules {
 // The nm:: UI / the debugger owns the input (OSD::do_OSD, OSD::osdDebug). Rules that
 // are for the guest only (cursor-as-joystick taking the arrows over, Q1) are off then.
 bool uiFocus();
+// Keyboard game mode on / off (ScrollLock, Ctrl+J): Config::kbdJoy, the Scroll Lock
+// LED, saved, and a notify naming the overlays it turns on.
+void setKbdJoy(bool on);
 struct UiFocusScope {
     bool prev;
     UiFocusScope();

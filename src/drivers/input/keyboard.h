@@ -469,9 +469,6 @@ private:
 // Sinclair 1 / Sinclair 2 / Cursor: the ZX key pad control `slot` (joydef order)
 // presses on joystick type `jt`, VK_NONE if none (app/input/InputRules: the pad profile).
 VirtualKey joyZxKey(int slot, uint8_t jt);
-// The same for a joystick ACTION (slot order: 0 L, 1 R, 2 U, 3 D, 6 fire), no joydef:
-// the keyboard acting as a joystick (InputRules.cpp kbdPad).
-VirtualKey joyZxKeyAct(int act, uint8_t jt);
 // The joydef slot (0..13) of a pad-control VK (VK_DPAD_*, VK_JOY_C..R2), -1 if none.
 int joyPadSlot(VirtualKey vk);
 
