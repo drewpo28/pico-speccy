@@ -159,6 +159,8 @@ VirtualKey Keyboard::manageCAPSLOCK(VirtualKey vk)
   return vk;
 }
 
+inline static void joyMap(const VirtualKeyItem& it);   // below
+
 void Keyboard::injectVirtualKey(VirtualKeyItem const & item, bool insert)
 {
   // update m_VKMap
@@ -173,6 +175,8 @@ void Keyboard::injectVirtualKey(VirtualKeyItem const & item, bool insert)
   if (m_vkCount < VK_QUEUE_CAP) {
     m_vkRing[(m_vkHead + m_vkCount) % VK_QUEUE_CAP] = item;
     ++m_vkCount;
+  } else if (!item.down) {
+    joyMap(item);   // see emptyVirtualKeyQueue
   }
 }
 
@@ -467,8 +471,20 @@ int Keyboard::virtualKeyAvailable() {
 }
 
 
+// emptyVirtualKeyQueue / a full queue: a pad control's ZX key (joyMap: "Keyboard mapping" Down = 8, Sinclair/Cursor
+// digits) is key STATE set when the event is DEQUEUED, unlike a real key, whose
+// m_VKMap bit injectVirtualKey sets at once. So a pad release that never gets
+// dequeued — the queue emptied after the menu (processKeyboard), or full — left
+// that key down: 128 BASIC typed 8888... Such a release still goes through joyMap.
+// The VK_JOY_* release joyMap may inject on the way only updates m_VKMap here
+// (the queue is being emptied, or is full). Host bench 2026-12-06, NOT hw-tested.
 void Keyboard::emptyVirtualKeyQueue()
 {
+  const uint16_t n = m_vkCount;
+  for (uint16_t i = 0; i < n; ++i) {
+    const VirtualKeyItem& it = m_vkRing[(m_vkHead + i) % VK_QUEUE_CAP];
+    if (!it.down) joyMap(it);
+  }
   m_vkHead  = 0;
   m_vkCount = 0;
 }

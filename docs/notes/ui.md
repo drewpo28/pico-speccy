@@ -917,6 +917,32 @@ raw event the slot-5 lookup starts from). X's default target (slot 9) is now Non
 Select. Byte #1F: R L D U Fire(A) Fire2(B) Select Start. Setup mode prints `(Select)`.
 The Next shows bits 6/7 only in its MD joystick modes, as before.
 
+## Pad-twin releases are never lost — "Down in 128 BASIC types 8888" (2026-12-06, host-checked, NOT hw-tested)
+
+Setup (owner): Kempston, Keyboard mapping Up 9 / Left 6 / Right 7 / Down 8, cursor-as-joy on.
+A plain Down there gives CS+6 (the arrow) + 8 (its pad twin): three keys, `KEY-SCAN`
+rejects them, Down does nothing in the 128 menu and editor; no loop (`joyMap` sets key
+STATE, its own `VK_JOY_*` output has no slot). Two ways left the 8 down for good:
+
+- **The option at release time.** main.cpp sent the twin's release only
+  `if (Config::CursorAsJoy)` (and `wasd`, `TABasfire1`; `JPAD` re-read `secondJoy`).
+  ScrollLock / Ctrl+J while the arrow is held, or a release inside the joystick page or
+  the hot-key capture (both switch CursorAsJoy off) dropped it. Now every such twin goes
+  through `joyTwin(src, on, pad, vk, pressed)` (ESPectrum.cpp): a per-source held bit,
+  the release goes out iff the press did, to the pad the press went to; a PS/2
+  typematic make code is not a second press.
+- **A release that is never dequeued.** A real key's `m_VKMap` bit is set by
+  `injectVirtualKey`, a pad control's ZX key by `joyMap` when the event is DEQUEUED.
+  `emptyVirtualKeyQueue()` after `do_OSD` threw a pending pad release away (Down held,
+  F1, Esc in the same frame as the release), and a full ring drops the newest item.
+  Both now run `joyMap` on the releases they drop.
+
+Host: `PICOSPECCY_KEYS` ...ScrollLock, `300:Down:60`, `330:ScrollLock` and
+`360:Escape,300:Down:60,320:F1` — before: 8888... across the screen, after: nothing;
+the same mixed key sequence (arrows, WASD, Ctrl, Tab, K, L) gives a pixel-identical
+screen before and after. Still shared: the ZX key a pad control is mapped to and the
+real key of that name are ONE `m_VKMap` bit (no logical layer between them yet).
+
 ## Joystick > Setup mode (v1 hw-confirmed 2026-11-29 DVp2w; v2 host-checked, NOT hw-tested)
 
 Menu row Joystick > Setup mode (On/Off, runtime only, `Config::joySetup`, never saved).

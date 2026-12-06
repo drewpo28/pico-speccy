@@ -261,6 +261,32 @@ void kbdPushData(fabgl::VirtualKey virtualKey, bool down) {
   }
 }
 
+void back2joy2(fabgl::VirtualKey virtualKey, bool down);   // main.cpp (host: host_main.cpp)
+// joyTwin (ESPectrum.h): a twin's release goes out iff its press did, and to the
+// pad the press went to, whatever CursorAsJoy / wasd / TABasfire1 / secondJoy say by
+// then. Before, the release was gated on the option at release time: toggling it
+// while the key was held (ScrollLock, Ctrl+J, the joystick page and the hot-key
+// capture switch CursorAsJoy off) dropped the release, and the ZX key the pad
+// control was mapped to stayed down (Keyboard mapping Down = 8: 128 BASIC typed
+// 8888... until the arrow was pressed again; host bench 2026-12-06, NOT hw-tested).
+// A typematic repeat (PS/2 resends the make code) is not a second press.
+static uint16_t s_twHeld = 0;   // bit = source whose twin is down
+static uint16_t s_twJoy2 = 0;   // ... and went to pad 2 (back2joy2)
+void joyTwin(uint8_t src, bool on, TwPad pad, fabgl::VirtualKey vk, bool pressed) {
+    const uint16_t b = (uint16_t)(1u << src);
+    if (pressed) {
+        if (!on || (s_twHeld & b)) return;
+        s_twHeld |= b;
+        if (pad == TP_JPAD && Config::secondJoy == 3) s_twJoy2 |= b; else s_twJoy2 &= (uint16_t)~b;
+    } else {
+        if (!(s_twHeld & b)) return;
+        s_twHeld &= (uint16_t)~b;
+    }
+    if (pad == TP_KBD) kbdPushData(vk, pressed);
+    else if (s_twJoy2 & b) back2joy2(vk, pressed);
+    else joyPushData(vk, pressed);
+}
+
 // Software typematic, polled from repeat_me_for_input() on every input pump (not
 // from its 150 ms housekeeping tick: that quantised the delay to 600-750 ms and the
 // rate to 6.7/s). Before 2026-11-04 it was slower still for Up/Down: the repeat
