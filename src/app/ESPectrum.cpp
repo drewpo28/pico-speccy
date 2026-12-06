@@ -139,6 +139,7 @@ extern "C" volatile uint32_t hdmi_au_late_write_ct;
 #include "speccy/machines/Next/NextPorts.h"
 #include "speccy/core/roms.h"      // gb_rom_tbblue_loader (Next TBBLUE boot chain)
 #include "CodeOverlay.h"
+#include "app/input/InputLogic.h"
 #include "speccy/devices/gs/NgsSd.h"
 #include "speccy/devices/gs/NgsMp3.h"
 #include "speccy/core/Rzx.h"
@@ -173,11 +174,11 @@ bool g_ui_text_entry = false;   // see ESPectrum.h
 
 volatile uint8_t g_joySrc = JSRC_NONE;
 
+// The old push helpers, for the few callers that are not an input device (the
+// consumer-page volume keys): a synthetic held key (InputLogic::synth). Keyboards and
+// pads go through InputPhys (app/input).
 void joyPushData(fabgl::VirtualKey virtualKey, bool down) {
-  fabgl::Keyboard *kbd = ESPectrum::PS2Controller.keyboard();
-  if (kbd) {
-    kbd->injectVirtualKey(virtualKey, down);
-  }
+  InputLogic::synth(virtualKey, down);
 }
 
 // Last pwm_audio_write() duration — [NEG2] attribution (it can block waiting
@@ -212,28 +213,15 @@ void close_all(void) {
 }
 
 void kbdPushData(fabgl::VirtualKey virtualKey, bool down) {
-  static bool ctrlPressed = false;
-  static bool altPressed = false;
-  static bool delPressed = false;
-  if (virtualKey == fabgl::VirtualKey::VK_LCTRL ||
-      virtualKey == fabgl::VirtualKey::VK_RCTRL)
-    ctrlPressed = down;
-  else if (virtualKey == fabgl::VirtualKey::VK_LALT ||
-           virtualKey == fabgl::VirtualKey::VK_RALT)
-    altPressed = down;
-  else if (virtualKey == fabgl::VirtualKey::VK_DELETE ||
-           virtualKey == fabgl::VirtualKey::VK_KP_PERIOD)
-    delPressed = down;
-  if (ctrlPressed && altPressed && delPressed) {
-    // Single reboot choke point (logs the caller, handles the 595 latch).
-    OSD::esp_hard_reset();
-  }
+  InputLogic::synth(virtualKey, down);
+  kbdTypematic(virtualKey, down);
+}
+
+// The key that auto-repeats (InputLogic: a held keyboard key, a pad's extra button).
+// The newest key pressed is the one that repeats (PC typematic); any release stops it.
+// The VK_MENU_* twins are not keys of their own: repeat_handler derives them.
+void kbdTypematic(fabgl::VirtualKey virtualKey, bool down) {
   if (down) {
-    if (ctrlPressed && virtualKey == fabgl::VirtualKey::VK_J) {
-      Config::CursorAsJoy = !Config::CursorAsJoy;
-    }
-    // The newest key pressed is the one that repeats (PC typematic). The VK_MENU_*
-    // twins are not keys of their own: repeat_handler derives them from the arrow.
     if (last_key_pressed != virtualKey &&
         !(virtualKey >= fabgl::VirtualKey::VK_MENU_UP &&
           virtualKey <= fabgl::VirtualKey::VK_MENU_BS)) {
@@ -241,50 +229,9 @@ void kbdPushData(fabgl::VirtualKey virtualKey, bool down) {
       tickKbdRep = time_us_32() + KBD_REP_DELAY_US;
     }
   } else {
-    ///        switch (virtualKey) {
-    ///            case fabgl::VirtualKey::VK_NUMLOCK   :
-    ///            keyboard_toggle_led(PS2_LED_NUM_LOCK); break; case
-    ///            fabgl::VirtualKey::VK_SCROLLLOCK:
-    ///            keyboard_toggle_led(PS2_LED_SCROLL_LOCK); break; case
-    ///            fabgl::VirtualKey::VK_CAPSLOCK  :
-    ///            keyboard_toggle_led(PS2_LED_CAPS_LOCK); break;
-    ///        }
     last_key_pressed = fabgl::VirtualKey::VK_NONE;
     tickKbdRep = 0;
   }
-  fabgl::Keyboard *kbd = ESPectrum::PS2Controller.keyboard();
-  if (kbd) {
-    if (virtualKey != fabgl::VirtualKey::VK_NONE) {
-      virtualKey = kbd->manageCAPSLOCK(virtualKey);
-    }
-    kbd->injectVirtualKey(virtualKey, down);
-  }
-}
-
-void back2joy2(fabgl::VirtualKey virtualKey, bool down);   // main.cpp (host: host_main.cpp)
-// joyTwin (ESPectrum.h): a twin's release goes out iff its press did, and to the
-// pad the press went to, whatever CursorAsJoy / wasd / TABasfire1 / secondJoy say by
-// then. Before, the release was gated on the option at release time: toggling it
-// while the key was held (ScrollLock, Ctrl+J, the joystick page and the hot-key
-// capture switch CursorAsJoy off) dropped the release, and the ZX key the pad
-// control was mapped to stayed down (Keyboard mapping Down = 8: 128 BASIC typed
-// 8888... until the arrow was pressed again; host bench 2026-12-06, NOT hw-tested).
-// A typematic repeat (PS/2 resends the make code) is not a second press.
-static uint16_t s_twHeld = 0;   // bit = source whose twin is down
-static uint16_t s_twJoy2 = 0;   // ... and went to pad 2 (back2joy2)
-void joyTwin(uint8_t src, bool on, TwPad pad, fabgl::VirtualKey vk, bool pressed) {
-    const uint16_t b = (uint16_t)(1u << src);
-    if (pressed) {
-        if (!on || (s_twHeld & b)) return;
-        s_twHeld |= b;
-        if (pad == TP_JPAD && Config::secondJoy == 3) s_twJoy2 |= b; else s_twJoy2 &= (uint16_t)~b;
-    } else {
-        if (!(s_twHeld & b)) return;
-        s_twHeld &= (uint16_t)~b;
-    }
-    if (pad == TP_KBD) kbdPushData(vk, pressed);
-    else if (s_twJoy2 & b) back2joy2(vk, pressed);
-    else joyPushData(vk, pressed);
 }
 
 // Software typematic, polled from repeat_me_for_input() on every input pump (not
@@ -314,15 +261,16 @@ void repeat_handler(void) {
   // consumer slower than the rate stops the moment the key is let go instead of
   // replaying the backlog (what PC typematic + an OS input queue also avoid).
   if (kbd->virtualKeyPending()) return;
-  // The twin goes first, as kbdExtraMapping queues it on a real press (UiGame
+  // The twin goes first, as the keyboard rule queues it on a real press (UiGame
   // collapses the pair). Injected directly, not via kbdPushData: a repeat must not
   // change last_key_pressed / the deadline, nor re-run the press-edge hotkeys
   // (Ctrl+J would toggle the cursor joystick 30 times a second).
+  // Events only: the key is held already (InputLogic), a repeat changes no state.
   if (v == fabgl::VirtualKey::VK_UP)
-    kbd->injectVirtualKey(fabgl::VirtualKey::VK_MENU_UP, true);
+    InputLogic::synthEvent(fabgl::VirtualKey::VK_MENU_UP, true);
   else if (v == fabgl::VirtualKey::VK_DOWN)
-    kbd->injectVirtualKey(fabgl::VirtualKey::VK_MENU_DOWN, true);
-  kbd->injectVirtualKey(kbd->manageCAPSLOCK(v), true);
+    InputLogic::synthEvent(fabgl::VirtualKey::VK_MENU_DOWN, true);
+  InputLogic::synthEvent(v, true);
 }
 
 //=======================================================================================
@@ -3361,7 +3309,7 @@ void ESPectrum::processKeyboard() {
       KeytoESP = NextKey.vk;
       Kdown = NextKey.down;
       // Joystick > Setup mode: say what this pad press does (top-border banner, the
-      // game keeps running). Here and not in joyMap: the menu and the browser drain
+      // game keeps running). Here and not in the rules layer: the menu and the browser drain
       // the same queue, and a press there (or the cursor keys walking the menu as a
       // joystick) must neither draw over the UI nor become the "last control".
       // Press only: a release banner would flicker over it.
@@ -3654,14 +3602,14 @@ void ESPectrum::processKeyboard() {
         // is resolved to a Kempston bit by the switch below.
         // directions: fixed bit = code - VK_JOY_RIGHT (0..3)
         // A control assigned a keyboard key ("Keyboard mapping") presses that key
-        // instead (keyboard.cpp joyMap) and must not also move the joystick.
+        // instead (InputRules.cpp profile) and must not also move the joystick.
         static const uint8_t dirSlot[4] = { 1, 0, 3, 2 };   // right, left, down, up
         for (int i = fabgl::VK_JOY_RIGHT; i <= fabgl::VK_JOY_UP; i++)
           if (Kbd->isVKDown((fabgl::VirtualKey)i) &&
               !Config::joyKeyTarget(dirSlot[i - fabgl::VK_JOY_RIGHT]))
             bitWrite(Ports::port[kp], i - fabgl::VK_JOY_RIGHT, 1);
         // Start, Select and the extra buttons A,B,C,X,Y,Z,L2,R2 -> joydef slots 4..13.
-        // Start/Select arrive from joyMap as VK_JOY_START / VK_JOY_MODE; Select used to
+        // Start/Select arrive from the profile as VK_JOY_START / VK_JOY_MODE; Select used to
         // be missing here, so whatever it was mapped to never reached the port.
         static const fabgl::VirtualKey extraRaw[10] = {
           fabgl::VK_JOY_START, fabgl::VK_JOY_MODE,
@@ -3674,7 +3622,7 @@ void ESPectrum::processKeyboard() {
           // Only VK_JOY_* / VK_DPAD_* joystick targets drive a Kempston bit here;
           // VK_NONE, VK_DPAD_SELECT (no Kempston bit) or a keyboard key means this pad
           // button does nothing on Kempston (a keyboard target is pressed as a key by
-          // joyMap in keyboard.cpp).
+          // the profile in InputRules.cpp).
           const int bit = Config::kempstonBit(Config::joydef[4 + e]);
           if (bit >= 0)
             bitWrite(Ports::port[kp], bit, 1);

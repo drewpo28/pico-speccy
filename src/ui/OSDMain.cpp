@@ -31,6 +31,7 @@ To Contact the dev team you can write to zxespectrum@gmail.com or
 visit https://zxespectrum.speccy.org/contacto
 
 */
+#include "app/input/InputPhys.h"
 #include "speccy/devices/disk/PlusD.h"
 #include "speccy/devices/disk/Opus.h"
 #include "speccy/machines/Sam/SamFdc.h"
@@ -275,8 +276,8 @@ unsigned short OSD::scrAlignCenterY(unsigned short pixel_height) { return (scrH 
 // Inline text editor — edits text directly at pixel position (ex, ey) in the current window.
 // Draws each character individually; cursor shown as highlighted block under current char.
 // Returns entered string on Enter, "\x1B" on Escape, "" if Enter pressed with empty field.
-// Ignores VK_MENU_* synthetic events to avoid double-fires from kbdExtraMapping.
-// US-layout shifted form of a symbol/digit. map_key() returns only unshifted symbol
+// Ignores VK_MENU_* synthetic events to avoid double-fires from the rules layer's twins.
+// US-layout shifted form of a symbol/digit. InputPhys::hidToVk() returns only unshifted symbol
 // VKs (e.g. VK_MINUS), so Shift+key arrives as the base char — translate it here so
 // '_', '!', '+', '?', etc. can be typed. Letters are handled separately (case).
 // Non-static: the new UI's line editor (src/ui/UiDialog.cpp) uses the same map.
@@ -356,7 +357,7 @@ string OSD::inlineTextEdit(int ex, int ey, int maxlen, const string& initial_tex
                     bool caps = Kbd->isVKDown(fabgl::VK_CAPSLOCK);
                     if (!shift && !caps) c = c - 'A' + 'a';
                 } else if (shift) {
-                    c = shiftSymUS(c);   // '-'→'_', '1'→'!', … (map_key gives no shift variant)
+                    c = shiftSymUS(c);   // '-'→'_', '1'→'!', … (hidToVk gives no shift variant)
                 }
                 text += c;
                 redraw(true);
@@ -2862,6 +2863,7 @@ void OSD::loadAnyFile() {
 }
 
 void OSD::do_OSD(fabgl::VirtualKey KeytoESP, bool ALT, bool CTRL) {
+    InputRules::UiFocusScope uiFocus;   // the arrows are the menu's, not the joystick's (Q1)
     VIDEO::tsRenderDrain();   // core1 may still be painting TS-Conf content rows
     VIDEO::ftHold();          // ...or a VDAC2 frame / video (FT812, core1)
     VIDEO::blVmapSuspend();   // borderless: show what is drawn over the fb row for row
@@ -5263,6 +5265,7 @@ void OSD::osdDump() {
 }
 
 void OSD::osdDebug(uint16_t gotoAddr) {
+    InputRules::UiFocusScope uiFocus;   // raw arrows for the debugger
     dbgBegin();
     s_dbgSnap.valid = false;   // nothing stepped yet this session
     // Drain the key that opened the debugger: the menu's Enter may still be in the

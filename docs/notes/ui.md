@@ -917,31 +917,61 @@ raw event the slot-5 lookup starts from). X's default target (slot 9) is now Non
 Select. Byte #1F: R L D U Fire(A) Fire2(B) Select Start. Setup mode prints `(Select)`.
 The Next shows bits 6/7 only in its MD joystick modes, as before.
 
-## Pad-twin releases are never lost — "Down in 128 BASIC types 8888" (2026-12-06, host-checked, NOT hw-tested)
+## Input layers: physical → rules → logical (2026-12-06, host-checked, NOT hw-tested)
 
-Setup (owner): Kempston, Keyboard mapping Up 9 / Left 6 / Right 7 / Down 8, cursor-as-joy on.
-A plain Down there gives CS+6 (the arrow) + 8 (its pad twin): three keys, `KEY-SCAN`
-rejects them, Down does nothing in the 128 menu and editor; no loop (`joyMap` sets key
-STATE, its own `VK_JOY_*` output has no slot). Two ways left the 8 down for good:
+Plan and its history: `docs/input-layers-plan.md`. Code: `src/app/input/`.
 
-- **The option at release time.** main.cpp sent the twin's release only
-  `if (Config::CursorAsJoy)` (and `wasd`, `TABasfire1`; `JPAD` re-read `secondJoy`).
-  ScrollLock / Ctrl+J while the arrow is held, or a release inside the joystick page or
-  the hot-key capture (both switch CursorAsJoy off) dropped it. Now every such twin goes
-  through `joyTwin(src, on, pad, vk, pressed)` (ESPectrum.cpp): a per-source held bit,
-  the release goes out iff the press did, to the pad the press went to; a PS/2
-  typematic make code is not a second press.
-- **A release that is never dequeued.** A real key's `m_VKMap` bit is set by
-  `injectVirtualKey`, a pad control's ZX key by `joyMap` when the event is DEQUEUED.
-  `emptyVirtualKeyQueue()` after `do_OSD` threw a pending pad release away (Down held,
-  F1, Esc in the same frame as the release), and a full ring drops the newest item.
-  Both now run `joyMap` on the releases they drop.
+- **L1, physical** (`InputPhys.h`). `KbdHid.cpp` `process_kbd_report` (every keyboard:
+  USB, PS/2 through its HID reports, BT) calls `InputPhys::key(usage, down)`, modifiers as
+  0xE0..0xE7. Pads call `InputPhys::pad(dev, PC_*, down)` with
+  `dev = InputLogic::padDev(JoySrc, instance)`: `hid_app.cpp` (all decoders, `pad_apply`
+  for BT + generic USB), `joy_hid.cpp` (xinput), `NesPadSrc.cpp` (NESPAD 1, through
+  `padEx` for its "Joy to cursor" extras; NESPAD 2 still writes `gamepad2_bits`),
+  `host/host_pad.cpp`. USB unmount and xinput unmount call `padGone(dev)`.
+- **L2, rules** (`InputRules.cpp`): the old `kbdExtraMapping` (arrows, Ctrl, WASD + K/L,
+  Tab, numpad, KP Enter, the VK_MENU_* twins, Ctrl+J, Ctrl+Alt+Del) and the old `joyMap`
+  (`profile()`: a key target, the `VK_JOY_*` twin on Kempston / Fuller / Custom, the ZX
+  digit on Sinclair / Cursor). A rule runs ONCE, at the press; its outputs are stored.
+- **L3, logical** (`InputLogic.cpp`): one held entry per (dev, code) with the outputs its
+  press produced. A key bit in `m_VKMap` (and a `gamepad2_bits` field) is down iff some
+  held entry has it: derived, never cleared by a single event. So a release takes back
+  exactly what its press gave (an option changed in between does not matter), two
+  sources on one key do not release each other, and dropping queued events
+  (`emptyVirtualKeyQueue`, a full ring) loses no state: the ring is notification only.
+  `injectVirtualKey` / `kbdPushData` / `joyPushData` (+3 / TS-Conf boot keys, consumer
+  keys, the software typematic) are `InputLogic::synth`: a DEV_SYNTH entry keyed by the VK.
+- **Q1 (owner 2026-12-06):** cursor-as-joy on and the profile turns the arrow into a ZX key
+  (Sinclair / Cursor type, or a key target such as Down = 8): the arrow is the joystick
+  only, its own CS+6 is not pressed. Down in 128 BASIC with Kempston + Down = 8 now types
+  8 (it was dead: CS+6+8 is three keys, KEY-SCAN drops them). Only in guest focus:
+  `InputRules::UiFocusScope` in `OSD::do_OSD` and `OSD::osdDebug` keeps raw arrows there.
+  ScrollLock / Ctrl+J still switch cursor-as-joy.
+- **Not changed, known:** WASD + a key-target profile gives letter + digit (W = 'w' + '9'):
+  in a game that is fine, in BASIC KEY-SCAN drops the pair. Q1 does not cover WASD.
+- **Joystick > Setup mode learn:** `learnSet` no longer lets the old target go by hand;
+  the held press keeps its outputs until its own release.
+- RAM (DVp2w MinSizeRel, GCC 13.2 here): `.data` unchanged, `.bss` +224 B
+  (`InputLogic::s_held` 480 B, `pressed_key` −256 B), no symbol changed SRAM bank group,
+  no RAM-resident function changed; `.text` −2.2 KB.
 
-Host: `PICOSPECCY_KEYS` ...ScrollLock, `300:Down:60`, `330:ScrollLock` and
-`360:Escape,300:Down:60,320:F1` — before: 8888... across the screen, after: nothing;
-the same mixed key sequence (arrows, WASD, Ctrl, Tab, K, L) gives a pixel-identical
-screen before and after. Still shared: the ZX key a pad control is mapped to and the
-real key of that name are ONE `m_VKMap` bit (no logical layer between them yet).
+Host checks 2026-12-06 (`PICOSPECCY_KEYS` / `_PAD`, 128K, Kempston, Up 9 / Left 6 /
+Right 7 / Down 8, A 0, X 1, WASD on):
+- Down held 60 frames, ScrollLock mid-hold: 8 repeats while held and stops at the
+  release; Down held, F1, Esc in the release frame: one 8, nothing stuck.
+- cursor-as-joy on, Down / Up / Left / Right in 128 BASIC type 8 / 9 / 6 / 7.
+- cursor-as-joy on, F1 and the arrows in the menu: pixel-identical to the old build.
+- Scripted pad (Down, A, X, Up, Start, B) in 128 BASIC: "8019", pixel-identical to the old build.
+- Keyboard 8 held 80 frames + pad Down (= 8) pressed and released inside it: the 8 keeps
+  repeating until the key is released.
+
+### History: the two stuck paths (2026-12-06, fixed by the layers above)
+
+Before the layers, two paths left the pad's 8 down for good. main.cpp sent a twin's
+release only if the option (`CursorAsJoy`, `wasd`, `TABasfire1`, `secondJoy`) was still on
+at release time. And a pad control's ZX key was set by `joyMap` when its event was
+DEQUEUED, so `emptyVirtualKeyQueue()` after `do_OSD` (Down held, F1, Esc in the release
+frame) threw the release away. The interim fix (`joyTwin`, a `joyMap` replay of dropped
+releases) is gone with the layers.
 
 ## Joystick > Setup mode (v1 hw-confirmed 2026-11-29 DVp2w; v2 host-checked, NOT hw-tested)
 

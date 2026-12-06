@@ -295,7 +295,7 @@ void persistSetName(uint8_t slotnumber, const std::string& newName);
 bool persistSaveNamed(uint8_t slotnumber, const std::string& slotName);
 bool persistLoad(uint8_t slotnumber);
 // US-layout shifted form of a symbol/digit ('1'->'!', '-'->'_', ...), shared with
-// the UI's line editor. map_key() gives only unshifted symbol VKs.
+// the UI's line editor. InputPhys::hidToVk() gives only unshifted symbol VKs.
 char shiftSymUS(char c);
 // Read-only view of the browsers' shared row index (OSDFile.cpp), for the renderer
 // of the remote/web lists.

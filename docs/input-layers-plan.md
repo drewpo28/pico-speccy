@@ -1,9 +1,19 @@
 # Input in three layers: physical → rules → logical — plan
 
-**Status (2026-12-06): plan only, nothing built.** The two quick fixes that led to this
-plan are in (`joyTwin`, the dropped-release `joyMap` replay; `docs/notes/ui.md`, "Pad-twin
-releases are never lost"). They are patches in the current scheme. This plan replaces
-the scheme.
+**Status (2026-12-06): phases 0–4 built, host-checked, NOT hw-tested.** Q1 = (b), owner
+2026-12-06. What was built and how it differs from the plan below: `docs/notes/ui.md`,
+"Input layers". In short:
+- L3 is `InputLogic` (held-entry table, 24 entries). Its outputs are still `m_VKMap`
+  (`Keyboard::setVKState`) and `gamepad2_bits`: no separate `joyState`; the Kempston /
+  Fuller loops and JoyTest read `VK_JOY_*` / `VK_DPAD_*` state as before. The event ring
+  is notification only (`Keyboard::postEvent`).
+- L1 has no `PhysEvent` struct: the sources call `InputPhys::key(usage, down)` and
+  `InputPhys::pad(dev, ctl, down)` (`padEx` for the NESPAD's extras).
+- `joyTwin`, `joyMap`, the dropped-release replay, `kbdExtraMapping`, `map_key`, `JPAD`,
+  `back2joy2`, `pressed_key`, `handleScancode` are gone; `padSlot` / `joyPadSlot` /
+  `joyZxKey` stay (Setup mode and the profile use them).
+- Phase 0 step 1 (the core-number assert) was not built: every source is called from
+  `repeat_me_for_input` on core0 (read, not measured).
 
 Owner's request (2026-12-06): *"First, the physical events of keyboards and joysticks.
 Then a layer that applies the rules (joystick profiles, WASD, cursor keys and so on).

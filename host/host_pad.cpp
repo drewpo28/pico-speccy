@@ -1,7 +1,7 @@
 // Game controllers on the PC (SDL GameController: Xbox, DualShock/DualSense, most USB
 // and Bluetooth pads). The SDL thread samples the first two pads into bit masks;
-// core0 turns the changes into the same virtual-key events the board's USB pad
-// handler sends (hid_app.cpp process_ds4_gamepad), so joystick types, the 14-slot
+// core0 hands the changes to the input layers as the board's USB pad
+// handler does (hid_app.cpp process_ds4_gamepad, InputPhys::pad), so joystick types, the 14-slot
 // pad map, profiles and Joystick > Test behave exactly as on the board.
 //   pad 1: D-pad/left stick, A = fire (+ menu Enter), B = second fire, X/Y/LB/RB/
 //          LT/RT = the extra slots (VK_JOY_X/Y/Z/C/L2/R2), Start, Back = Select;
@@ -13,9 +13,10 @@
 #include <string>
 #include <vector>
 
-#include "host_kbd_prelude.h"
-
-extern input_bits_t gamepad1_bits;
+#include "app/ESPectrum.h"
+#include "app/Config.h"
+#include "app/input/InputPhys.h"
+#include "app/input/PadBits.h"
 
 namespace {
 
@@ -76,28 +77,24 @@ void apply1(uint32_t cur, uint32_t prev) {
     const uint32_t ch = cur ^ prev;
     if (!ch) return;
     JoySrcScope joySrc(JSRC_HOST);   // Joystick > Setup mode banner
-    const bool j1 = Config::secondJoy != 1;
-    auto edge = [&](uint32_t bit, fabgl::VirtualKey menu, fabgl::VirtualKey dpad) {
-        if (!(ch & bit)) return;
-        const bool d = (cur & bit) != 0;
-        if (menu != fabgl::VirtualKey::VK_NONE) joyPushData(menu, d);
-        if (j1 && dpad != fabgl::VirtualKey::VK_NONE) joyPushData(dpad, d);
+    const uint8_t dev = InputLogic::padDev(JSRC_HOST, 0);
+    auto edge = [&](uint32_t bit, uint8_t ctl) {
+        if (ch & bit) InputPhys::pad(dev, ctl, (cur & bit) != 0);
     };
-    edge(P_UP, fabgl::VirtualKey::VK_MENU_UP, fabgl::VirtualKey::VK_DPAD_UP);
-    edge(P_DOWN, fabgl::VirtualKey::VK_MENU_DOWN, fabgl::VirtualKey::VK_DPAD_DOWN);
-    edge(P_LEFT, fabgl::VirtualKey::VK_MENU_LEFT, fabgl::VirtualKey::VK_DPAD_LEFT);
-    edge(P_RIGHT, fabgl::VirtualKey::VK_MENU_RIGHT, fabgl::VirtualKey::VK_DPAD_RIGHT);
-    edge(P_A, fabgl::VirtualKey::VK_MENU_ENTER, fabgl::VirtualKey::VK_DPAD_FIRE);
-    edge(P_B, fabgl::VirtualKey::VK_NONE, fabgl::VirtualKey::VK_DPAD_ALTFIRE);
-    edge(P_START, fabgl::VirtualKey::VK_MENU_HOME, fabgl::VirtualKey::VK_DPAD_START);
-    edge(P_SELECT, fabgl::VirtualKey::VK_MENU_BS, fabgl::VirtualKey::VK_DPAD_SELECT);
-    auto raw = [&](uint32_t bit, fabgl::VirtualKey vk) { if (ch & bit) kbdPushData(vk, (cur & bit) != 0); };
-    raw(P_X, fabgl::VirtualKey::VK_JOY_X);
-    raw(P_Y, fabgl::VirtualKey::VK_JOY_Y);
-    raw(P_L1, fabgl::VirtualKey::VK_JOY_Z);
-    raw(P_R1, fabgl::VirtualKey::VK_JOY_C);
-    raw(P_L2, fabgl::VirtualKey::VK_JOY_L2);
-    raw(P_R2, fabgl::VirtualKey::VK_JOY_R2);
+    edge(P_UP, InputPhys::PC_UP);
+    edge(P_DOWN, InputPhys::PC_DOWN);
+    edge(P_LEFT, InputPhys::PC_LEFT);
+    edge(P_RIGHT, InputPhys::PC_RIGHT);
+    edge(P_A, InputPhys::PC_A);
+    edge(P_B, InputPhys::PC_B);
+    edge(P_START, InputPhys::PC_START);
+    edge(P_SELECT, InputPhys::PC_SELECT);
+    edge(P_X, InputPhys::PC_X);
+    edge(P_Y, InputPhys::PC_Y);
+    edge(P_L1, InputPhys::PC_Z);
+    edge(P_R1, InputPhys::PC_C);
+    edge(P_L2, InputPhys::PC_L2);
+    edge(P_R2, InputPhys::PC_R2);
     gamepad1_bits.up = cur & P_UP;
     gamepad1_bits.down = cur & P_DOWN;
     gamepad1_bits.left = cur & P_LEFT;

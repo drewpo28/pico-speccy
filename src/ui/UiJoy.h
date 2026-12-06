@@ -14,8 +14,8 @@ namespace nm {
 void joyMappingPage();
 
 // Joystick > Setup mode. joySetupToggle is the menu action (turning it on closes the
-// menu, back to the game); joySetupShow(slot, src) is called by keyboard.cpp joyMap
-// on every pad press while the mode is on and puts "pad control -> what it does" in
+// menu, back to the game); joySetupShow(slot, src) is called from the main loop
+// (ESPectrum.cpp) on every pad press while the mode is on and puts "pad control -> what it does" in
 // the top border (src = JoySrc, ESPectrum.h; it also remembers the control for the
 // Mapping page); joySetupLabel is the row's On/Off value.
 void        joySetupToggle();

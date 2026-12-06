@@ -362,16 +362,7 @@ inline void delayMicroseconds(int64_t us) {
 void kbdPushData(fabgl::VirtualKey virtualKey, bool down);
 void joyPushData(fabgl::VirtualKey virtualKey, bool down);
 
-// Joystick twins of keyboard keys that an option switches (cursor-as-joystick,
-// WASD, Tab as fire): the keyboard handlers in main.cpp send them through joyTwin,
-// which lets a release out iff its press went out (ESPectrum.cpp).
-enum JoyTwinSrc : uint8_t {
-    TW_UP, TW_DOWN, TW_LEFT, TW_RIGHT,          // cursor keys
-    TW_RCTRL, TW_RWIN, TW_MENU_R, TW_LALT, TW_LCTRL, TW_TAB,
-    TW_W, TW_A, TW_S, TW_D, TW_L, TW_K
-};
-enum TwPad : uint8_t { TP_JOY, TP_JPAD, TP_KBD };   // joyPushData / JPAD (pad 2 when secondJoy == 3) / kbdPushData
-void joyTwin(uint8_t src, bool on, TwPad pad, fabgl::VirtualKey vk, bool pressed);
+void kbdTypematic(fabgl::VirtualKey virtualKey, bool down);   // the key that auto-repeats
 
 // Which pad an injected key event came from, for the Joystick > Setup mode banner.
 // Keyboard::injectVirtualKey stamps the current value into the queued item
@@ -387,7 +378,7 @@ struct JoySrcScope {
     ~JoySrcScope() { g_joySrc = prev; }
 };
 
-// True while a line editor (nm::uiEditLine) owns the keyboard. kbdExtraMapping
+// True while a line editor (nm::uiEditLine) owns the keyboard. The rules layer
 // then keeps Space a character instead of adding its VK_MENU_ENTER menu twin,
 // which uiEditLine would take as "confirm the field" — a WiFi password or file
 // name with a space in it was impossible to type. Set/cleared only inside

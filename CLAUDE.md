@@ -29,6 +29,7 @@ src/
   main.cpp
   app/        firmware core, not emulation: ESPectrum (main loop), Config, MachineSwitch,
               Subsystem, CodeOverlay, Buffer, FlashRoms, Debug, messages.h
+    input/    input layers: KbdHid + NesPadSrc (physical) → InputRules → InputLogic (ui.md)
   drivers/    everything that talks to RP2350 hardware
     <lib>/    CMake libraries (audio, hdmi, vga-nextgen, tv, tv-software, st7789, graphics,
               psram, sdcard, ps2, ps2kbd, nespad) — linked,

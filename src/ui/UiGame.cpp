@@ -136,8 +136,8 @@ static inline bool vkDown(fabgl::VirtualKey vk) {
 
 // Which menu/game verb a key event carries, or SA_NONE for "not one of ours".
 // Every arrow, Enter and Space arrives TWICE: the input layer queues a
-// VK_MENU_* twin right beside the raw key (main.cpp kbdExtraMapping for USB,
-// the PS/2 scancode table for PS/2, and repeat_handler for auto-repeat), which
+// VK_MENU_* twin right beside the raw key (src/app/input/InputRules.cpp for
+// every keyboard and pad, and repeat_handler for auto-repeat), which
 // is what the nm:: menus decode. A switch that accepts BOTH therefore acts
 // twice per press — the mode selection stepped two rows at a time, picking a
 // mode with Space also served the ball with the twin, and an option value

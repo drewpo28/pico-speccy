@@ -27,7 +27,8 @@
 #include "pico_host.h"
 #include "host_video.h"
 #include "host_menu.h"
-#include "host_kbd_prelude.h"
+#include "host_hid.h"
+#include "app/input/PadBits.h"
 #include "app/ESPectrum.h"
 #include "app/Config.h"
 #include "speccy/z80/z80.h"
@@ -69,19 +70,6 @@ extern char** host_argv;
 
 input_bits_t gamepad1_bits = {};
 input_bits_t gamepad2_bits = {};
-void back2joy2(fabgl::VirtualKey vk, bool down) {
-    switch (vk) {
-    case fabgl::VirtualKey::VK_DPAD_FIRE:    gamepad2_bits.a = down; break;
-    case fabgl::VirtualKey::VK_DPAD_ALTFIRE: gamepad2_bits.b = down; break;
-    case fabgl::VirtualKey::VK_DPAD_UP:      gamepad2_bits.up = down; break;
-    case fabgl::VirtualKey::VK_DPAD_DOWN:    gamepad2_bits.down = down; break;
-    case fabgl::VirtualKey::VK_DPAD_LEFT:    gamepad2_bits.left = down; break;
-    case fabgl::VirtualKey::VK_DPAD_RIGHT:   gamepad2_bits.right = down; break;
-    case fabgl::VirtualKey::VK_DPAD_START:   gamepad2_bits.start = down; break;
-    case fabgl::VirtualKey::VK_DPAD_SELECT:  gamepad2_bits.select = down; break;
-    default: break;
-    }
-}
 
 
 // ---- keyboard: SDL thread builds reports, core0 consumes them ------------------------

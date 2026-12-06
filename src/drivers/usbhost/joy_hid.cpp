@@ -4,18 +4,7 @@
 #include "xinput_host.h"
 #include "tusb.h"
 
-struct input_bits_t {
-    bool a: true;
-    bool b: true;
-    bool select: true;
-    bool start: true;
-    bool right: true;
-    bool left: true;
-    bool up: true;
-    bool down: true;
-};
-
-extern input_bits_t gamepad1_bits;
+#include "app/input/PadBits.h"
 
 //Since https://github.com/hathach/tinyusb/pull/2222, we can add in custom vendor drivers easily
 usbh_class_driver_t const* usbh_app_driver_get_cb(uint8_t* driver_count) {
@@ -42,6 +31,7 @@ static xinput_snap_t xinput_snap[CFG_TUH_XINPUT];
 
 #include "app/Config.h"
 #include "app/ESPectrum.h"
+#include "app/input/InputPhys.h"
 #include "speccy/video/Video.h"
 
 // Mapping mirrors hid_app.cpp process_ds4_gamepad/process_hid_gamepad:
@@ -52,6 +42,7 @@ static xinput_snap_t xinput_snap[CFG_TUH_XINPUT];
 // Kempston work without the hat.
 void tuh_xinput_report_received_cb(uint8_t dev_addr, uint8_t instance, uint8_t const* report, uint16_t len) {
     JoySrcScope joySrc(JSRC_XINPUT);   // Joystick > Setup mode banner
+    const uint8_t padDev = InputLogic::padDev(JSRC_XINPUT, instance);
     auto xid_itf = (xinputh_interface_t *)report;
     const xinput_gamepad_t* p = &xid_itf->pad;
 
@@ -92,43 +83,36 @@ void tuh_xinput_report_received_cb(uint8_t dev_addr, uint8_t instance, uint8_t c
     bool btn_back  = (btns & XINPUT_GAMEPAD_BACK)  != 0;
 
     if (up != gamepad1_bits.up) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_UP, up);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_UP, up);
+        InputPhys::pad(padDev, InputPhys::PC_UP, up);
     }
     if (down != gamepad1_bits.down) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_DOWN, down);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_DOWN, down);
+        InputPhys::pad(padDev, InputPhys::PC_DOWN, down);
     }
     if (left != gamepad1_bits.left) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_LEFT, left);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_LEFT, left);
+        InputPhys::pad(padDev, InputPhys::PC_LEFT, left);
     }
     if (right != gamepad1_bits.right) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_RIGHT, right);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_RIGHT, right);
+        InputPhys::pad(padDev, InputPhys::PC_RIGHT, right);
     }
 
     if (btn_a != gamepad1_bits.b) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_ENTER, btn_a);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_FIRE, btn_a);
+        InputPhys::pad(padDev, InputPhys::PC_A, btn_a);
     }
     if (btn_b != gamepad1_bits.a) {
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_ALTFIRE, btn_b);
+        InputPhys::pad(padDev, InputPhys::PC_B, btn_b);
     }
     if (btn_start != gamepad1_bits.start) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_HOME, btn_start);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_START, btn_start);
+        InputPhys::pad(padDev, InputPhys::PC_START, btn_start);
     }
     if (btn_back != gamepad1_bits.select) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_BS, btn_back);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_SELECT, btn_back);
+        InputPhys::pad(padDev, InputPhys::PC_SELECT, btn_back);
     }
 
     static bool prev_x = false, prev_y = false, prev_lb = false, prev_rb = false;
-    if (btn_x  != prev_x)  { kbdPushData(fabgl::VirtualKey::VK_JOY_X, btn_x);  prev_x  = btn_x; }
-    if (btn_y  != prev_y)  { kbdPushData(fabgl::VirtualKey::VK_JOY_Y, btn_y);  prev_y  = btn_y; }
-    if (btn_lb != prev_lb) { kbdPushData(fabgl::VirtualKey::VK_JOY_Z, btn_lb); prev_lb = btn_lb; }
-    if (btn_rb != prev_rb) { kbdPushData(fabgl::VirtualKey::VK_JOY_C, btn_rb); prev_rb = btn_rb; }
+    if (btn_x  != prev_x)  { InputPhys::pad(padDev, InputPhys::PC_X, btn_x);  prev_x  = btn_x; }
+    if (btn_y  != prev_y)  { InputPhys::pad(padDev, InputPhys::PC_Y, btn_y);  prev_y  = btn_y; }
+    if (btn_lb != prev_lb) { InputPhys::pad(padDev, InputPhys::PC_Z, btn_lb); prev_lb = btn_lb; }
+    if (btn_rb != prev_rb) { InputPhys::pad(padDev, InputPhys::PC_C, btn_rb); prev_rb = btn_rb; }
 
     // Analog triggers → VK_JOY_L2/R2 (digital, ~25% press threshold).
     // F710 in XInput mode (046D:C21F) reports garbage in the trigger
@@ -138,8 +122,8 @@ void tuh_xinput_report_received_cb(uint8_t dev_addr, uint8_t instance, uint8_t c
     bool btn_lt = !f710_x && p->bLeftTrigger  > 0x40;
     bool btn_rt = !f710_x && p->bRightTrigger > 0x40;
     static bool prev_lt = false, prev_rt = false;
-    if (btn_lt != prev_lt) { kbdPushData(fabgl::VirtualKey::VK_JOY_L2, btn_lt); prev_lt = btn_lt; }
-    if (btn_rt != prev_rt) { kbdPushData(fabgl::VirtualKey::VK_JOY_R2, btn_rt); prev_rt = btn_rt; }
+    if (btn_lt != prev_lt) { InputPhys::pad(padDev, InputPhys::PC_L2, btn_lt); prev_lt = btn_lt; }
+    if (btn_rt != prev_rt) { InputPhys::pad(padDev, InputPhys::PC_R2, btn_rt); prev_rt = btn_rt; }
 
     gamepad1_bits.up     = up;
     gamepad1_bits.down   = down;
@@ -187,6 +171,7 @@ void tuh_xinput_umount_cb(uint8_t dev_addr, uint8_t instance) {
     if (instance < CFG_TUH_XINPUT) {
         xinput_snap[instance].mounted = false;
     }
+    InputPhys::padGone(InputLogic::padDev(JSRC_XINPUT, instance));
 }
 
 extern "C" int xinput_app_format_devices_info(char* buf, int bufsz)
