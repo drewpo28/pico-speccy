@@ -1046,9 +1046,16 @@ turns ULA+ on.
   hw tail): 254 exact, approx 86/87 (the game rewrites the palette about every 2nd frame). Flash only, +2 B .bss.
   Test build `debug/DVp2w-elmslots-1.1.5` (build Dec 4 17:13:41, also has ELM_PALW). hw-confirmed 2026-12-04
   (DVp2w, owner: yellow text, no specks after the 48K -> eLeMeNt path).
-- Free more slots (owner asked 2026-12-04, not done): 152..167 (UI block, only while the OSD is up) and 0..15 (ZX
-  colours, needed only where index 0 shows the ZX layer) could be lent to HGFX; the Data Island slots only with
-  HDMI audio off.
+- Free more slots (owner asked 2026-12-04). HSTX TMDS (`HDMI_HSTX >= 2`, the command expander: m2p2 / PICO_PC /
+  PICO_PC2 by default) keeps sync, preambles and Data Islands out of the palette, so paletteProgram deals
+  `PAL_K = 222` slots there: kSlots' 168, then 184..199, 216..243, 245..254 (`palSlot`). Still out: 0..15 ZX,
+  152..167 UI block (LED panel and toasts reinstall it on every draw, not only the menu), 244 scanline grey, 255
+  the fill outside the framebuffer. HAM / cube stay on 168. PIO / raw HDMI builds unchanged (168). Bench with
+  PAL_K forced to 222: NETHER menu approx 32/33 instead of 86/87, picture right. Test build
+  `debug/m2p2-elmslots222-1.1.5` (build Dec 4 17:42:56). hw-confirmed 2026-12-04 (m2p2 HSTX, owner: NETHER
+  menu yellow text, all fine).
+  Not done: +40 on PIO when HDMI audio is off or the output is VGA (needs a re-deal on the audio edge); the UI
+  block and 0..15 (overlays use them while the game runs).
 - Side find (not this bug): `MachineSwitch::commit` sets `Config::arch` before `Config::requestMachine`, so the latter's
   "eLeMeNt always reboots" clause (`newArch == A_ELM && arch != A_ELM`) never fires from the menu; only the page-count
   test reboots. A 128-page strip (Scorpion GMX / Phoenix) -> eLeMeNt therefore skips the boot-time layout.

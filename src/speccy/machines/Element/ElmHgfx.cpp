@@ -194,6 +194,17 @@ static void dirtyMarkRun(uint32_t a, uint32_t n) {
     for (uint32_t u = a >> 8, ue = (a + n - 1) >> 8; u <= ue; u++) s_dirty[(u >> 5) & (BUF_SIZE / 256 / 32 - 1)] |= 1u << (u & 31);
 }
 static uint8_t* s_col;              // the colour table, PSRAM
+// The slots paletteProgram deals (PAL_K, palSlot below). The PIO / raw HDMI back-ends keep
+// sync, preambles and the Data Islands in palette entries: 168 (kSlots). The HSTX TMDS
+// back-end (HDMI_HSTX 2, the command expander) makes those command words, so every index
+// is a colour there (hdmi_palette_slot_writable) and 54 more are free: 184..243 and
+// 245..254. Still out: 0..15 (the ZX colours), 152..167 (the nm:: UI block), 244 (the
+// scanline grey) and 255 (the fill outside the framebuffer). HAM and the cube stay on 168.
+#if defined(HDMI_HSTX) && HDMI_HSTX >= 2
+enum { PAL_K = 222 };
+#else
+enum { PAL_K = 168 };
+#endif
 static struct Hot {                 // read per pixel: heap
     uint8_t map[256], pidx[256], zxp[16], line[720], line2[720], slots[720];
     uint32_t pal[16], nib[16];      // nib: a nibble of pixel bits as a byte mask, left pixel low
@@ -202,8 +213,8 @@ static struct Hot {                 // read per pixel: heap
     uint32_t rgb[256], hist[256], h[256];
     // paletteProgram: which of the 168 slots an index holds (0xFF none), the colour each
     // slot was given, and which indices sit on a nearest colour rather than their own.
-    uint32_t slotCol[168];
-    uint8_t mapK[256], approx[256], claim[168];
+    uint32_t slotCol[PAL_K];
+    uint8_t mapK[256], approx[256], claim[PAL_K];
     // HRXC's own pair table (pairLutUpdate): the pairs the last frame drew, counted.
     uint16_t cnt[256];
     uint8_t lut[256];
@@ -1497,6 +1508,13 @@ uint32_t chunkyRowsCheck(const uint32_t* offs, const uint8_t* p, uint32_t len, u
 // Hardware slots: 0..15 stay the ZX colours (the layer under index 0), the UI block
 // and the HDMI Data Island words are out, the rest takes the table's colours.
 static uint8_t kSlots(int i) { return (uint8_t)(i < 136 ? 16 + i : i < 152 ? 168 + i - 136 : 200 + i - 152); }
+// paletteProgram's slots: kSlots' 168 first (HAM and the cube share them), then PAL_K's rest.
+static uint8_t palSlot(int k) {
+    if (k < 168) return kSlots(k);
+    k -= 168;
+    return (uint8_t)(k < 16 ? 184 + k : k < 44 ? 216 + k - 16 : 245 + k - 44);
+}
+static_assert(PAL_K == 168 || PAL_K == 168 + 16 + 28 + 10, "palSlot covers 184..199, 216..243, 245..254");
 
 static inline uint32_t tableRgb(const uint8_t* c) {
     return rgbOrder ? ((uint32_t)c[0] << 16 | c[1] << 8 | c[2]) : ((uint32_t)c[2] << 16 | c[1] << 8 | c[0]);
@@ -1566,7 +1584,7 @@ static void paletteOverflow(const uint8_t* rep, Take take) {
         while (j > 0 && w[ord[j - 1]] < w[r]) { ord[j] = ord[j - 1]; j--; }
         ord[j] = (uint32_t)r;
     }
-    const int keep = n < 168 ? n : 168;
+    const int keep = n < PAL_K ? n : PAL_K;
     memset(H->claim, 0, sizeof H->claim);
     for (int m = keep; m < n; m++) slot[ord[m]] = 0xFF;      // out: to the nearest
     for (int m = 0; m < keep; m++) {
@@ -1578,7 +1596,7 @@ static void paletteOverflow(const uint8_t* rep, Take take) {
     for (int m = 0; m < keep; m++) {
         const uint8_t r = (uint8_t)ord[m];
         if (slot[r] != 0xFE) continue;
-        while (H->claim[freeK]) freeK++;     // keep <= 168 colours on 168 slots: always one
+        while (H->claim[freeK]) freeK++;     // keep <= PAL_K colours on PAL_K slots: always one
         take(freeK, rgb[r]);
         slot[r] = (uint8_t)freeK;
     }
@@ -1587,7 +1605,7 @@ static void paletteOverflow(const uint8_t* rep, Take take) {
         if (r != i) { H->mapK[i] = H->mapK[r]; H->approx[i] = H->approx[r]; continue; }
         if (slot[i] != 0xFF) { H->mapK[i] = slot[i]; H->approx[i] = 0; continue; }
         uint32_t best = ~0u; int hit = 0;
-        for (int k = 0; k < 168; k++) {
+        for (int k = 0; k < PAL_K; k++) {
             if (!H->claim[k]) continue;
             const uint32_t d = dist(H->slotCol[k], rgb[i]);
             if (d < best) { best = d; hit = k; }
@@ -1605,7 +1623,7 @@ static bool paletteProgram(bool all) {
     for (int i = 0; i < 256; i++) before = (before ^ H->map[i]) * 16777619u;
     auto take = [&](int k, uint32_t c) {
         H->claim[k] = 1;
-        if (all || H->slotCol[k] != c) { H->slotCol[k] = c; VIDEO::elmPaletteSet(kSlots(k), c); }
+        if (all || H->slotCol[k] != c) { H->slotCol[k] = c; VIDEO::elmPaletteSet(palSlot(k), c); }
     };
     uint8_t rep[256];
     int colours = 0;
@@ -1615,7 +1633,7 @@ static bool paletteProgram(bool all) {
         rep[i] = (uint8_t)j;
         colours += j == i;
     }
-    s_palOver = colours > 168;
+    s_palOver = colours > PAL_K;
     if (s_palOver) paletteOverflow(rep, take);
     else {
     memset(H->claim, 0, sizeof H->claim);
@@ -1632,17 +1650,17 @@ static bool paletteProgram(bool all) {
     for (int i = 0; i < 256; i++) {
         if (H->mapK[i] != 0xFF) { H->approx[i] = 0; continue; }
         int hit = -1;
-        for (int k = 0; k < 168 && hit < 0; k++) if (H->claim[k] && H->slotCol[k] == rgb[i]) hit = k;
+        for (int k = 0; k < PAL_K && hit < 0; k++) if (H->claim[k] && H->slotCol[k] == rgb[i]) hit = k;
         if (hit < 0) {
-            while (freeK < 168 && H->claim[freeK]) freeK++;
+            while (freeK < PAL_K && H->claim[freeK]) freeK++;
             // Out of slots: the sticky rule keeps a slot for every index that once had a
             // colour of its own, also after a fade brought them to the same colour, and
             // nothing gave those back (Tetris: 152 colours, up to 126 doubles; the text
             // and block colours 192..255 then sat on the nearest grey until a reset).
             // Fold the doubles once, then look again.
-            if (freeK == 168 && !folded) {
+            if (freeK == PAL_K && !folded) {
                 folded = true;
-                for (int k = 1; k < 168; k++) {
+                for (int k = 1; k < PAL_K; k++) {
                     if (!H->claim[k]) continue;
                     int j = 0;
                     while (j < k && !(H->claim[j] && H->slotCol[j] == H->slotCol[k])) j++;
@@ -1651,14 +1669,14 @@ static bool paletteProgram(bool all) {
                     H->claim[k] = 0;
                 }
                 freeK = 0;
-                while (freeK < 168 && H->claim[freeK]) freeK++;
+                while (freeK < PAL_K && H->claim[freeK]) freeK++;
             }
-            if (freeK < 168) { hit = freeK; take(hit, rgb[i]); }
+            if (freeK < PAL_K) { hit = freeK; take(hit, rgb[i]); }
         }
         H->approx[i] = 0;
         if (hit < 0) {                   // more colours than slots: the nearest
             uint32_t best = ~0u;
-            for (int k = 0; k < 168; k++) {
+            for (int k = 0; k < PAL_K; k++) {
                 if (!H->claim[k]) continue;
                 const uint32_t d = dist(H->slotCol[k], rgb[i]);
                 if (d < best) { best = d; hit = k; }
@@ -1671,23 +1689,23 @@ static bool paletteProgram(bool all) {
 #if HOST_BUILD
     if (getenv("PICOSPECCY_ELMPAL")) {
         int cl = 0, ap = 0, dup = 0;
-        for (int k = 0; k < 168; k++) { if (!H->claim[k]) continue; cl++; for (int j = 0; j < k; j++) if (H->claim[j] && H->slotCol[j] == H->slotCol[k]) { dup++; break; } }
+        for (int k = 0; k < PAL_K; k++) { if (!H->claim[k]) continue; cl++; for (int j = 0; j < k; j++) if (H->claim[j] && H->slotCol[j] == H->slotCol[k]) { dup++; break; } }
         for (int i = 0; i < 256; i++) ap += H->approx[i];
         static int s_cl = -1, s_ap = -1, s_dup = -1;
         if (cl != s_cl || ap != s_ap || dup != s_dup) { s_cl = cl; s_ap = ap; s_dup = dup; Debug::log("[ELMPAL] slots %d dup %d approx %d", cl, dup, ap); }
     }
 #endif
-    for (int i = 0; i < 256; i++) H->map[i] = kSlots(H->mapK[i]);
+    for (int i = 0; i < 256; i++) H->map[i] = palSlot(H->mapK[i]);
 #if ELM_PALW
     { uint32_t own[8] = {};
-      for (int k = 0; k < 168; k++) if (H->claim[k]) { const uint8_t sl = kSlots(k); own[sl >> 5] |= 1u << (sl & 31); }
+      for (int k = 0; k < PAL_K; k++) if (H->claim[k]) { const uint8_t sl = palSlot(k); own[sl >> 5] |= 1u << (sl & 31); }
       for (int w = 0; w < 8; w++) g_palw_own[w] = own[w]; }
 #endif
 #if HOST_BUILD
     if (getenv("PICOSPECCY_PALDUMP")) {
         static int s_n;
         if (++s_n % 50 == 0) {
-            int cl = 0, ap = 0; for (int k = 0; k < 168; k++) cl += H->claim[k]; for (int i = 0; i < 256; i++) ap += H->approx[i];
+            int cl = 0, ap = 0; for (int k = 0; k < PAL_K; k++) cl += H->claim[k]; for (int i = 0; i < 256; i++) ap += H->approx[i];
             fprintf(stderr, "[PALDUMP] call %d claimed %d approx %d\n", s_n, cl, ap);
             for (int i = 0; i < 256; i++) fprintf(stderr, "[PALDUMP] %3d %06X k%3d slot%3d %06X%s\n", i, (unsigned)rgb[i], H->mapK[i], H->map[i], (unsigned)H->slotCol[H->mapK[i]], H->approx[i] ? " APPROX" : "");
         }
@@ -3530,10 +3548,10 @@ static void palwCheck() {
     Hot* H = s_hot;
     int nA = 0, nB = 0, nC = 0, cl = 0, ap = 0;
     char ex[3][48]; int nex = 0;
-    for (int k = 0; k < 168; k++) {
+    for (int k = 0; k < PAL_K; k++) {
         if (!H->claim[k]) continue;
         cl++;
-        const uint8_t sl = kSlots(k);
+        const uint8_t sl = palSlot(k);
         const bool a = g_palw_rgb[sl] != H->slotCol[k];
         const bool b = hdmi_palw_rgb(sl) != g_palw_c[sl];
         const bool c = hdmi_palw_verify(sl) != 0;
