@@ -1810,6 +1810,24 @@ returns on `!hdmi_audio_enabled`), ~16% of core1 in the line ISR, and on PIO/RAW
 driver running (I2S if found, else PWM), never back to Auto. +16 B .data, +1 B .bss.
 Images `debug/{DVp2w,m2p2-hstx}-autohdmi-1.1.4`.
 
+## Video-mode rollback survives a boot that dies before the dialog (2026-12-06; NOT hw-tested)
+
+Field report (v1.1.5, Olimex RP2350pc, HDMI HSTX 16 MB): Settings → new video mode →
+reboot → black screen on every boot; `vmode_pending.nvs` stayed. The "Keep this video
+mode?" dialog (`OSD::videoModeConfirm`, 15 s auto-revert) lives in `ESPectrum::loop`, so
+a mode that panics/hangs in `setup()` never reaches it, and the new mode is already in
+`storage.nvs` (UiStage writes it in the same persist), so deleting only the pending file
+did not help either; deleting `/.config/pico-speccy` did (defaults). The reporter's guess
+that the per-version dirs (`1.1.3/PC2p2`) keep the mode alive is wrong: a build reads only
+its own `CONFIG_DIR_BOARD`, and the loop-path revert saves into that same file.
+Fix: `Config::armPendingVideoMode()` runs right after `Config::load()`, before any FB /
+video init. First boot with a record rewrites it with `armed=1`; a boot that finds it
+already armed knows the last one never got to the dialog, restores the old
+hdmi/vga mode, saves, drops the record and shows a bootNotice. An unreadable record is
+dropped. Cost: powering off while the dialog is up also reverts next boot (fine). Still
+open: WHY that mode died on the RP2350pc HSTX build — needs the UART log of the failing
+boot (which mode, `VIDEO: FB reserve ...` line, PANIC text).
+
 ## HDMI ULA+ dither removed (2026-12-03, owner's decision; NOT hw-tested)
 
 The Video > HDMI > Dithering row (`Config::hdmi_dither`, NVS `hdmi_dither`, `SET_HDMI_DITHER`) and the driver side are

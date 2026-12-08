@@ -1115,6 +1115,10 @@ void ESPectrum::setup() {
   Config::initHotkeys(); // fill hotkey defaults even without SD
   if (FileUtils::fsMount) {
     Config::load();
+#if !HOST_BUILD
+    // Video-mode rollback for a boot that dies before loop()'s confirm dialog.
+    if (Config::armPendingVideoMode()) OSD::bootNotice("Video mode reverted: last boot failed");
+#endif
     SdVolumes::restore();   // the remembered SD2: partition, before any "SD2:/..." path is opened
   }
   // Runtime PSRAM kill-switch (Debug > PSRAM = Off). Applied HERE, in the window

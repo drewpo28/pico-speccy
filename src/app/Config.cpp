@@ -2988,6 +2988,54 @@ void Config::clearPendingVideoMode() {
     f_unlink(VMODE_PENDING_FILE);
 }
 
+// The confirm dialog lives in ESPectrum::loop (HDMI DMA starts on core1 only after
+// setup returns), so a mode that kills the boot BEFORE loop — a panic, a hang, a
+// wedged display init — never reaches it, and the record alone cannot help: every
+// power cycle boots the same broken mode again (field report, v1.1.5 Olimex
+// RP2350pc HSTX: endless black boot until the user deleted /.config/pico-speccy).
+// So the record counts boots: the first one into the pending mode marks it
+// `armed`; if a boot finds it armed, the previous attempt died before the dialog,
+// and the old mode comes back here, before anything video-related runs.
+// NOT hw-tested.
+bool Config::armPendingVideoMode() {
+    if (!FileUtils::fsMount) return false;
+    FIL* handle = fopen2(VMODE_PENDING_FILE, FA_READ);
+    if (!handle) return false;
+    NvsLines sts;
+    const bool ok = sts.read(handle);
+    fclose2(handle);
+    uint8_t hdmi_vm = hdmi_video_mode, vga_vm = vga_video_mode, armed = 0;
+    if (ok) {
+        nvs_get_u8("hdmi_vmode", hdmi_vm, sts);
+        nvs_get_u8("vga_vmode", vga_vm, sts);
+        nvs_get_u8("armed", armed, sts);
+    }
+    if (!ok || armed) {
+        // A record we cannot read is no better than an armed one: drop it rather
+        // than let it pin the boot. Revert only when the old values were read.
+        if (ok) {
+            Debug::log("vmode: previous boot never reached the confirm dialog, reverting hdmi %u->%u vga %u->%u",
+                       hdmi_video_mode, hdmi_vm, vga_video_mode, vga_vm);
+            hdmi_video_mode = hdmi_vm;
+            vga_video_mode = vga_vm;
+            save();
+        }
+        clearPendingVideoMode();
+        return ok;
+    }
+    handle = fopen2(VMODE_PENDING_FILE, FA_WRITE | FA_CREATE_ALWAYS);
+    if (handle) {
+        NvsWriter buf;
+        buf.f = handle;
+        nvs_set_u8(buf, "hdmi_vmode", hdmi_vm);
+        nvs_set_u8(buf, "vga_vmode", vga_vm);
+        nvs_set_u8(buf, "armed", 1);
+        f_sync(handle);
+        fclose2(handle);
+    }
+    return false;
+}
+
 bool Config::joyKeyTarget(int slot) {
     const uint16_t t = joydef[slot];
     // Every key the picker offers sits below VK_JOY_RIGHT. Codes past the
