@@ -213,7 +213,8 @@ void ensureFont(SDL_Renderer* ren) {
     for (int c = 0; c < n; c++)
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++) {
-                const bool on = Font6x8.pixels[w * h * c + y * w + x] != 0;
+                // Packed: one byte per glyph row, leftmost pixel in bit 7 (Font.h).
+                const bool on = (Font6x8.pixels[h * c + y] & (0x80 >> x)) != 0;
                 ((Uint32*)((Uint8*)sf->pixels + y * sf->pitch))[c * w + x] = on ? 0xFFFFFFFFu : 0;
             }
     s_font = SDL_CreateTextureFromSurface(ren, sf);
