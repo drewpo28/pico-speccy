@@ -4,7 +4,7 @@
 // VK_MENU_LEFT and is_enter folds in VK_MENU_RIGHT (OSDMain.h), whereas here Right
 // means "enter the right pane" and Left means "go back to the left pane".
 //
-// Only the synthetic VK_MENU_* keys are consumed. kbdExtraMapping (main.cpp) injects
+// Only the synthetic VK_MENU_* keys are consumed. The rules layer (InputRules.cpp) adds
 // a VK_MENU_* twin alongside every raw arrow, and the repeat handler re-injects the
 // synthetic ones, so handling both would move the cursor twice per press.
 

@@ -33,6 +33,7 @@
 #include <hardware/timer.h>
 #include "app/Config.h"
 #include "app/ESPectrum.h"
+#include "app/input/InputLogic.h"
 
 #pragma GCC optimize ("O2")
 
@@ -159,31 +160,31 @@ VirtualKey Keyboard::manageCAPSLOCK(VirtualKey vk)
   return vk;
 }
 
+// The key STATE belongs to the logical input layer (app/input/InputLogic): a key is
+// down while some held source has it. An injected key is one such source (a
+// synthetic key: the +3 / TS-Conf boot keys, the old push helpers).
 void Keyboard::injectVirtualKey(VirtualKeyItem const & item, bool insert)
 {
-  // update m_VKMap
-  if (item.down)
-    m_VKMap[(int)item.vk >> 3] |= 1 << ((int)item.vk & 7);
-  else
-    m_VKMap[(int)item.vk >> 3] &= ~(1 << ((int)item.vk & 7));
-
-  // Enqueue into the fixed ring buffer — never allocates (see keyboard.h). Drained
-  // every frame by processKeyboard(), so it never fills under human input; on
-  // overflow drop the newest event (key STATE already recorded in m_VKMap above).
-  if (m_vkCount < VK_QUEUE_CAP) {
-    m_vkRing[(m_vkHead + m_vkCount) % VK_QUEUE_CAP] = item;
-    ++m_vkCount;
-  }
+  InputLogic::synth(item.vk, item.down);
 }
 
-
-void Keyboard::injectVirtualKey(VirtualKey virtualKey, bool keyDown, bool insert)
+void Keyboard::setVKState(VirtualKey vk, bool down)
 {
-  VirtualKeyItem item;
+  if (down) m_VKMap[(int)vk >> 3] |=  (1 << ((int)vk & 7));
+  else      m_VKMap[(int)vk >> 3] &= ~(1 << ((int)vk & 7));
+}
+
+// A notification for the consumers that drain the queue (the nm:: UI, the hot keys,
+// processKeyboard's matrix rebuild). No state: dropping it (the queue emptied after
+// the menu, or full) can no longer leave a key down.
+void Keyboard::postEvent(VirtualKey virtualKey, bool keyDown, uint8_t joySrc)
+{
+  if (m_vkCount >= VK_QUEUE_CAP) return;   // full: drop the newest (never fills under human input)
+  VirtualKeyItem& item = m_vkRing[(m_vkHead + m_vkCount) % VK_QUEUE_CAP];
   item.vk          = virtualKey;
   item.down        = keyDown;
-  item.scancode[0] = 0;  // this is a manual insert, not scancode associated
-  item.scancode[1] = g_joySrc;   // which pad, if any (Joystick > Setup mode, ESPectrum.h)
+  item.scancode[0] = 0;          // not from a scancode
+  item.scancode[1] = joySrc;     // which pad, if any (Joystick > Setup mode, ESPectrum.h)
   item.ASCII       = virtualKeyToASCII(virtualKey);
   item.CTRL        = m_CTRL;
   item.LALT        = m_LALT;
@@ -193,7 +194,13 @@ void Keyboard::injectVirtualKey(VirtualKey virtualKey, bool keyDown, bool insert
   item.CAPSLOCK    = m_CAPSLOCK;
   item.NUMLOCK     = m_NUMLOCK;
   item.SCROLLLOCK  = m_SCROLLLOCK;
-  injectVirtualKey(item, insert);
+  ++m_vkCount;
+}
+
+
+void Keyboard::injectVirtualKey(VirtualKey virtualKey, bool keyDown, bool insert)
+{
+  InputLogic::synth(virtualKey, keyDown);
 }
 
 
@@ -336,8 +343,7 @@ inline static void repalceKey(VirtualKeyItem& it, const VirtualKey k) {
 // Pad control -> joydef slot. The D-pad, A/B, Start and Select arrive as
 // VK_DPAD_*; the extra buttons (C, X, Y, Z, L2, R2) arrive from the gamepad
 // handlers as their own VK_JOY_* code. Anything else (keyboard keys, and the
-// VK_JOY_* codes joyMap itself emits) is not a pad control and is never remapped
-// — which is also what keeps an injected key from being matched again.
+// VK_JOY_* codes a profile drives) is not a pad control.
 static int padSlot(VirtualKey vk) {
   switch (vk) {
     case fabgl::VK_DPAD_LEFT:    return 0;
@@ -360,15 +366,6 @@ static int padSlot(VirtualKey vk) {
 
 int joyPadSlot(VirtualKey vk) { return padSlot(vk); }
 
-// A pad control that stands for a ZX key changes the key's STATE only. The ZX
-// matrix is built from m_VKMap (processKeyboard copies it after the pad event
-// that got us here), so the game sees the key; nothing enters the event queue,
-// which the nm:: UI drains as typed characters.
-inline static void vkSetState(VirtualKey vk, bool down) {
-  if (down) m_VKMap[(int)vk >> 3] |=  (1 << ((int)vk & 7));
-  else      m_VKMap[(int)vk >> 3] &= ~(1 << ((int)vk & 7));
-}
-
 // Sinclair 1 / Sinclair 2 / Cursor: the ZX key pad control `slot` presses, VK_NONE
 // when it presses nothing (no target, a keyboard target, or an action these
 // joysticks do not have: only the 4 directions and fire).
@@ -388,63 +385,12 @@ VirtualKey joyZxKey(int slot, uint8_t jt) {
   return fabgl::VK_NONE;
 }
 
-inline static void joyMap(const VirtualKeyItem& it) {
-  const int slot = padSlot(it.vk);
-  if (slot < 0) return;
-  // Slots 8..13 are raw: the event itself is already the slot's VK_JOY_* state.
-  const bool raw = slot >= 8;
-  const uint16_t target = Config::joydef[slot];
-  const bool keyTarget = Config::joyKeyTarget(slot);
-  const uint8_t jt = Config::joyLive();   // NR 0x05 on the Next
-
-  // "Keyboard mapping": a control assigned a keyboard key presses that key, on
-  // every joystick type. The joystick action it would otherwise have is
-  // suppressed by the port-update code in ESPectrum.cpp (Config::joyKeyTarget).
-  // A character key (VK_SPACE..VK_NEGATION) is state only, like the Sinclair keys
-  // below: a queued event would reach the nm:: UI as a typed character (WASD +
-  // a key-mapped control typed digits into the joystick profile name, hw report
-  // z0p2 2026-10-07). Esc, Enter, F-keys and modifiers stay real events, so a pad
-  // button mapped to F1 or Esc still opens/closes the menu.
-  if (keyTarget) {
-    if (target >= fabgl::VK_SPACE && target <= fabgl::VK_NEGATION)
-      vkSetState((VirtualKey)target, it.down);
-    else
-      joyPushData((VirtualKey)target, it.down);
-  }
-
-  if (jt == JOY_KEMPSTON || jt == JOY_FULLER || jt == JOY_CUSTOM) {
-    // VK_DPAD_* always map to their VK_JOY_* counterparts, so isVKDown(VK_JOY_B)
-    // etc. tracks the physical button whatever joydef says (JoyTest also reads
-    // VK_DPAD_*, which is what it sees on Sinclair / Cursor).
-    // Aliasing a button onto another Kempston bit (C -> Joy.A) is resolved in the
-    // Kempston port-update loop from the slot's joydef entry.
-    static const VirtualKey slotVk[8] = {
-      fabgl::VK_JOY_LEFT, fabgl::VK_JOY_RIGHT, fabgl::VK_JOY_UP, fabgl::VK_JOY_DOWN,
-      fabgl::VK_JOY_START, fabgl::VK_JOY_MODE, fabgl::VK_JOY_A, fabgl::VK_JOY_B
-    };
-    if (!raw) joyPushData(slotVk[slot], it.down);
-    return;
-  }
-
-  // Sinclair 1 / Sinclair 2 / Cursor: the control's action becomes a ZX key.
-  const VirtualKey zx = joyZxKey(slot, jt);
-  if (zx == fabgl::VK_NONE) return;
-  // Key STATE only, never a queued event. The ZX matrix reads m_VKMap
-  // (processKeyboard copies it after the DPAD event that got us here), but a
-  // queued VK_9 carries ASCII '9' — and the nm:: UI drains the same queue: with
-  // Cursor-as-joystick on, one Up press in the file browser jumped to the first
-  // name starting with '9' (Sinclair 1), and typed digits into text fields
-  // (hw report z0p2, 2026-10-06, regression of the 1.0.9 joyMap rework).
-  vkSetState(zx, it.down);
-}
-
 bool Keyboard::getNextVirtualKey(VirtualKeyItem* item, int timeOutMS)
 {
   if (!item || m_vkCount == 0) return false;
   *item = m_vkRing[m_vkHead];
   m_vkHead = (m_vkHead + 1) % VK_QUEUE_CAP;
   --m_vkCount;
-  joyMap(*item);
   if (m_scancodeSet == 1) /// TODO: ???
     convertScancode2to1(item);
   return true;
@@ -467,6 +413,7 @@ int Keyboard::virtualKeyAvailable() {
 }
 
 
+// Events only (the state is the input layer's): dropping them changes no key.
 void Keyboard::emptyVirtualKeyQueue()
 {
   m_vkHead  = 0;

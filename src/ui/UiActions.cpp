@@ -74,8 +74,8 @@ void act_helpHotkeys()    { uiTextPage(TXT_HELP_KEYS, ::hotkeysText()); }
 
 // Wait until the user closes an info page (Enter / Esc / F1 / Left).
 //
-// ONE physical key injects SEVERAL virtual events into the SAME queue: main.cpp's
-// kbdExtraMapping pushes VK_DPAD_LEFT (when CursorAsJoy is on) + VK_MENU_LEFT +
+// ONE physical key injects SEVERAL virtual events into the SAME queue: the rules
+// layer (InputRules.cpp) pushes VK_MENU_LEFT +
 // VK_LEFT for a single Left press, and the pads do the same. A page that leaves on
 // the FIRST event it sees therefore hands the rest to nm::runInternal's key loop,
 // which acts on the VK_MENU_LEFT still sitting in the queue and leaves the menu

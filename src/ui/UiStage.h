@@ -194,6 +194,8 @@ const char* romsetName(int32_t composite);
     X(SET_JOY2CURSOR,      AC_PURE,   0,                     get_joy2cursor, put_joy2cursor, nullptr,        -1)          \
     X(SET_RIGHT_SPACE,     AC_PURE,   0,                     get_rightSpace, put_rightSpace, nullptr,        -1)          \
     X(SET_WASD,            AC_PURE,   0,                     get_wasd,       put_wasd,       nullptr,        -1)          \
+    X(SET_KJ_ARROWS,       AC_PURE,   0,                     get_kjArrows,   put_kjArrows,   nullptr,        -1)          \
+    X(SET_KJ_NUMPAD,       AC_PURE,   0,                     get_kjNumpad,   put_kjNumpad,   nullptr,        -1)          \
     X(SET_SECOND_JOY,      AC_PURE,   0,                     get_secondJoy,  put_secondJoy,  nullptr,        -1)          \
     X(SET_KEMPSTON_PORT,   AC_PURE,   0,                     get_kempPort,   put_kempPort,   nullptr,        -1)          \
     /* ── Machine ─────────────────────────────────────────────────────────────── */      \

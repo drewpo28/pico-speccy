@@ -932,6 +932,88 @@ raw event the slot-5 lookup starts from). X's default target (slot 9) is now Non
 Select. Byte #1F: R L D U Fire(A) Fire2(B) Select Start. Setup mode prints `(Select)`.
 The Next shows bits 6/7 only in its MD joystick modes, as before.
 
+## Input layers: physical → rules → logical (2026-12-06, host-checked, NOT hw-tested)
+
+Plan and its history: `docs/input-layers-plan.md`. Code: `src/app/input/`.
+
+- **L1, physical** (`InputPhys.h`). `KbdHid.cpp` `process_kbd_report` (every keyboard:
+  USB, PS/2 through its HID reports, BT) calls `InputPhys::key(usage, down)`, modifiers as
+  0xE0..0xE7. Pads call `InputPhys::pad(dev, PC_*, down)` with
+  `dev = InputLogic::padDev(JoySrc, instance)`: `hid_app.cpp` (all decoders, `pad_apply`
+  for BT + generic USB), `joy_hid.cpp` (xinput), `NesPadSrc.cpp` (NESPAD 1, through
+  `padEx` for its "Joy to cursor" extras; NESPAD 2 still writes `gamepad2_bits`),
+  `host/host_pad.cpp`. USB unmount and xinput unmount call `padGone(dev)`.
+- **L2, rules** (`InputRules.cpp`): the old `kbdExtraMapping` (arrows, Ctrl, WASD + K/L,
+  Tab, numpad, KP Enter, the VK_MENU_* twins, Ctrl+J, Ctrl+Alt+Del) and the old `joyMap`
+  (`profile()`: a key target, the `VK_JOY_*` twin on Kempston / Fuller / Custom, the ZX
+  digit on Sinclair / Cursor). A rule runs ONCE, at the press; its outputs are stored.
+- **L3, logical** (`InputLogic.cpp`): one held entry per (dev, code) with the outputs its
+  press produced. A key bit in `m_VKMap` (and a `gamepad2_bits` field) is down iff some
+  held entry has it: derived, never cleared by a single event. So a release takes back
+  exactly what its press gave (an option changed in between does not matter), two
+  sources on one key do not release each other, and dropping queued events
+  (`emptyVirtualKeyQueue`, a full ring) loses no state: the ring is notification only.
+  `injectVirtualKey` / `kbdPushData` / `joyPushData` (+3 / TS-Conf boot keys, consumer
+  keys, the software typematic) are `InputLogic::synth`: a DEV_SYNTH entry keyed by the VK.
+- **Keyboard joystick = game mode + overlays (owner 2026-12-06).** Joystick > Preferences:
+  `Keyboard joystick` (`Config::kbdJoy`, NVS key `kbdJoy`, remembered, default off) and
+  under it the overlays: `Arrows + Ctrl` (`kjArrows`, default on), `WASD + K/L` (`wasd`,
+  default now OFF), `Numpad` (`kjNumpad`, default off, new: the numpad was a joystick
+  always), `TAB as fire` (`TABasfire1`). ScrollLock and Ctrl+J switch game mode
+  (`InputRules::setKbdJoy`: Scroll Lock LED, save, notify "Keyboard joystick: ON (arrows,
+  WASD)"); Ctrl+J is the switch for keyboards with no ScrollLock (60 %).
+  - In game mode, outside the menu and the debugger (`InputRules::UiFocusScope` in
+    `OSD::do_OSD` / `OSD::osdDebug`), a key an overlay takes is a PAD CONTROL ONLY: it goes
+    through the pad profile like a real pad (Keyboard mapping Down = 8: the Down arrow and
+    S give 8) and its own meaning is gone (W is Joy Up, not 'w'; the arrow is not CS+5..8;
+    Ctrl is fire, not Symbol Shift). So a key never presses two ZX keys (CS+6+8 was three
+    keys: KEY-SCAN dropped them, Down was dead in 128 BASIC). The arrows keep their
+    VK_MENU_* twin.
+  - Out of game mode the keyboard is a keyboard: no overlay, no profile. Owner report: a
+    Goblins (ATM) profile with pad buttons on keys made K, L, WASD and the numpad fire
+    those keys too ("Fn" from other keys) while `wasd` was on by default, until the
+    profile was reset. `wasd` defaulted to on for keyboards without arrows.
+  - Second joystick = NUMPAD is its own setting: the numpad drives joystick 2 always, and
+    stays a key as before.
+  - The old `CursorAsJoy` NVS key is not read: it was on by default and saved, so carrying
+    it over would start everyone with the arrows taken.
+  - Hot keys read the PHYSICAL keys (`InputLogic::held(DEV_KBD, usage)`): in game mode Ctrl
+    is a fire button and never sets VK_LCTRL, and Ctrl+J must still leave it. Ctrl+J in
+    game mode presses fire first (Ctrl is down before J): with A = 0 a '0' is typed.
+    Other Ctrl hot keys do not work in game mode with the arrows overlay on.
+- **Known:** a numpad diagonal on a key profile (KP9 = Up 9 + Right 7) is two ZX keys:
+  BASIC drops it, a game reading both keys sees both.
+- **Joystick > Setup mode learn:** `learnSet` no longer lets the old target go by hand;
+  the held press keeps its outputs until its own release.
+- RAM (DVp2w MinSizeRel, GCC 13.2 here): `.data` unchanged, `.bss` +228 B
+  (`InputLogic::s_held` 480 B, `pressed_key` −256 B, the Config bools), no symbol changed
+  SRAM bank group, no RAM-resident function changed; `.text` −2.1 KB.
+
+Host checks 2026-12-06 (`PICOSPECCY_KEYS` / `_PAD`, 128K, Kempston, Up 9 / Left 6 /
+Right 7 / Down 8, A 0, B Joy.B, X 1; overlays arrows + WASD, game mode off at boot):
+- ScrollLock in 128 BASIC: Down / Up / Left / Right type 8 / 9 / 6 / 7, S 8, W 9, L 0,
+  K nothing (Joy.B is a Kempston bit), LCtrl 0, Down held 40 frames repeats 8. Ctrl+J:
+  game mode off ('0' from the Ctrl first), then W / S / L type w / s / l.
+- Numpad overlay on: KP8 9, KP2 8, KP4 6, KP6 7, KP+ 0, KP0 nothing; off: nothing.
+- Down held 60 frames, ScrollLock mid-hold: 8 repeats while held and stops at the
+  release; Down held, F1, Esc in the release frame: one 8, nothing stuck.
+- Game mode on, F1 and the arrows in the menu: the menu moves.
+- Scripted pad (Down, A, X, Up, Start, B) in 128 BASIC: "8019", pixel-identical to the
+  pre-layers build.
+- Keyboard 8 held 80 frames + pad Down (= 8) pressed and released inside it: the 8 keeps
+  repeating until the key is released.
+- `PICOSPECCY_KEYS` takes SDL scancode names: "Left Ctrl", not "LCtrl" (an unknown name
+  is logged and skipped; the earlier Ctrl presses in these sequences never happened).
+
+### History: the two stuck paths (2026-12-06, fixed by the layers above)
+
+Before the layers, two paths left the pad's 8 down for good. main.cpp sent a twin's
+release only if the option (`CursorAsJoy`, `wasd`, `TABasfire1`, `secondJoy`) was still on
+at release time. And a pad control's ZX key was set by `joyMap` when its event was
+DEQUEUED, so `emptyVirtualKeyQueue()` after `do_OSD` (Down held, F1, Esc in the release
+frame) threw the release away. The interim fix (`joyTwin`, a `joyMap` replay of dropped
+releases) is gone with the layers.
+
 ## Joystick > Setup mode (v1 hw-confirmed 2026-11-29 DVp2w; v2 host-checked, NOT hw-tested)
 
 Menu row Joystick > Setup mode (On/Off, runtime only, `Config::joySetup`, never saved).

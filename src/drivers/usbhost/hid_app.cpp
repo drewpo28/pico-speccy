@@ -28,6 +28,8 @@
 #include "app/Debug.h"
 #include "app/Config.h"
 #include "app/ESPectrum.h"
+#include "app/input/InputPhys.h"
+#include "app/input/PadBits.h"
 #include "HidMouseLayout.h"
 #include "HidPadLayout.h"
 #include "hid_rip.h"
@@ -217,18 +219,6 @@ static inline bool is_gp_0810_0001(uint16_t vid, uint16_t pid)
   return vid == 0x0810 && pid == 0x0001;
 }
 
-struct input_bits_t {
-  bool a: true;
-  bool b: true;
-  bool select: true;
-  bool start: true;
-  bool right: true;
-  bool left: true;
-  bool up: true;
-  bool down: true;
-};
-///extern input_bits_t keyboard_bits;
-extern input_bits_t gamepad1_bits;
 
 void process_kbd_report(
   hid_keyboard_report_t const *report,
@@ -237,7 +227,7 @@ void process_kbd_report(
 
 static void process_mouse_report(hid_mouse_report_t const * report, uint16_t len);
 static void process_generic_report(uint8_t dev_addr, uint8_t instance, uint8_t const* report, uint16_t len);
-static void process_hid_gamepad(uint8_t const* report, uint16_t len);
+static void process_hid_gamepad(uint8_t instance, uint8_t const* report, uint16_t len);
 static void process_ds4_gamepad(uint8_t instance, uint8_t const* report, uint16_t len);
 static void process_ds5_gamepad(uint8_t instance, uint8_t const* report, uint16_t len);
 static void process_f710_dinput(uint8_t instance, uint8_t const* report, uint16_t len);
@@ -508,6 +498,10 @@ void tuh_hid_umount_cb(uint8_t dev_addr, uint8_t instance)
   // the same (daddr, instance) and the "different device" reset in the report path
   // never fires.
   kbd_detach(dev_addr, instance);
+  // A pad unplugged with a control held: let go of it (every decoder that could own
+  // the slot; the ones that never pressed anything hold nothing).
+  for (uint8_t src : { (uint8_t)JSRC_USB, (uint8_t)JSRC_DS4, (uint8_t)JSRC_DS5, (uint8_t)JSRC_F710 })
+    InputPhys::padGone(InputLogic::padDev(src, instance));
 }
 
 static hid_keyboard_report_t prev_report = { 0 , 0 , {0}};
@@ -1190,7 +1184,7 @@ static void mouse_apply(bool bl, bool br, bool bm, int32_t dx, int32_t dy, int32
 }
 
 struct PadPrev { bool u, d, l, r; uint32_t b; };
-static void pad_apply(PadPrev& p, bool up, bool down, bool left, bool right, uint32_t buttons);
+static void pad_apply(PadPrev& p, uint8_t padDev, bool up, bool down, bool left, bool right, uint32_t buttons);
 
 #if PICOSPECCY_WIFI
 //--------------------------------------------------------------------+
@@ -1218,7 +1212,7 @@ void bt_hid_gamepad(bool up, bool down, bool left, bool right, uint32_t buttons)
 {
     JoySrcScope joySrc(JSRC_BT);   // Joystick > Setup mode banner
     static PadPrev prev;
-    pad_apply(prev, up, down, left, right, buttons);
+    pad_apply(prev, InputLogic::padDev(JSRC_BT, 0), up, down, left, right, buttons);
 }
 #endif
 
@@ -1227,29 +1221,23 @@ void bt_hid_gamepad(bool up, bool down, bool left, bool right, uint32_t buttons)
 // 2 alt-fire, 3/4 X/Y, 5/6 L/R, 7/8 L2/R2, 9 Select, 10 Start. Shared by the
 // Bluetooth pads and the USB pads decoded by their descriptor (HidPadLayout.h);
 // each caller keeps its own previous state so two pads do not release each other.
-static void pad_apply(PadPrev& p, bool up, bool down, bool left, bool right, uint32_t buttons)
+static void pad_apply(PadPrev& p, uint8_t padDev, bool up, bool down, bool left, bool right, uint32_t buttons)
 {
-    const bool sj = Config::secondJoy != 1;
-    if (up != p.u)    { joyPushData(fabgl::VirtualKey::VK_MENU_UP, up);       if (sj) joyPushData(fabgl::VirtualKey::VK_DPAD_UP, up); }
-    if (down != p.d)  { joyPushData(fabgl::VirtualKey::VK_MENU_DOWN, down);   if (sj) joyPushData(fabgl::VirtualKey::VK_DPAD_DOWN, down); }
-    if (left != p.l)  { joyPushData(fabgl::VirtualKey::VK_MENU_LEFT, left);   if (sj) joyPushData(fabgl::VirtualKey::VK_DPAD_LEFT, left); }
-    if (right != p.r) { joyPushData(fabgl::VirtualKey::VK_MENU_RIGHT, right); if (sj) joyPushData(fabgl::VirtualKey::VK_DPAD_RIGHT, right); }
+    if (up != p.u)    InputPhys::pad(padDev, InputPhys::PC_UP, up);
+    if (down != p.d)  InputPhys::pad(padDev, InputPhys::PC_DOWN, down);
+    if (left != p.l)  InputPhys::pad(padDev, InputPhys::PC_LEFT, left);
+    if (right != p.r) InputPhys::pad(padDev, InputPhys::PC_RIGHT, right);
     p.u = up; p.d = down; p.l = left; p.r = right;
     const uint32_t ch = buttons ^ p.b;
     p.b = buttons;
     if (!ch) return;
-    auto bit = [&](int n) { return (buttons >> n) & 1u; };
-    auto changed = [&](int n) { return (ch >> n) & 1u; };
-    if (changed(0)) { joyPushData(fabgl::VirtualKey::VK_MENU_ENTER, bit(0)); if (sj) joyPushData(fabgl::VirtualKey::VK_DPAD_FIRE, bit(0)); }
-    if (changed(1) && sj) joyPushData(fabgl::VirtualKey::VK_DPAD_ALTFIRE, bit(1));
-    if (changed(2)) kbdPushData(fabgl::VirtualKey::VK_JOY_X,  bit(2));
-    if (changed(3)) kbdPushData(fabgl::VirtualKey::VK_JOY_Y,  bit(3));
-    if (changed(4)) kbdPushData(fabgl::VirtualKey::VK_JOY_Z,  bit(4));
-    if (changed(5)) kbdPushData(fabgl::VirtualKey::VK_JOY_C,  bit(5));
-    if (changed(6)) kbdPushData(fabgl::VirtualKey::VK_JOY_L2, bit(6));
-    if (changed(7)) kbdPushData(fabgl::VirtualKey::VK_JOY_R2, bit(7));
-    if (changed(8)) { joyPushData(fabgl::VirtualKey::VK_MENU_BS, bit(8));   if (sj) joyPushData(fabgl::VirtualKey::VK_DPAD_SELECT, bit(8)); }
-    if (changed(9)) { joyPushData(fabgl::VirtualKey::VK_MENU_HOME, bit(9)); if (sj) joyPushData(fabgl::VirtualKey::VK_DPAD_START, bit(9)); }
+    // Button n (HID Button page n+1) -> pad control.
+    static const uint8_t kCtl[10] = {
+        InputPhys::PC_A, InputPhys::PC_B, InputPhys::PC_X, InputPhys::PC_Y, InputPhys::PC_Z,
+        InputPhys::PC_C, InputPhys::PC_L2, InputPhys::PC_R2, InputPhys::PC_SELECT, InputPhys::PC_START
+    };
+    for (int n = 0; n < 10; n++)
+        if ((ch >> n) & 1u) InputPhys::pad(padDev, kCtl[n], (buttons >> n) & 1u);
 }
 
 // USB generic pad through its parsed descriptor. False = no layout or not its report
@@ -1275,7 +1263,7 @@ static bool pad_layout_feed(uint8_t instance, uint8_t const* report, uint16_t le
         r.buttons = m;
     }
     static PadPrev prev[CFG_TUH_HID];
-    pad_apply(prev[instance], r.up, r.down, r.left, r.right, r.buttons);
+    pad_apply(prev[instance], InputLogic::padDev(JSRC_USB, instance), r.up, r.down, r.left, r.right, r.buttons);
 
     uint16_t dec = 0;
     if (r.up)    dec |= HID_DEC_UP;    if (r.down)  dec |= HID_DEC_DOWN;
@@ -1359,9 +1347,10 @@ static void process_mouse_report(hid_mouse_report_t const * report, uint16_t len
 //   [6] shoulders/system           : 0x01=L, 0x02=R, 0x10=Select, 0x20=Start
 // Mapping to emulator: D-pad and B (fire) feed Kempston via VK_DPAD_*; A is
 // alt-fire; Start opens OSD (F1); Select is Backspace in menu.
-static void process_hid_gamepad(uint8_t const* report, uint16_t len)
+static void process_hid_gamepad(uint8_t instance, uint8_t const* report, uint16_t len)
 {
     JoySrcScope joySrc(JSRC_USB);   // Joystick > Setup mode banner
+    const uint8_t padDev = InputLogic::padDev(JSRC_USB, instance);
     if (len < 7) return;
 
     bool left  = report[0] < 0x40;
@@ -1384,50 +1373,43 @@ static void process_hid_gamepad(uint8_t const* report, uint16_t len)
 
     // D-pad (edge-detected, drives Kempston via VK_DPAD_*)
     if (up != gamepad1_bits.up) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_UP, up);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_UP, up);
+        InputPhys::pad(padDev, InputPhys::PC_UP, up);
     }
     if (down != gamepad1_bits.down) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_DOWN, down);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_DOWN, down);
+        InputPhys::pad(padDev, InputPhys::PC_DOWN, down);
     }
     if (left != gamepad1_bits.left) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_LEFT, left);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_LEFT, left);
+        InputPhys::pad(padDev, InputPhys::PC_LEFT, left);
     }
     if (right != gamepad1_bits.right) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_RIGHT, right);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_RIGHT, right);
+        InputPhys::pad(padDev, InputPhys::PC_RIGHT, right);
     }
 
     // B = fire (yellow bottom button — most ergonomic on SNES-style pad)
     if (btn_b != gamepad1_bits.b) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_ENTER, btn_b);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_FIRE, btn_b);
+        InputPhys::pad(padDev, InputPhys::PC_A, btn_b);
     }
     // A = alt-fire
     if (btn_a != gamepad1_bits.a) {
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_ALTFIRE, btn_a);
+        InputPhys::pad(padDev, InputPhys::PC_B, btn_a);
     }
     // Start → OSD menu (F1), also DPAD_START for joydef
     if (btn_start != gamepad1_bits.start) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_HOME, btn_start);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_START, btn_start);
+        InputPhys::pad(padDev, InputPhys::PC_START, btn_start);
     }
     // Select → backspace in menu / DPAD_SELECT
     if (btn_sel != gamepad1_bits.select) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_BS, btn_sel);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_SELECT, btn_sel);
+        InputPhys::pad(padDev, InputPhys::PC_SELECT, btn_sel);
     }
     // X / Y / L / R — fed to joydef via VK_JOY_X/Y/Z/C-style dropdowns. Use the
     // remaining DPAD slots so users can rebind in the joystick definition menu.
     static bool prev_x = false, prev_y = false, prev_l = false, prev_r = false, prev_lt = false, prev_rt = false;
-    if (btn_x != prev_x) { kbdPushData(fabgl::VirtualKey::VK_JOY_X, btn_x); prev_x = btn_x; }
-    if (btn_y != prev_y) { kbdPushData(fabgl::VirtualKey::VK_JOY_Y, btn_y); prev_y = btn_y; }
-    if (btn_l != prev_l) { kbdPushData(fabgl::VirtualKey::VK_JOY_Z, btn_l); prev_l = btn_l; }
-    if (btn_r != prev_r) { kbdPushData(fabgl::VirtualKey::VK_JOY_C, btn_r); prev_r = btn_r; }
-    if (btn_lt != prev_lt) { kbdPushData(fabgl::VirtualKey::VK_JOY_L2, btn_lt); prev_lt = btn_lt; }
-    if (btn_rt != prev_rt) { kbdPushData(fabgl::VirtualKey::VK_JOY_R2, btn_rt); prev_rt = btn_rt; }
+    if (btn_x != prev_x) { InputPhys::pad(padDev, InputPhys::PC_X, btn_x); prev_x = btn_x; }
+    if (btn_y != prev_y) { InputPhys::pad(padDev, InputPhys::PC_Y, btn_y); prev_y = btn_y; }
+    if (btn_l != prev_l) { InputPhys::pad(padDev, InputPhys::PC_Z, btn_l); prev_l = btn_l; }
+    if (btn_r != prev_r) { InputPhys::pad(padDev, InputPhys::PC_C, btn_r); prev_r = btn_r; }
+    if (btn_lt != prev_lt) { InputPhys::pad(padDev, InputPhys::PC_L2, btn_lt); prev_lt = btn_lt; }
+    if (btn_rt != prev_rt) { InputPhys::pad(padDev, InputPhys::PC_R2, btn_rt); prev_rt = btn_rt; }
 
     gamepad1_bits.up = up;
     gamepad1_bits.down = down;
@@ -1454,6 +1436,7 @@ static void process_hid_gamepad(uint8_t const* report, uint16_t len)
 static void process_ds4_gamepad(uint8_t instance, uint8_t const* report, uint16_t len)
 {
     JoySrcScope joySrc(JSRC_DS4);   // Joystick > Setup mode banner
+    const uint8_t padDev = InputLogic::padDev(JSRC_DS4, instance);
     if (len < 7) return;
 
     uint8_t lx = report[0];
@@ -1490,45 +1473,38 @@ static void process_ds4_gamepad(uint8_t instance, uint8_t const* report, uint16_
     bool btn_options  = (b5 & 0x20) != 0;
 
     if (up != gamepad1_bits.up) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_UP, up);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_UP, up);
+        InputPhys::pad(padDev, InputPhys::PC_UP, up);
     }
     if (down != gamepad1_bits.down) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_DOWN, down);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_DOWN, down);
+        InputPhys::pad(padDev, InputPhys::PC_DOWN, down);
     }
     if (left != gamepad1_bits.left) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_LEFT, left);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_LEFT, left);
+        InputPhys::pad(padDev, InputPhys::PC_LEFT, left);
     }
     if (right != gamepad1_bits.right) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_RIGHT, right);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_RIGHT, right);
+        InputPhys::pad(padDev, InputPhys::PC_RIGHT, right);
     }
 
     if (btn_cross != gamepad1_bits.b) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_ENTER, btn_cross);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_FIRE, btn_cross);
+        InputPhys::pad(padDev, InputPhys::PC_A, btn_cross);
     }
     if (btn_circle != gamepad1_bits.a) {
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_ALTFIRE, btn_circle);
+        InputPhys::pad(padDev, InputPhys::PC_B, btn_circle);
     }
     if (btn_options != gamepad1_bits.start) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_HOME, btn_options);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_START, btn_options);
+        InputPhys::pad(padDev, InputPhys::PC_START, btn_options);
     }
     if (btn_share != gamepad1_bits.select) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_BS, btn_share);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_SELECT, btn_share);
+        InputPhys::pad(padDev, InputPhys::PC_SELECT, btn_share);
     }
 
     static bool prev_sq = false, prev_tr = false, prev_l1 = false, prev_r1 = false, prev_l2 = false, prev_r2 = false;
-    if (btn_square   != prev_sq) { kbdPushData(fabgl::VirtualKey::VK_JOY_X, btn_square);   prev_sq = btn_square; }
-    if (btn_triangle != prev_tr) { kbdPushData(fabgl::VirtualKey::VK_JOY_Y, btn_triangle); prev_tr = btn_triangle; }
-    if (btn_l1       != prev_l1) { kbdPushData(fabgl::VirtualKey::VK_JOY_Z, btn_l1);       prev_l1 = btn_l1; }
-    if (btn_r1       != prev_r1) { kbdPushData(fabgl::VirtualKey::VK_JOY_C, btn_r1);       prev_r1 = btn_r1; }
-    if (btn_l2       != prev_l2) { kbdPushData(fabgl::VirtualKey::VK_JOY_L2, btn_l2);      prev_l2 = btn_l2; }
-    if (btn_r2       != prev_r2) { kbdPushData(fabgl::VirtualKey::VK_JOY_R2, btn_r2);      prev_r2 = btn_r2; }
+    if (btn_square   != prev_sq) { InputPhys::pad(padDev, InputPhys::PC_X, btn_square);   prev_sq = btn_square; }
+    if (btn_triangle != prev_tr) { InputPhys::pad(padDev, InputPhys::PC_Y, btn_triangle); prev_tr = btn_triangle; }
+    if (btn_l1       != prev_l1) { InputPhys::pad(padDev, InputPhys::PC_Z, btn_l1);       prev_l1 = btn_l1; }
+    if (btn_r1       != prev_r1) { InputPhys::pad(padDev, InputPhys::PC_C, btn_r1);       prev_r1 = btn_r1; }
+    if (btn_l2       != prev_l2) { InputPhys::pad(padDev, InputPhys::PC_L2, btn_l2);      prev_l2 = btn_l2; }
+    if (btn_r2       != prev_r2) { InputPhys::pad(padDev, InputPhys::PC_R2, btn_r2);      prev_r2 = btn_r2; }
 
     gamepad1_bits.up = up;
     gamepad1_bits.down = down;
@@ -1568,6 +1544,7 @@ static void process_ds4_gamepad(uint8_t instance, uint8_t const* report, uint16_
 static void process_ds5_gamepad(uint8_t instance, uint8_t const* report, uint16_t len)
 {
     JoySrcScope joySrc(JSRC_DS5);   // Joystick > Setup mode banner
+    const uint8_t padDev = InputLogic::padDev(JSRC_DS5, instance);
     if (len < 9) return;
 
     uint8_t lx = report[0];
@@ -1605,45 +1582,38 @@ static void process_ds5_gamepad(uint8_t instance, uint8_t const* report, uint16_
     bool btn_options  = (b8 & 0x20) != 0;
 
     if (up != gamepad1_bits.up) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_UP, up);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_UP, up);
+        InputPhys::pad(padDev, InputPhys::PC_UP, up);
     }
     if (down != gamepad1_bits.down) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_DOWN, down);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_DOWN, down);
+        InputPhys::pad(padDev, InputPhys::PC_DOWN, down);
     }
     if (left != gamepad1_bits.left) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_LEFT, left);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_LEFT, left);
+        InputPhys::pad(padDev, InputPhys::PC_LEFT, left);
     }
     if (right != gamepad1_bits.right) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_RIGHT, right);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_RIGHT, right);
+        InputPhys::pad(padDev, InputPhys::PC_RIGHT, right);
     }
 
     if (btn_cross != gamepad1_bits.b) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_ENTER, btn_cross);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_FIRE, btn_cross);
+        InputPhys::pad(padDev, InputPhys::PC_A, btn_cross);
     }
     if (btn_circle != gamepad1_bits.a) {
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_ALTFIRE, btn_circle);
+        InputPhys::pad(padDev, InputPhys::PC_B, btn_circle);
     }
     if (btn_options != gamepad1_bits.start) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_HOME, btn_options);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_START, btn_options);
+        InputPhys::pad(padDev, InputPhys::PC_START, btn_options);
     }
     if (btn_create != gamepad1_bits.select) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_BS, btn_create);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_SELECT, btn_create);
+        InputPhys::pad(padDev, InputPhys::PC_SELECT, btn_create);
     }
 
     static bool prev_sq = false, prev_tr = false, prev_l1 = false, prev_r1 = false, prev_l2 = false, prev_r2 = false;
-    if (btn_square   != prev_sq) { kbdPushData(fabgl::VirtualKey::VK_JOY_X, btn_square);   prev_sq = btn_square; }
-    if (btn_triangle != prev_tr) { kbdPushData(fabgl::VirtualKey::VK_JOY_Y, btn_triangle); prev_tr = btn_triangle; }
-    if (btn_l1       != prev_l1) { kbdPushData(fabgl::VirtualKey::VK_JOY_Z, btn_l1);       prev_l1 = btn_l1; }
-    if (btn_r1       != prev_r1) { kbdPushData(fabgl::VirtualKey::VK_JOY_C, btn_r1);       prev_r1 = btn_r1; }
-    if (btn_l2       != prev_l2) { kbdPushData(fabgl::VirtualKey::VK_JOY_L2, btn_l2);      prev_l2 = btn_l2; }
-    if (btn_r2       != prev_r2) { kbdPushData(fabgl::VirtualKey::VK_JOY_R2, btn_r2);      prev_r2 = btn_r2; }
+    if (btn_square   != prev_sq) { InputPhys::pad(padDev, InputPhys::PC_X, btn_square);   prev_sq = btn_square; }
+    if (btn_triangle != prev_tr) { InputPhys::pad(padDev, InputPhys::PC_Y, btn_triangle); prev_tr = btn_triangle; }
+    if (btn_l1       != prev_l1) { InputPhys::pad(padDev, InputPhys::PC_Z, btn_l1);       prev_l1 = btn_l1; }
+    if (btn_r1       != prev_r1) { InputPhys::pad(padDev, InputPhys::PC_C, btn_r1);       prev_r1 = btn_r1; }
+    if (btn_l2       != prev_l2) { InputPhys::pad(padDev, InputPhys::PC_L2, btn_l2);      prev_l2 = btn_l2; }
+    if (btn_r2       != prev_r2) { InputPhys::pad(padDev, InputPhys::PC_R2, btn_r2);      prev_r2 = btn_r2; }
 
     gamepad1_bits.up = up;
     gamepad1_bits.down = down;
@@ -1678,6 +1648,7 @@ static void process_ds5_gamepad(uint8_t instance, uint8_t const* report, uint16_
 static void process_f710_dinput(uint8_t instance, uint8_t const* report, uint16_t len)
 {
     JoySrcScope joySrc(JSRC_F710);   // Joystick > Setup mode banner
+    const uint8_t padDev = InputLogic::padDev(JSRC_F710, instance);
     if (len < 7) return;
 
     uint8_t lx   = report[0];
@@ -1715,45 +1686,38 @@ static void process_f710_dinput(uint8_t instance, uint8_t const* report, uint16_
     bool btn_start = (b5 & 0x20) != 0;
 
     if (up != gamepad1_bits.up) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_UP, up);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_UP, up);
+        InputPhys::pad(padDev, InputPhys::PC_UP, up);
     }
     if (down != gamepad1_bits.down) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_DOWN, down);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_DOWN, down);
+        InputPhys::pad(padDev, InputPhys::PC_DOWN, down);
     }
     if (left != gamepad1_bits.left) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_LEFT, left);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_LEFT, left);
+        InputPhys::pad(padDev, InputPhys::PC_LEFT, left);
     }
     if (right != gamepad1_bits.right) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_RIGHT, right);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_RIGHT, right);
+        InputPhys::pad(padDev, InputPhys::PC_RIGHT, right);
     }
 
     if (btn_a != gamepad1_bits.b) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_ENTER, btn_a);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_FIRE, btn_a);
+        InputPhys::pad(padDev, InputPhys::PC_A, btn_a);
     }
     if (btn_b != gamepad1_bits.a) {
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_ALTFIRE, btn_b);
+        InputPhys::pad(padDev, InputPhys::PC_B, btn_b);
     }
     if (btn_start != gamepad1_bits.start) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_HOME, btn_start);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_START, btn_start);
+        InputPhys::pad(padDev, InputPhys::PC_START, btn_start);
     }
     if (btn_back != gamepad1_bits.select) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_BS, btn_back);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_SELECT, btn_back);
+        InputPhys::pad(padDev, InputPhys::PC_SELECT, btn_back);
     }
 
     static bool prev_x = false, prev_y = false, prev_lb = false, prev_rb = false, prev_lt = false, prev_rt = false;
-    if (btn_x  != prev_x)  { kbdPushData(fabgl::VirtualKey::VK_JOY_X, btn_x);  prev_x  = btn_x; }
-    if (btn_y  != prev_y)  { kbdPushData(fabgl::VirtualKey::VK_JOY_Y, btn_y);  prev_y  = btn_y; }
-    if (btn_lb != prev_lb) { kbdPushData(fabgl::VirtualKey::VK_JOY_Z, btn_lb); prev_lb = btn_lb; }
-    if (btn_rb != prev_rb) { kbdPushData(fabgl::VirtualKey::VK_JOY_C, btn_rb); prev_rb = btn_rb; }
-    if (btn_lt != prev_lt) { kbdPushData(fabgl::VirtualKey::VK_JOY_L2, btn_lt); prev_lt = btn_lt; }
-    if (btn_rt != prev_rt) { kbdPushData(fabgl::VirtualKey::VK_JOY_R2, btn_rt); prev_rt = btn_rt; }
+    if (btn_x  != prev_x)  { InputPhys::pad(padDev, InputPhys::PC_X, btn_x);  prev_x  = btn_x; }
+    if (btn_y  != prev_y)  { InputPhys::pad(padDev, InputPhys::PC_Y, btn_y);  prev_y  = btn_y; }
+    if (btn_lb != prev_lb) { InputPhys::pad(padDev, InputPhys::PC_Z, btn_lb); prev_lb = btn_lb; }
+    if (btn_rb != prev_rb) { InputPhys::pad(padDev, InputPhys::PC_C, btn_rb); prev_rb = btn_rb; }
+    if (btn_lt != prev_lt) { InputPhys::pad(padDev, InputPhys::PC_L2, btn_lt); prev_lt = btn_lt; }
+    if (btn_rt != prev_rt) { InputPhys::pad(padDev, InputPhys::PC_R2, btn_rt); prev_rt = btn_rt; }
 
     gamepad1_bits.up     = up;
     gamepad1_bits.down   = down;
@@ -1781,6 +1745,7 @@ static void process_f710_dinput(uint8_t instance, uint8_t const* report, uint16_
 static void process_gp_2563_0575(uint8_t instance, uint8_t const* report, uint16_t len)
 {
     JoySrcScope joySrc(JSRC_USB);   // Joystick > Setup mode banner
+    const uint8_t padDev = InputLogic::padDev(JSRC_USB, instance);
     if (len < 7) return;
 
     uint8_t b0  = report[0];
@@ -1815,43 +1780,36 @@ static void process_gp_2563_0575(uint8_t instance, uint8_t const* report, uint16
     bool btn_start  = (b1 & 0x02) != 0;
 
     if (up != gamepad1_bits.up) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_UP, up);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_UP, up);
+        InputPhys::pad(padDev, InputPhys::PC_UP, up);
     }
     if (down != gamepad1_bits.down) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_DOWN, down);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_DOWN, down);
+        InputPhys::pad(padDev, InputPhys::PC_DOWN, down);
     }
     if (left != gamepad1_bits.left) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_LEFT, left);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_LEFT, left);
+        InputPhys::pad(padDev, InputPhys::PC_LEFT, left);
     }
     if (right != gamepad1_bits.right) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_RIGHT, right);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_RIGHT, right);
+        InputPhys::pad(padDev, InputPhys::PC_RIGHT, right);
     }
 
     if (btn_a != gamepad1_bits.b) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_ENTER, btn_a);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_FIRE, btn_a);
+        InputPhys::pad(padDev, InputPhys::PC_A, btn_a);
     }
     if (btn_b != gamepad1_bits.a) {
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_ALTFIRE, btn_b);
+        InputPhys::pad(padDev, InputPhys::PC_B, btn_b);
     }
     if (btn_start != gamepad1_bits.start) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_HOME, btn_start);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_START, btn_start);
+        InputPhys::pad(padDev, InputPhys::PC_START, btn_start);
     }
     if (btn_select != gamepad1_bits.select) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_BS, btn_select);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_SELECT, btn_select);
+        InputPhys::pad(padDev, InputPhys::PC_SELECT, btn_select);
     }
 
     static bool prev_x = false, prev_y = false, prev_l = false, prev_r = false;
-    if (btn_x != prev_x) { kbdPushData(fabgl::VirtualKey::VK_JOY_X, btn_x); prev_x = btn_x; }
-    if (btn_y != prev_y) { kbdPushData(fabgl::VirtualKey::VK_JOY_Y, btn_y); prev_y = btn_y; }
-    if (btn_l != prev_l) { kbdPushData(fabgl::VirtualKey::VK_JOY_Z, btn_l); prev_l = btn_l; }
-    if (btn_r != prev_r) { kbdPushData(fabgl::VirtualKey::VK_JOY_C, btn_r); prev_r = btn_r; }
+    if (btn_x != prev_x) { InputPhys::pad(padDev, InputPhys::PC_X, btn_x); prev_x = btn_x; }
+    if (btn_y != prev_y) { InputPhys::pad(padDev, InputPhys::PC_Y, btn_y); prev_y = btn_y; }
+    if (btn_l != prev_l) { InputPhys::pad(padDev, InputPhys::PC_Z, btn_l); prev_l = btn_l; }
+    if (btn_r != prev_r) { InputPhys::pad(padDev, InputPhys::PC_C, btn_r); prev_r = btn_r; }
 
     gamepad1_bits.up     = up;
     gamepad1_bits.down   = down;
@@ -1878,6 +1836,7 @@ static void process_gp_2563_0575(uint8_t instance, uint8_t const* report, uint16
 static void process_gp_feed_2320(uint8_t instance, uint8_t const* report, uint16_t len)
 {
     JoySrcScope joySrc(JSRC_USB);   // Joystick > Setup mode banner
+    const uint8_t padDev = InputLogic::padDev(JSRC_USB, instance);
     if (len < 7) return;
 
     uint8_t lx  = report[0];
@@ -1912,45 +1871,38 @@ static void process_gp_feed_2320(uint8_t instance, uint8_t const* report, uint16
     bool btn_start  = (b6 & 0x08) != 0;
 
     if (up != gamepad1_bits.up) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_UP, up);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_UP, up);
+        InputPhys::pad(padDev, InputPhys::PC_UP, up);
     }
     if (down != gamepad1_bits.down) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_DOWN, down);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_DOWN, down);
+        InputPhys::pad(padDev, InputPhys::PC_DOWN, down);
     }
     if (left != gamepad1_bits.left) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_LEFT, left);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_LEFT, left);
+        InputPhys::pad(padDev, InputPhys::PC_LEFT, left);
     }
     if (right != gamepad1_bits.right) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_RIGHT, right);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_RIGHT, right);
+        InputPhys::pad(padDev, InputPhys::PC_RIGHT, right);
     }
 
     if (btn_a != gamepad1_bits.b) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_ENTER, btn_a);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_FIRE, btn_a);
+        InputPhys::pad(padDev, InputPhys::PC_A, btn_a);
     }
     if (btn_b != gamepad1_bits.a) {
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_ALTFIRE, btn_b);
+        InputPhys::pad(padDev, InputPhys::PC_B, btn_b);
     }
     if (btn_start != gamepad1_bits.start) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_HOME, btn_start);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_START, btn_start);
+        InputPhys::pad(padDev, InputPhys::PC_START, btn_start);
     }
     if (btn_select != gamepad1_bits.select) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_BS, btn_select);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_SELECT, btn_select);
+        InputPhys::pad(padDev, InputPhys::PC_SELECT, btn_select);
     }
 
     static bool prev_x = false, prev_y = false, prev_l = false, prev_r = false;
     // FEED:2320 button remap (identity). Physical bit assignment deduced from hw:
     // physical Y = btn_l, physical C = btn_y, physical Z = btn_r. X unchanged.
-    if (btn_x != prev_x) { kbdPushData(fabgl::VirtualKey::VK_JOY_X, btn_x); prev_x = btn_x; }
-    if (btn_l != prev_l) { kbdPushData(fabgl::VirtualKey::VK_JOY_Y, btn_l); prev_l = btn_l; }
-    if (btn_y != prev_y) { kbdPushData(fabgl::VirtualKey::VK_JOY_C, btn_y); prev_y = btn_y; }
-    if (btn_r != prev_r) { kbdPushData(fabgl::VirtualKey::VK_JOY_Z, btn_r); prev_r = btn_r; }
+    if (btn_x != prev_x) { InputPhys::pad(padDev, InputPhys::PC_X, btn_x); prev_x = btn_x; }
+    if (btn_l != prev_l) { InputPhys::pad(padDev, InputPhys::PC_Y, btn_l); prev_l = btn_l; }
+    if (btn_y != prev_y) { InputPhys::pad(padDev, InputPhys::PC_C, btn_y); prev_y = btn_y; }
+    if (btn_r != prev_r) { InputPhys::pad(padDev, InputPhys::PC_Z, btn_r); prev_r = btn_r; }
 
     gamepad1_bits.up     = up;
     gamepad1_bits.down   = down;
@@ -1978,6 +1930,7 @@ static void process_gp_feed_2320(uint8_t instance, uint8_t const* report, uint16
 static void process_gp_0810_0001(uint8_t instance, uint8_t const* report, uint16_t len)
 {
     JoySrcScope joySrc(JSRC_USB);   // Joystick > Setup mode banner
+    const uint8_t padDev = InputLogic::padDev(JSRC_USB, instance);
     // Report layout (Report ID stripped, 7 bytes follow):
     // [0] unused (0x80)
     // [1] unused (0x80)
@@ -2019,47 +1972,40 @@ static void process_gp_0810_0001(uint8_t instance, uint8_t const* report, uint16
 
     // D-pad + OSD navigation (edge-detected)
     if (up != gamepad1_bits.up) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_UP, up);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_UP, up);
+        InputPhys::pad(padDev, InputPhys::PC_UP, up);
     }
     if (down != gamepad1_bits.down) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_DOWN, down);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_DOWN, down);
+        InputPhys::pad(padDev, InputPhys::PC_DOWN, down);
     }
     if (left != gamepad1_bits.left) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_LEFT, left);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_LEFT, left);
+        InputPhys::pad(padDev, InputPhys::PC_LEFT, left);
     }
     if (right != gamepad1_bits.right) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_RIGHT, right);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_RIGHT, right);
+        InputPhys::pad(padDev, InputPhys::PC_RIGHT, right);
     }
 
     // A = fire, B = alt-fire (PlayStation-style: Cross=confirm, Circle=back)
     if (btn_a != gamepad1_bits.b) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_ENTER, btn_a);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_FIRE, btn_a);
+        InputPhys::pad(padDev, InputPhys::PC_A, btn_a);
     }
     if (btn_b != gamepad1_bits.a) {
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_ALTFIRE, btn_b);
+        InputPhys::pad(padDev, InputPhys::PC_B, btn_b);
     }
     if (btn_start != gamepad1_bits.start) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_HOME, btn_start);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_START, btn_start);
+        InputPhys::pad(padDev, InputPhys::PC_START, btn_start);
     }
     if (btn_select != gamepad1_bits.select) {
-        joyPushData(fabgl::VirtualKey::VK_MENU_BS, btn_select);
-        if (Config::secondJoy != 1) joyPushData(fabgl::VirtualKey::VK_DPAD_SELECT, btn_select);
+        InputPhys::pad(padDev, InputPhys::PC_SELECT, btn_select);
     }
 
     // X / Y / L / R / LT / RT → rebindable extras
     static bool prev_x = false, prev_y = false, prev_l = false, prev_r = false, prev_lt = false, prev_rt = false;
-    if (btn_x  != prev_x)  { kbdPushData(fabgl::VirtualKey::VK_JOY_X,  btn_x);  prev_x  = btn_x; }
-    if (btn_y  != prev_y)  { kbdPushData(fabgl::VirtualKey::VK_JOY_Y,  btn_y);  prev_y  = btn_y; }
-    if (btn_lb != prev_l)  { kbdPushData(fabgl::VirtualKey::VK_JOY_Z,  btn_lb); prev_l  = btn_lb; }
-    if (btn_rb != prev_r)  { kbdPushData(fabgl::VirtualKey::VK_JOY_C,  btn_rb); prev_r  = btn_rb; }
-    if (btn_lt != prev_lt) { kbdPushData(fabgl::VirtualKey::VK_JOY_L2, btn_lt); prev_lt = btn_lt; }
-    if (btn_rt != prev_rt) { kbdPushData(fabgl::VirtualKey::VK_JOY_R2, btn_rt); prev_rt = btn_rt; }
+    if (btn_x  != prev_x)  { InputPhys::pad(padDev, InputPhys::PC_X, btn_x);  prev_x  = btn_x; }
+    if (btn_y  != prev_y)  { InputPhys::pad(padDev, InputPhys::PC_Y, btn_y);  prev_y  = btn_y; }
+    if (btn_lb != prev_l)  { InputPhys::pad(padDev, InputPhys::PC_Z, btn_lb); prev_l  = btn_lb; }
+    if (btn_rb != prev_r)  { InputPhys::pad(padDev, InputPhys::PC_C, btn_rb); prev_r  = btn_rb; }
+    if (btn_lt != prev_lt) { InputPhys::pad(padDev, InputPhys::PC_L2, btn_lt); prev_lt = btn_lt; }
+    if (btn_rt != prev_rt) { InputPhys::pad(padDev, InputPhys::PC_R2, btn_rt); prev_rt = btn_rt; }
 
     gamepad1_bits.up     = up;
     gamepad1_bits.down   = down;
@@ -2249,7 +2195,7 @@ static void process_generic_report(uint8_t dev_addr, uint8_t instance, uint8_t c
                                 : pad_layout_feed(instance, report, len))
           break;
         hid_snap_set_handler(instance, HID_HANDLER_GENERIC_GAMEPAD);
-        process_hid_gamepad(report, len);
+        process_hid_gamepad(instance, report, len);
       break;
 
       default:

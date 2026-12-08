@@ -1843,11 +1843,15 @@ static const Node kAudio[] = {
 
 // ── Joystick ───────────────────────────────────────────────────────────────────
 static const Node kJoyPrefs[] = {
+    // Keyboard joystick = game mode (ScrollLock / Ctrl+J); the rows under it choose
+    // which keys are the pad then (docs/notes/ui.md "Keyboard joystick").
     NM_BOOL (TXT_JOY_CURSOR_AS,   SET_CURSOR_JOY,   nullptr),
+    NM_BOOL (NM_IND TXT_JOY_KJ_ARROWS, SET_KJ_ARROWS, nullptr),
+    NM_BOOL (NM_IND TXT_JOY_WASD, SET_WASD,         nullptr),
+    NM_BOOL (NM_IND TXT_JOY_KJ_NUMPAD, SET_KJ_NUMPAD, nullptr),
+    NM_BOOL (NM_IND TXT_JOY_KJ_TAB, SET_TAB_FIRE,   nullptr),
     NM_BOOL (TXT_JOY_TO_CURSOR,   SET_JOY2CURSOR,   nullptr),
-    NM_BOOL (TXT_JOY_TAB_FIRE,    SET_TAB_FIRE,     nullptr),
     NM_BOOL (TXT_JOY_RIGHT_ENTER, SET_RIGHT_SPACE,  nullptr),
-    NM_BOOL (TXT_JOY_WASD,        SET_WASD,         nullptr),
     NM_RADIO(TXT_JOY_SECOND,      SET_SECOND_JOY,   opt_secondjoy, nullptr),
     NM_RADIO(TXT_JOY_KPORT,       SET_KEMPSTON_PORT, opt_kport,    nullptr),
 };

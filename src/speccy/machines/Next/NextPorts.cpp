@@ -362,7 +362,7 @@ static void uartWrite(uint16_t address, uint8_t v) {
 // NR 0x05 bits 7:6 / 5:4. Kempston 1 / MD 1 answer on 0x1F, Kempston 2 / MD 2
 // on 0x37; a port neither joystick selects is not decoded at all. Kempston
 // gives bits 5:0 (R L D U B C), Mega Drive adds 7:6 (A, Start). The keyboard
-// modes press keys (keyboard.cpp joyMap through Config::joyLive).
+// modes press keys (InputRules.cpp profile through Config::joyLive).
 uint8_t NextPorts::joyMode(int n) {
     const uint8_t r = NextReg::reg[0x05];
     return n == 0 ? (uint8_t)(((r >> 1) & 4) | ((r >> 6) & 3))

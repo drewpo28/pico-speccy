@@ -362,6 +362,8 @@ inline void delayMicroseconds(int64_t us) {
 void kbdPushData(fabgl::VirtualKey virtualKey, bool down);
 void joyPushData(fabgl::VirtualKey virtualKey, bool down);
 
+void kbdTypematic(fabgl::VirtualKey virtualKey, bool down);   // the key that auto-repeats
+
 // Which pad an injected key event came from, for the Joystick > Setup mode banner.
 // Keyboard::injectVirtualKey stamps the current value into the queued item
 // (scancode[1]: an injected item's scancode[0] is 0, so nothing reads past it), so a
@@ -376,7 +378,7 @@ struct JoySrcScope {
     ~JoySrcScope() { g_joySrc = prev; }
 };
 
-// True while a line editor (nm::uiEditLine) owns the keyboard. kbdExtraMapping
+// True while a line editor (nm::uiEditLine) owns the keyboard. The rules layer
 // then keeps Space a character instead of adding its VK_MENU_ENTER menu twin,
 // which uiEditLine would take as "confirm the field" — a WiFi password or file
 // name with a space in it was impossible to type. Set/cleared only inside

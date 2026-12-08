@@ -112,9 +112,9 @@ CONTENT from DIR; without it the mount answers "no FAT file system".
 * Memory map: the emulator tells ROM from RAM by address, so the link puts code and
   `.rodata` at 0x10000000 (flash), `.data`/`.bss` at 0x20000000 (SRAM), and 8 MB of
   "QSPI PSRAM" is mapped at 0x11000000 with its uncached alias at 0x15000000.
-* Keyboard: SDL scancodes are USB HID usages; the mapping (`map_key`,
-  `kbdExtraMapping`, `process_kbd_report`) is extracted from `src/main.cpp` at
-  configure time, so the PC and the board share one key map.
+* Keyboard: SDL scancodes are USB HID usages; the host builds boot reports and hands
+  them to the firmware's own `process_kbd_report` (`src/app/input/`, compiled as is),
+  so the PC and the board share one key map. Pads go to `InputPhys::pad` the same way.
 * SD card: `host_fatfs.cpp` implements the FatFs API over the folder (no `ff.c`);
   the raw card (`disk_read`) is `host_disk.cpp`: the folder as a virtual FAT32
   volume (`host_vfat.cpp`), or the `--sd` image. Audio: SDL at 31250 Hz. Video: the

@@ -110,24 +110,11 @@ if(WIN32)
     list(APPEND HOST_SRC ${CMAKE_CURRENT_SOURCE_DIR}/win/pico-speccy.rc)
 endif()
 
-# The USB-keyboard mapping (map_key / kbdExtraMapping / process_kbd_report) is taken
-# from src/main.cpp as it stands, so the host and the firmware share one key map.
+# The keyboard mapping is src/app/input/KbdHid.cpp + InputRules.cpp, compiled as is;
+# the host only needs TinyUSB's HID_KEY_* usage ids (host_hid.h) without tusb.h.
 file(STRINGS ${ROOT}/external/tinyusb/src/class/hid/hid.h HID_KEY_LINES REGEX "^#define HID_KEY_")
 string(REPLACE ";" "\n" HID_KEY_TEXT "${HID_KEY_LINES}")
 file(WRITE ${CMAKE_BINARY_DIR}/gen/host_hid_keys.h "#pragma once\n${HID_KEY_TEXT}\n")
-file(READ ${ROOT}/src/main.cpp MAIN_CPP)
-string(FIND "${MAIN_CPP}" "inline static bool isInReport" KBD_BEGIN)
-string(FIND "${MAIN_CPP}" "Ps2Kbd_Mrmltr ps2kbd(" KBD_END)
-if(KBD_BEGIN LESS 0 OR KBD_END LESS KBD_BEGIN)
-    message(FATAL_ERROR "host: cannot find the keyboard mapping in src/main.cpp")
-endif()
-math(EXPR KBD_LEN "${KBD_END} - ${KBD_BEGIN}")
-string(SUBSTRING "${MAIN_CPP}" ${KBD_BEGIN} ${KBD_LEN} KBD_TEXT)
-file(WRITE ${CMAKE_BINARY_DIR}/gen/host_kbd_gen.cpp.in
-    "// Generated from src/main.cpp by host/CMakeLists.txt - do not edit.\n#include \"host_kbd_prelude.h\"\n${KBD_TEXT}")
-configure_file(${CMAKE_BINARY_DIR}/gen/host_kbd_gen.cpp.in ${CMAKE_BINARY_DIR}/gen/host_kbd_gen.cpp COPYONLY)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${ROOT}/src/main.cpp)
-list(APPEND HOST_SRC ${CMAKE_BINARY_DIR}/gen/host_kbd_gen.cpp)
 
 add_executable(pico-speccy ${EMU_SRC} ${EXT_SRC} ${HOST_SRC})
 

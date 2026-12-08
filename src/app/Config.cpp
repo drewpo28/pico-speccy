@@ -126,7 +126,12 @@ uint8_t  Config::player_loops = 2;         // Pico-Zx-Player page: Loop count (V
 uint8_t  Config::player_fade = 5;          // ... > Fade time, seconds (VGMPlay default)
 uint8_t  Config::tape_wear = 0;         // Storage > Tape > Tape wear (0 off .. 3 heavy)
 bool     Config::rightSpace = true;
-bool     Config::wasd = true;
+// Keyboard joystick (docs/notes/ui.md "Keyboard joystick"): which keys are a pad in
+// game mode. All off but the arrows, and game mode itself is off: the keyboard is a
+// keyboard until ScrollLock / Ctrl+J. wasd was on by default (keyboards without arrows).
+bool     Config::wasd = false;
+bool     Config::kjArrows = true;
+bool     Config::kjNumpad = false;
 Config::BreakPoint Config::breakPoints[Config::MAX_BREAKPOINTS];
 int Config::numBreakPoints = 0;
 int Config::numPcBP = 0;
@@ -182,7 +187,7 @@ uint8_t  Config::joy2cursor = false;
 uint8_t  Config::secondJoy = 2; // NPAD#2
 uint8_t  Config::kempstonPort = 0x1F;
 bool     Config::frame_skip = false;
-bool     Config::CursorAsJoy = true;
+bool     Config::kbdJoy = false;   // game mode (ScrollLock / Ctrl+J), remembered
 bool     Config::betadisk = true;
 bool     Config::trdosFastMode = true;
 bool     Config::trdosAutoBoot = true;
@@ -1613,6 +1618,8 @@ void Config::load() {
         nvs_get_b("flashload", flashload, sts);
         nvs_get_b("rightSpace", rightSpace, sts);
         nvs_get_b("wasd", wasd, sts);
+        nvs_get_b("kjArrows", kjArrows, sts);
+        nvs_get_b("kjNumpad", kjNumpad, sts);
         nvs_get_b("ledIndicators", ledIndicators, sts);
         nvs_get_b("ledPanel", led_panel, sts);
         nvs_get_b("ideLed", ide_led, sts);
@@ -1735,7 +1742,9 @@ void Config::load() {
         // must not stay in force with no way to see or change it.
         Config::ngs_clock = 0;
         nvs_get_b("frame_skip", Config::frame_skip, sts);
-        nvs_get_b("CursorAsJoy", CursorAsJoy, sts);
+        // Game mode has its own key: the old "CursorAsJoy" was on by default and saved
+        // as such, so carrying it over would start everyone with the arrows taken.
+        nvs_get_b("kbdJoy", kbdJoy, sts);
         nvs_get_b("betadisk", betadisk, sts);
         nvs_get_b("trdosFastMode", trdosFastMode, sts);
         nvs_get_b("trdosAutoBoot", trdosAutoBoot, sts);
@@ -2236,6 +2245,8 @@ void Config::writeKeys(NvsWriter& buf) {
     nvs_set_str(buf,"real_player", real_player ? "true" : "false");
     nvs_set_str(buf,"rightSpace", rightSpace ? "true" : "false");
     nvs_set_str(buf,"wasd", wasd ? "true" : "false");
+    nvs_set_str(buf,"kjArrows", kjArrows ? "true" : "false");
+    nvs_set_str(buf,"kjNumpad", kjNumpad ? "true" : "false");
     nvs_set_str(buf,"tape_timing_rg",tape_timing_rg ? "true" : "false");
     nvs_set_str(buf,"tape_autostart", tape_autostart ? "true" : "false");
     nvs_set_u8(buf,"tape_wear", tape_wear);
@@ -2268,7 +2279,7 @@ void Config::writeKeys(NvsWriter& buf) {
     nvs_set_u8(buf,"secondJoy",Config::secondJoy);
     nvs_set_u8(buf,"kempstonPort",Config::kempstonPort);
     nvs_set_str(buf,"frame_skip", Config::frame_skip ? "true" : "false");
-    nvs_set_str(buf,"CursorAsJoy", CursorAsJoy ? "true" : "false");
+    nvs_set_str(buf,"kbdJoy", kbdJoy ? "true" : "false");
     nvs_set_str(buf,"betadisk", betadisk ? "true" : "false");
     nvs_set_str(buf,"trdosFastMode", trdosFastMode ? "true" : "false");
     nvs_set_str(buf,"trdosAutoBoot", trdosAutoBoot ? "true" : "false");

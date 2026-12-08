@@ -145,7 +145,7 @@ static const char* typeShow(uint8_t t) { return t < 5 ? kTypeShow[t] : "?"; }
 static inline int cellW(int i) { return (KC[i].w ? KC[i].w : 56) * Sf.glyphScale; }
 
 // JoyTest: is the physical pad control behind cell c held right now? The D-pad,
-// A/B, Start and Select arrive as VK_DPAD_* and keyboard.cpp joyMap turns them
+// A/B, Start and Select arrive as VK_DPAD_* and the rules layer (InputRules.cpp) turns them
 // into VK_JOY_* ONLY for Kempston / Fuller / Custom; on Sinclair 1/2 and Cursor
 // they become ZX digit keys instead, so a test that read VK_JOY_* alone lit only
 // the raw extras (C X Y Z L2 R2). VK_DPAD_* state is kept on every type.
@@ -414,8 +414,8 @@ static void mappingPage() {
     s_test = false;
 
     // The pad's own VKs must not steer the cursor while we are mapping it.
-    const bool savedCursorAsJoy = Config::CursorAsJoy;
-    Config::CursorAsJoy = false;
+    const bool savedKbdJoy = Config::kbdJoy;
+    Config::kbdJoy = false;
     // JoyTest drives the LIVE pad; what it was is put back afterwards, so testing a
     // map that is never saved leaves the running one alone.
     uint8_t  liveType = Config::joystick;
@@ -536,7 +536,7 @@ static void mappingPage() {
         }
     }
 
-    Config::CursorAsJoy = savedCursorAsJoy;
+    Config::kbdJoy = savedKbdJoy;
     gfxEnd();
 }
 
@@ -706,7 +706,7 @@ void joyprof_key(int32_t tag, uint8_t key) {
 // "<control> > <what it does>" in the top border while the game reacts to the
 // same press, so the user sees which pad button is which and what the game makes
 // of it. It describes what the port code actually does (ESPectrum.cpp Kempston /
-// Fuller loops, keyboard.cpp joyMap), using the same helpers.
+// Fuller loops, InputRules.cpp profile), using the same helpers.
 
 static string vkTrim(uint16_t vk) {
     string s = OSD::vkToText(vk);
@@ -876,15 +876,9 @@ static void learnBanner(const char* fmt) {
     learnNotify(out, LEVEL_INFO, 15000);
 }
 
-// Retarget the control. A key target it pressed (state only, joyMap) is let go
-// first: the control's release would otherwise lift the NEW target and leave the
-// old key held forever.
+// Retarget the control. A press still held keeps what it produced until its own
+// release (InputLogic held entries), so the old target is let go then, never the new.
 static void learnSet(uint16_t t) {
-    const uint16_t old = Config::joydef[s_lslot];
-    if (old == t) return;
-    auto kbd = ESPectrum::PS2Controller.keyboard();
-    if (Config::joyKeyTarget(s_lslot) && kbd->isVKDown((fabgl::VirtualKey)old))
-        kbd->injectVirtualKey((fabgl::VirtualKey)old, false);
     Config::joydef[s_lslot] = t;
 }
 
@@ -1070,9 +1064,8 @@ bool joyLearnFeed(const fabgl::VirtualKeyItem& k) {
             Debug::log("[JOYL] copy slot %d <- slot %d (%u)", s_lslot, slot, (unsigned)t);
             learnFinish(k.vk);
         } else if (k.vk != fabgl::VK_NONE && k.vk < fabgl::VK_JOY_RIGHT) {
-            // A keyboard key (the VK_JOY_* codes joyMap emits stay out). A pad control
-            // mapped to a key also queues that key, but after its own DPAD event, which
-            // already decided above.
+            // A keyboard key (the raw VK_JOY_* extras stay out). A pad control mapped
+            // to a key holds it as state only, so it never lands here.
             learnSet(k.vk);
             learnFinish(k.vk);
         }

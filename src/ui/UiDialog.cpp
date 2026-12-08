@@ -27,7 +27,7 @@ namespace nm {
 
 // ── input ──────────────────────────────────────────────────────────────────────
 // Same discipline as UiNav: only the synthetic VK_MENU_* twins are used for the
-// arrows/Enter (kbdExtraMapping injects one per raw press and the repeat handler
+// arrows/Enter (the rules layer adds one per raw press and the repeat handler
 // re-injects them), so a press never acts twice.
 
 static bool nextKeyDown(fabgl::VirtualKeyItem& k) {

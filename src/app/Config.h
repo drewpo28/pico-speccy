@@ -345,7 +345,11 @@ public:
     static uint8_t  player_loops;
     static uint8_t  player_fade;
     static bool     rightSpace;
-    static bool     wasd;
+    // Keyboard joystick overlays: in game mode (kbdJoy) these keys are pad controls only
+    // and go through the pad profile like a real pad (InputRules.cpp key()).
+    static bool     wasd;       // W A S D + L (fire) K (fire 2)
+    static bool     kjArrows;   // arrows + LCtrl (fire) RCtrl (fire 2)
+    static bool     kjNumpad;   // numpad 1-9, 0 / + . fire, * Start, - Select
     enum BPType : uint8_t { BP_PC=0, BP_PORT_READ=1, BP_PORT_WRITE=2, BP_MEM_WRITE=3, BP_MEM_READ=4, BP_NONE=0xFF };
     struct BreakPoint { uint16_t addr = 0xFFFF; BPType type = BP_NONE; };
     static constexpr int MAX_BREAKPOINTS = 20;
@@ -552,7 +556,7 @@ public:
     // the eLeMeNt frame-end give-up). Was a 4/8/16 menu row; 8 fixed (owner 2026-11-24):
     // 4 cost PF2026 its music at 378 MHz, 8 still keeps the picture at >= ~6 FPS.
     static constexpr uint8_t frame_skip_max = 8;
-    static bool CursorAsJoy;
+    static bool kbdJoy;   // keyboard game mode: the overlays above are on (ScrollLock / Ctrl+J)
     static uint8_t scanlines;
     // CRT filter. 0=Off; 1..3 = Soft/Medium/Strong with a soft 4-pixel-pitch mask
     // profile; 4..6 = the same three strengths with a hard 2-pixel-pitch grille.
