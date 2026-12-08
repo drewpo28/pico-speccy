@@ -5264,7 +5264,7 @@ void OSD::osdDump() {
 }
 
 void OSD::osdDebug(uint16_t gotoAddr) {
-    InputRules::UiFocusScope uiFocus;   // raw arrows for the debugger
+    InputRules::UiFocusScope uiFocus(false);   // raw arrows for the debugger; WASD stay letters
     dbgBegin();
     s_dbgSnap.valid = false;   // nothing stepped yet this session
     // Drain the key that opened the debugger: the menu's Enter may still be in the
@@ -7411,7 +7411,7 @@ static void buildEmulatorInfoText() {
             "  WASD + K/L    : %s\n"
             "  numpad        : %s\n"
             "  TAB as fire   : %s\n"
-            " Joy to cursor  : %s\n"
+            " NES Joy to cur : %s\n"
             " R.Enter as Spc : %s\n",
             Config::kbdJoy ? "On" : "Off",
             Config::kjArrows ? "On" : "Off",

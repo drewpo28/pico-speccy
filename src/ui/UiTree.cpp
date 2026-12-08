@@ -1842,14 +1842,16 @@ static const Node kAudio[] = {
 };
 
 // ── Joystick ───────────────────────────────────────────────────────────────────
+// The overlay rows are greyed while Keyboard joystick is off (the grey-until-on gate).
+static bool p_kbdJoyOn() { return Stage::get(SET_CURSOR_JOY) != 0; }
 static const Node kJoyPrefs[] = {
     // Keyboard joystick = game mode (ScrollLock / Ctrl+J); the rows under it choose
     // which keys are the pad then (docs/notes/ui.md "Keyboard joystick").
     NM_BOOL (TXT_JOY_CURSOR_AS,   SET_CURSOR_JOY,   nullptr),
-    NM_BOOL (NM_IND TXT_JOY_KJ_ARROWS, SET_KJ_ARROWS, nullptr),
-    NM_BOOL (NM_IND TXT_JOY_WASD, SET_WASD,         nullptr),
-    NM_BOOL (NM_IND TXT_JOY_KJ_NUMPAD, SET_KJ_NUMPAD, nullptr),
-    NM_BOOL (NM_IND TXT_JOY_KJ_TAB, SET_TAB_FIRE,   nullptr),
+    NM_BOOL_EN(NM_IND TXT_JOY_KJ_ARROWS, SET_KJ_ARROWS, nullptr, p_kbdJoyOn),
+    NM_BOOL_EN(NM_IND TXT_JOY_WASD,      SET_WASD,      nullptr, p_kbdJoyOn),
+    NM_BOOL_EN(NM_IND TXT_JOY_KJ_NUMPAD, SET_KJ_NUMPAD, nullptr, p_kbdJoyOn),
+    NM_BOOL_EN(NM_IND TXT_JOY_KJ_TAB,    SET_TAB_FIRE,  nullptr, p_kbdJoyOn),
     NM_BOOL (TXT_JOY_TO_CURSOR,   SET_JOY2CURSOR,   nullptr),
     NM_BOOL (TXT_JOY_RIGHT_ENTER, SET_RIGHT_SPACE,  nullptr),
     NM_RADIO(TXT_JOY_SECOND,      SET_SECOND_JOY,   opt_secondjoy, nullptr),

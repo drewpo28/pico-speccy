@@ -17,9 +17,11 @@ using namespace InputLogic;
 
 namespace InputRules {
 static bool s_ui = false;
+static bool s_nav = false;
 bool uiFocus() { return s_ui; }
-UiFocusScope::UiFocusScope() : prev(s_ui) { s_ui = true; }
-UiFocusScope::~UiFocusScope() { s_ui = prev; }
+bool uiMenuNav() { return s_ui && s_nav; }
+UiFocusScope::UiFocusScope(bool menuNav) : prev(s_ui), prevNav(s_nav) { s_ui = true; s_nav = menuNav; }
+UiFocusScope::~UiFocusScope() { s_ui = prev; s_nav = prevNav; }
 } // namespace InputRules
 
 namespace InputPhys {
@@ -147,8 +149,21 @@ void key(uint8_t usage, bool down) {
     const bool arrows = game && Config::kjArrows;
     const bool wasd = game && Config::wasd;
     const bool numpad = game && Config::kjNumpad;
+    // In the nm:: menu with game mode + WASD on, WASD walk the menu and L / K are
+    // Enter / Esc (owner 2026-12-08; VK_MENU_BS is not "back" in nm::), never in a
+    // text field. Out of game mode a letter
+    // is a letter there (jump-to-letter; the "ma" -> "am" swap, ui.md).
+    const bool wasdMenu = Config::kbdJoy && Config::wasd && InputRules::uiMenuNav() &&
+                          !g_ui_text_entry;
     Press p;
     VirtualKey raw = k->manageCAPSLOCK(vk);
+    VirtualKey rep = fabgl::VK_NONE;            // auto-repeat when raw is dropped
+    // The letter becomes a menu key only: no letter jump behind it. W / S repeat as
+    // the arrows do (repeat_handler derives the VK_MENU_* twin from VK_UP / VK_DOWN;
+    // a VK_MENU_* itself never repeats).
+    auto menuKey = [&](VirtualKey m, VirtualKey repeat) {
+        p.add(O_KEY, m); raw = fabgl::VK_NONE; rep = repeat;
+    };
     // A key an overlay takes: a pad control and nothing else.
     auto take = [&](int slot, bool toJoy2) { kbdPad(p, slot, toJoy2); raw = fabgl::VK_NONE; };
     // The numpad: joystick 2 when Second joystick = NUMPAD (always, its own setting,
@@ -168,14 +183,14 @@ void key(uint8_t usage, bool down) {
         case fabgl::VK_RCTRL:     if (arrows) take(7, false); break;   // fire 2
         case fabgl::VK_LCTRL:     if (arrows) take(6, jpad2); break;   // fire
         case fabgl::VK_HOME:      p.add(O_KEY, fabgl::VK_MENU_HOME); break;
-        // WASD never adds the VK_MENU_* twins: in the nm:: UI a letter is a letter
-        // (text fields, type-to-search; "ma" came out as "am", hw report z0p2).
-        case fabgl::VK_W: case fabgl::VK_w: if (wasd) take(2, false); break;
-        case fabgl::VK_A: case fabgl::VK_a: if (wasd) take(0, false); break;
-        case fabgl::VK_S: case fabgl::VK_s: if (wasd) take(3, false); break;
-        case fabgl::VK_D: case fabgl::VK_d: if (wasd) take(1, false); break;
-        case fabgl::VK_L: case fabgl::VK_l: if (wasd) take(6, false); break;
-        case fabgl::VK_K: case fabgl::VK_k: if (wasd) take(7, false); break;
+        // WASD add no VK_MENU_* twins outside game mode: in the nm:: UI a letter is a
+        // letter then (text fields, type-to-search; "ma" came out as "am", hw report z0p2).
+        case fabgl::VK_W: case fabgl::VK_w: if (wasd) take(2, false); else if (wasdMenu) menuKey(fabgl::VK_MENU_UP, fabgl::VK_UP); break;
+        case fabgl::VK_A: case fabgl::VK_a: if (wasd) take(0, false); else if (wasdMenu) menuKey(fabgl::VK_MENU_LEFT, fabgl::VK_NONE); break;
+        case fabgl::VK_S: case fabgl::VK_s: if (wasd) take(3, false); else if (wasdMenu) menuKey(fabgl::VK_MENU_DOWN, fabgl::VK_DOWN); break;
+        case fabgl::VK_D: case fabgl::VK_d: if (wasd) take(1, false); else if (wasdMenu) menuKey(fabgl::VK_MENU_RIGHT, fabgl::VK_NONE); break;
+        case fabgl::VK_L: case fabgl::VK_l: if (wasd) take(6, false); else if (wasdMenu) menuKey(fabgl::VK_MENU_ENTER, fabgl::VK_NONE); break;
+        case fabgl::VK_K: case fabgl::VK_k: if (wasd) take(7, false); else if (wasdMenu) menuKey(fabgl::VK_ESCAPE, fabgl::VK_NONE); break;
         case fabgl::VK_KP_ENTER:  raw = Config::rightSpace ? fabgl::VK_SPACE : fabgl::VK_RETURN; break;
         case fabgl::VK_BACKSPACE: p.add(O_KEY, fabgl::VK_MENU_BS); break;
         // Space doubles as Enter in menus, but inside a line editor it is a character:
@@ -202,7 +217,7 @@ void key(uint8_t usage, bool down) {
     // The key itself goes last: the twins are queued before it (UiGame collapses the
     // pair, Setup mode decides on the twin), and it is the one that auto-repeats.
     p.add(O_KEY, raw);
-    p.typematic = raw;
+    p.typematic = raw != fabgl::VK_NONE ? raw : rep;
     press(DEV_KBD, usage, p, JSRC_NONE);
 
     // Ctrl+Alt+Del (or Ctrl+Alt+KP .) on the physical keys, this one included.

@@ -127,11 +127,12 @@ uint8_t  Config::player_fade = 5;          // ... > Fade time, seconds (VGMPlay 
 uint8_t  Config::tape_wear = 0;         // Storage > Tape > Tape wear (0 off .. 3 heavy)
 bool     Config::rightSpace = true;
 // Keyboard joystick (docs/notes/ui.md "Keyboard joystick"): which keys are a pad in
-// game mode. All off but the arrows, and game mode itself is off: the keyboard is a
-// keyboard until ScrollLock / Ctrl+J. wasd was on by default (keyboards without arrows).
-bool     Config::wasd = false;
-bool     Config::kjArrows = true;
-bool     Config::kjNumpad = false;
+// game mode. Defaults (owner 2026-12-08): WASD + K/L and the numpad on, the arrows off
+// (they stay cursor keys); game mode itself is off: the keyboard is a keyboard until
+// ScrollLock / Ctrl+J.
+bool     Config::wasd = true;
+bool     Config::kjArrows = false;
+bool     Config::kjNumpad = true;
 Config::BreakPoint Config::breakPoints[Config::MAX_BREAKPOINTS];
 int Config::numBreakPoints = 0;
 int Config::numPcBP = 0;
@@ -183,7 +184,7 @@ uint8_t  Config::gs_enabled = 0;  // 0=OFF, 1=GS, 2=NeoGS
 uint8_t  Config::gs_ram_size = 2; // 0=512K, 1=1M, 2=2M, 3=4M (NeoGS only)
 uint8_t  Config::gs_clock = 1;    // 0=12MHz 1=13MHz 2=14MHz 3=20MHz 4=24MHz
 uint8_t  Config::ngs_clock = 0;   // 0=Auto(fw CKSEL) 1=24MHz 2=20MHz 3=12MHz 4=10MHz
-uint8_t  Config::joy2cursor = false;
+uint8_t  Config::joy2cursor = true;
 uint8_t  Config::secondJoy = 2; // NPAD#2
 uint8_t  Config::kempstonPort = 0x1F;
 bool     Config::frame_skip = false;

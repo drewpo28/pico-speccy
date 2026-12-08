@@ -156,7 +156,7 @@
 #define TXT_JOY_CURSOR_AS   "Keyboard joystick"
 #define TXT_JOY_KJ_ARROWS   "Arrows + Ctrl"
 #define TXT_JOY_KJ_NUMPAD   "Numpad"
-#define TXT_JOY_TO_CURSOR   "Joy to cursor"
+#define TXT_JOY_TO_CURSOR   "NES Joy to cursor"
 #define TXT_JOY_KJ_TAB      "TAB as fire"
 #define TXT_JOY_RIGHT_ENTER "R.Enter as Space"
 #define TXT_JOY_WASD        "WASD + K/L"

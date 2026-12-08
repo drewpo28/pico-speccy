@@ -957,9 +957,28 @@ Plan and its history: `docs/input-layers-plan.md`. Code: `src/app/input/`.
   keys, the software typematic) are `InputLogic::synth`: a DEV_SYNTH entry keyed by the VK.
 - **Keyboard joystick = game mode + overlays (owner 2026-12-06).** Joystick > Preferences:
   `Keyboard joystick` (`Config::kbdJoy`, NVS key `kbdJoy`, remembered, default off) and
-  under it the overlays: `Arrows + Ctrl` (`kjArrows`, default on), `WASD + K/L` (`wasd`,
-  default now OFF), `Numpad` (`kjNumpad`, default off, new: the numpad was a joystick
-  always), `TAB as fire` (`TABasfire1`). ScrollLock and Ctrl+J switch game mode
+  under it the overlays: `Arrows + Ctrl` (`kjArrows`), `WASD + K/L` (`wasd`), `Numpad`
+  (`kjNumpad`, new: the numpad was a joystick always), `TAB as fire` (`TABasfire1`).
+  Defaults since 2026-12-08 (owner): WASD on, numpad on, arrows OFF, and `NES Joy to
+  cursor` (`joy2cursor`) on; on 2026-12-06 they were arrows on, WASD and numpad off. The four overlay rows are greyed while Keyboard joystick is off
+  (`p_kbdJoyOn`, the grey-until-on gate; 2026-12-08, host-checked, NOT hw-tested).
+  - **WASD walk the menu in game mode (owner 2026-12-08).** With `kbdJoy` AND `wasd` on,
+    inside the nm:: UI (`UiFocusScope(true)` = do_OSD; the debugger passes `false`) W/A/S/D
+    are VK_MENU_UP/LEFT/DOWN/RIGHT (W/S auto-repeat via VK_UP/VK_DOWN, as the arrows: a
+    VK_MENU_* never repeats itself), L = VK_MENU_ENTER, K =
+    VK_ESCAPE (nm:: has no VK_MENU_BS "back"); the letter is dropped, so no jump-to-letter
+    on those six while game mode is on. Never in a text field (`g_ui_text_entry`). Out of
+    game mode they stay letters (the "ma" -> "am" section). A Keyboard joystick turned on
+    in the menu is only staged: WASD navigate after the menu is closed (or via
+    ScrollLock / Ctrl+J). Host-checked (S S = 2 rows, L enters, K back), NOT hw-tested.
+- **NESPAD Joy to cursor vs a profile key (owner 2026-12-08).** `NesPadSrc::tick1` added
+  its Joy to cursor key (VK_LEFT = CS+5, Enter, Space, R, ...) to every press, on top of the
+  profile's key: Left mapped to 0 pressed CS+5 and 0, KEY-SCAN dropped it, nothing in BASIC.
+  Now `jc()` gives the Joy to cursor key only to a control WITHOUT a key target
+  (`Config::joyKeyTarget`); Select+Start = F1 stays. USB / BT pads never had the extras
+  (host: pad Left mapped to 0 types 0). DV boards have no NESPAD. NOT hw-tested.
+  The row is named `NES Joy to cursor` (owner 2026-12-08: it is NES-only, users read it as a
+  USB-pad or Keyboard-joystick option); it stays visible on boards without a NESPAD (owner). ScrollLock and Ctrl+J switch game mode
   (`InputRules::setKbdJoy`: Scroll Lock LED, save, notify "Keyboard joystick: ON (arrows,
   WASD)"); Ctrl+J is the switch for keyboards with no ScrollLock (60 %).
   - In game mode, outside the menu and the debugger (`InputRules::UiFocusScope` in

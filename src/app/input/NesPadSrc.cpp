@@ -35,21 +35,28 @@ void tick1() {
     auto edge = [&](uint32_t bit, uint8_t ctl, VirtualKey menu, VirtualKey extra) {
         if (ch & bit) InputPhys::padEx(dev, ctl, (cur & bit) != 0, menu, extra);
     };
+    // The Joy to cursor key of a control, unless the profile gives that control a key
+    // of its own: then the profile's key alone. Both at once was two ZX keys (Left
+    // mapped to 0 gave CS+5 and 0: KEY-SCAN drops it, nothing in BASIC; owner
+    // 2026-12-08), the same rule as the keyboard overlays.
+    auto jc = [&](uint8_t ctl, VirtualKey v) {
+        return (j2c && !Config::joyKeyTarget(ctl)) ? v : fabgl::VK_NONE;
+    };
     edge(DPAD_SELECT, InputPhys::PC_SELECT, fabgl::VK_NONE, fabgl::VK_NONE);
     edge(DPAD_A, InputPhys::PC_A, fabgl::VK_NONE,
-         j2c ? (sel ? fabgl::VK_0 : fabgl::VK_RETURN) : fabgl::VK_NONE);
+         jc(InputPhys::PC_A, sel ? fabgl::VK_0 : fabgl::VK_RETURN));
     edge(DPAD_B, InputPhys::PC_B, fabgl::VK_MENU_ENTER,
-         j2c ? (sel ? fabgl::VK_1 : fabgl::VK_SPACE) : fabgl::VK_NONE);
+         jc(InputPhys::PC_B, sel ? fabgl::VK_1 : fabgl::VK_SPACE));
     edge(DPAD_START, InputPhys::PC_START, fabgl::VK_NONE,
-         sel ? fabgl::VK_F1 : j2c ? fabgl::VK_R : fabgl::VK_NONE);
+         sel ? fabgl::VK_F1 : jc(InputPhys::PC_START, fabgl::VK_R));
     edge(DPAD_UP, InputPhys::PC_UP, fabgl::VK_NONE,
-         j2c ? (sel ? fabgl::VK_PAGEUP : fabgl::VK_UP) : fabgl::VK_NONE);
+         jc(InputPhys::PC_UP, sel ? fabgl::VK_PAGEUP : fabgl::VK_UP));
     edge(DPAD_DOWN, InputPhys::PC_DOWN, fabgl::VK_NONE,
-         j2c ? (sel ? fabgl::VK_PAGEDOWN : fabgl::VK_DOWN) : fabgl::VK_NONE);
+         jc(InputPhys::PC_DOWN, sel ? fabgl::VK_PAGEDOWN : fabgl::VK_DOWN));
     edge(DPAD_LEFT, InputPhys::PC_LEFT, osdKeys ? fabgl::VK_F9 : fabgl::VK_NONE,
-         j2c ? (sel ? fabgl::VK_BACKSPACE : fabgl::VK_LEFT) : fabgl::VK_NONE);
+         jc(InputPhys::PC_LEFT, sel ? fabgl::VK_BACKSPACE : fabgl::VK_LEFT));
     edge(DPAD_RIGHT, InputPhys::PC_RIGHT, osdKeys ? fabgl::VK_F10 : fabgl::VK_NONE,
-         j2c ? (sel ? fabgl::VK_K : fabgl::VK_RIGHT) : fabgl::VK_NONE);
+         jc(InputPhys::PC_RIGHT, sel ? fabgl::VK_K : fabgl::VK_RIGHT));
     // SNES pad on the same DB9: the PIO reads 16 clocks, so its 4 extra buttons are in
     // nespad_state (a plain NES pad never sets them). DPAD_Y is the SNES "A" button,
     // DPAD_X its "X". Same controls as the USB pads, so profiles can bind them.
