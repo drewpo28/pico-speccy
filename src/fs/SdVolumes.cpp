@@ -52,9 +52,18 @@ bool overlaps(const SdVolumes::Part& p, uint32_t lba, uint32_t len) {
 }
 } // namespace
 
+#if HOST_BUILD
+extern "C" bool host_sd_is_folder(void);   // host/host_disk.cpp
+#endif
+
 void SdVolumes::scan(uint32_t sdVolBase) {
     unregister();
     s_count = 0;
+#if HOST_BUILD
+    // The host's folder card has one partition and is built in the background:
+    // reading its MBR here would hold the boot for the whole build.
+    if (host_sd_is_folder()) return;
+#endif
     IDE::MbrPart mp[IDE::MBR_PARTS];
     // Drive 0 explicitly: storageTick() clears usbRoot only after the mount, so
     // IDE::rawDevice() may still name the stick here.

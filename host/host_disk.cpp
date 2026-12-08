@@ -9,6 +9,11 @@
 // guest has been quiet for SYNC_QUIET_MS (vfat_sync), host_sd_card_reset() - the
 // devices call it on CMD0 - brings in changes made on the PC, and host_sd_flush()
 // runs the last sync at exit / reboot.
+//
+// The folder card is built in the background: disk_initialize() only checks the folder
+// and starts the build, the first raw access waits for it (s_mx). A big folder on a
+// slow medium (58k entries on a phone's SD: ~15 s) used to hold the boot, while the
+// firmware's own FatFs (host_fatfs.cpp) never reads the card at all.
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -16,6 +21,7 @@
 #include <mutex>
 #include <thread>
 #include <chrono>
+#include <atomic>
 #include "host_posix.h"
 
 extern "C" {
@@ -32,6 +38,7 @@ static std::mutex s_mx;
 const std::string& host_root_dir();
 bool vfat_build(const std::string& root);
 uint64_t vfat_sectors();
+uint64_t vfat_geometry_hint(const std::string& root);
 void vfat_read(uint64_t sector, uint8_t* buf, uint32_t count);
 void vfat_write(uint64_t sector, const uint8_t* buf, uint32_t count);
 bool vfat_sync_due(uint64_t quietMs);
@@ -45,13 +52,28 @@ extern volatile uint32_t g_disk_write_gen;   // DivMMC's read-ahead drops its wi
 void disk_invalidate(void) {}
 
 static bool ensureVfat();
+static void startVfatBuild();
+// The card size before the build is done (the last run's geometry, vfat_geometry_hint):
+// GET_SECTOR_COUNT answers from it without waiting. 0 = none, the ioctl waits.
+static std::atomic<uint64_t> s_hintSectors{0};
+static std::atomic<bool> s_vfatReady{false};
+
+// True when drive 0 is the folder card (no --sd image): one partition, nothing for
+// SdVolumes to list, and reading its MBR would wait for the whole build.
+extern "C" bool host_sd_is_folder(void) { return !host_sd_path; }
 
 // PICOSPECCY_NOSD=1: the slot is empty (a card-less board).
 bool host_no_sd() { static const bool v = getenv("PICOSPECCY_NOSD") != nullptr; return v; }
 DSTATUS disk_initialize(BYTE pdrv) {
     if (pdrv != 0 || host_no_sd()) return STA_NOINIT | STA_NODISK;
     std::lock_guard<std::mutex> lk(s_mx);
-    if (!host_sd_path) return ensureVfat() ? 0 : STA_NOINIT;
+    if (!host_sd_path) {
+        if (s_vfat) return 0;
+        struct stat st;
+        if (stat(host_root_dir().c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) return STA_NOINIT;
+        startVfatBuild();
+        return 0;
+    }
     if (s_fd < 0) {
         s_fd = open(host_sd_path, O_RDWR | O_BINARY);
         if (s_fd < 0) { s_fd = open(host_sd_path, O_RDONLY | O_BINARY); s_ro = s_fd >= 0; }
@@ -78,6 +100,22 @@ static bool ensureVfat() {
         if (s_vfat && !started) { started = true; std::thread(syncThread).detach(); }
     }
     return s_vfat;
+}
+// Caller holds s_mx. The thread takes s_mx for the whole build: every raw access
+// (and host_sd_flush at exit) queues behind it, then finds s_vfat set.
+static void startVfatBuild() {
+    static bool started = false;
+    if (started) return;
+    started = true;
+    s_hintSectors = vfat_geometry_hint(host_root_dir());
+    std::thread([] {
+        const auto t0 = std::chrono::steady_clock::now();
+        std::lock_guard<std::mutex> lk(s_mx);
+        ensureVfat();
+        s_vfatReady = true;
+        fprintf(stderr, "host: folder card built in the background, %.2f s\n",
+                std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+    }).detach();
 }
 
 // The guest reset the card (CMD0 from DivMMC / Z-Controller / NeoGS SD).
@@ -167,6 +205,10 @@ DRESULT disk_write(BYTE pdrv, const BYTE* buff, LBA_t sector, UINT count) {
 }
 DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void* buff) {
     if (pdrv != 0) return RES_NOTRDY;
+    if (!host_sd_path && cmd == GET_SECTOR_COUNT && !s_vfatReady && s_hintSectors) {
+        *(LBA_t*)buff = (LBA_t)s_hintSectors.load();   // the build keeps this geometry
+        return RES_OK;
+    }
     std::lock_guard<std::mutex> lk(s_mx);
     if (!host_sd_path) {
         if (!ensureVfat()) return RES_NOTRDY;

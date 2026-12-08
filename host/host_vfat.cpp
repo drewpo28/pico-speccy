@@ -43,6 +43,10 @@
 #include <map>
 #include <chrono>
 #include <cerrno>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <condition_variable>
 #include "host_posix.h"
 #if defined(__linux__)
 #include <sys/inotify.h>
@@ -156,7 +160,12 @@ bool sfnChar(unsigned char c) {
 
 // The 8.3 name of `name` in `used` (11 bytes, space padded). needLfn: the long name
 // carries information the 8.3 one does not.
-std::string shortName(const std::string& name, std::unordered_set<std::string>& used, bool& needLfn) {
+// tails: per directory, (first 6 chars of the base, ext) -> the first ~N not tried yet.
+// Every candidate below it was taken when it was tried, and `used` only grows, so the
+// search starts there: same names as a search from ~1, without the k^2 walk through a
+// directory of k long names that share their first six letters.
+std::string shortName(const std::string& name, std::unordered_set<std::string>& used,
+                      std::unordered_map<std::string, int>& tails, bool& needLfn) {
     std::string base, ext;
     size_t dot = name.rfind('.');
     std::string b = (dot == std::string::npos || dot == 0) ? name : name.substr(0, dot);
@@ -190,11 +199,13 @@ std::string shortName(const std::string& name, std::unordered_set<std::string>& 
         std::string s = pack(base, ext);
         if (!used.count(s)) { used.insert(s); return s; }
     }
-    for (int n = 1; n < 1000000; n++) {
+    int& from = tails[base.substr(0, std::min<size_t>(base.size(), 6)) + '\0' + ext];
+    if (from < 1) from = 1;
+    for (int n = from; n < 1000000; n++) {
         std::string tail = "~" + std::to_string(n);
         std::string bb = base.substr(0, std::min<size_t>(base.size(), 8 - tail.size())) + tail;
         std::string s = pack(bb, ext);
-        if (!used.count(s)) { used.insert(s); needLfn = true; return s; }
+        if (!used.count(s)) { used.insert(s); needLfn = true; from = n + 1; return s; }
     }
     return pack(base, ext);
 }
@@ -316,12 +327,64 @@ void notifyWatch(const std::string&) {}
 bool notifyPending() { return true; }
 #endif
 
-void scan(int idx, int depth) {
-    if (depth > 32) return;
-    notifyWatch(s_nodes[idx].host);
+// ---- The folder tree, listed by a pool of threads ------------------------------------
+// One listDir() per directory; on slow storage (a phone's SD behind FUSE, a network
+// share) each stat is a round trip, and many of them in flight finish much sooner than
+// one after another. The result is assembled sequentially afterwards, in the same
+// depth-first order as a one-thread walk, so the card does not depend on the timing.
+struct DirList {
     std::vector<std::pair<std::string, struct stat>> items;
-    listDir(s_nodes[idx].host, items);
-    for (auto& it : items) {
+    std::vector<int> sub;   // per item: its DirList, -1 = a file or not listed (too deep)
+};
+
+std::vector<std::unique_ptr<DirList>> listTree(const std::string& root, bool watch) {
+    std::vector<std::unique_ptr<DirList>> lists;
+    struct Job { std::string path; int list, depth; };
+    std::vector<Job> queue;
+    std::mutex mx;
+    std::condition_variable cv;
+    int busy = 0;
+    lists.emplace_back(new DirList());
+    queue.push_back({root, 0, 0});
+    auto worker = [&] {
+        std::unique_lock<std::mutex> lk(mx);
+        for (;;) {
+            cv.wait(lk, [&] { return !queue.empty() || busy == 0; });
+            if (queue.empty()) return;   // nothing queued, nobody listing: the walk is done
+            Job j = std::move(queue.back());
+            queue.pop_back();
+            busy++;
+            DirList* dl = lists[j.list].get();
+            if (watch) notifyWatch(j.path);   // before the listing: no change slips between
+            lk.unlock();
+            listDir(j.path, dl->items);
+            lk.lock();
+            dl->sub.assign(dl->items.size(), -1);
+            for (size_t i = 0; i < dl->items.size(); i++) {
+                if (!S_ISDIR(dl->items[i].second.st_mode)) continue;
+                dl->sub[i] = (int)lists.size();
+                lists.emplace_back(new DirList());
+                if (j.depth + 1 <= 32) queue.push_back({j.path + "/" + dl->items[i].first, dl->sub[i], j.depth + 1});
+            }
+            busy--;
+            cv.notify_all();
+        }
+    };
+    unsigned n = std::thread::hardware_concurrency();
+    n = std::max(2u, std::min(n ? n : 2u, 8u));
+    if (const char* t = getenv("PICOSPECCY_VFAT_THREADS")) n = std::max(1, atoi(t));
+    std::vector<std::thread> pool;
+    for (unsigned i = 1; i < n; i++) pool.emplace_back(worker);
+    worker();
+    for (std::thread& t : pool) t.join();
+    return lists;
+}
+
+void addTree(int idx, const std::vector<std::unique_ptr<DirList>>& L, int li) {
+    const DirList& dl = *L[li];
+    s_nodes[idx].kids.reserve(dl.items.size());
+    for (size_t i = 0; i < dl.items.size(); i++) {
+        const auto& it = dl.items[i];
         Node nd;
         nd.host = s_nodes[idx].host + "/" + it.first;
         nd.name = it.first;
@@ -330,23 +393,32 @@ void scan(int idx, int depth) {
         nd.mtime = it.second.st_mtime;
         nd.parent = idx;
         s_hview[relOf(nd.host)] = hsigOf(it.second);
-        s_nodes.push_back(nd);
+        s_nodes.push_back(std::move(nd));
         int ci = (int)s_nodes.size() - 1;
         s_hostIdx[s_nodes[ci].host] = ci;
         s_nodes[idx].kids.push_back(ci);
-        if (s_nodes[ci].dir) scan(ci, depth + 1);
+        if (s_nodes[ci].dir && dl.sub[i] >= 0) addTree(ci, L, dl.sub[i]);
     }
 }
 
-void walkHost(const std::string& path, int depth, std::map<std::string, HSig>& m) {
-    if (depth > 32) return;
-    std::vector<std::pair<std::string, struct stat>> items;
-    listDir(path, items);
-    for (auto& it : items) {
-        std::string hp = path + "/" + it.first;
-        m[relOf(hp)] = hsigOf(it.second);
-        if (S_ISDIR(it.second.st_mode)) walkHost(hp, depth + 1, m);
+void scan() {
+    const auto L = listTree(s_nodes[0].host, true);
+    addTree(0, L, 0);
+}
+
+void walkTree(const std::string& path, const std::vector<std::unique_ptr<DirList>>& L, int li,
+              std::map<std::string, HSig>& m) {
+    const DirList& dl = *L[li];
+    for (size_t i = 0; i < dl.items.size(); i++) {
+        std::string hp = path + "/" + dl.items[i].first;
+        m[relOf(hp)] = hsigOf(dl.items[i].second);
+        if (dl.sub[i] >= 0) walkTree(hp, L, dl.sub[i], m);
     }
+}
+
+void walkHost(const std::string& path, std::map<std::string, HSig>& m) {
+    const auto L = listTree(path, false);
+    walkTree(path, L, 0, m);
 }
 
 // The smallest cluster (4, 8, 16, 32 KB) that keeps the used part of the FAT within
@@ -397,10 +469,12 @@ void fillDir(int idx) {
         addSfn(d, "..         ", 0x10, pc, 0, n.mtime);
     }
     std::unordered_set<std::string> used;
+    std::unordered_map<std::string, int> tails;
+    used.reserve(n.kids.size() * 2);
     for (int k : n.kids) {
         Node& c = s_nodes[k];
         bool needLfn;
-        std::string sfn = shortName(c.name, used, needLfn);
+        std::string sfn = shortName(c.name, used, tails, needLfn);
         if (needLfn) addLfn(d, c.name, sfnSum((const uint8_t*)sfn.data()));
         addSfn(d, sfn.c_str(), c.dir ? 0x10 : 0x20, c.first, c.dir ? 0 : (uint32_t)c.size, c.mtime);
     }
@@ -1054,8 +1128,73 @@ bool differs(const std::map<std::string, HSig>& m) {
 
 bool hostChanged() {
     std::map<std::string, HSig> m;
-    walkHost(s_root, 0, m);
+    walkHost(s_root, m);
     return differs(m);
+}
+
+// ---- Card geometry across runs ------------------------------------------------------
+// The devices size their card window at boot (DivMMC/Z-Controller GET_SECTOR_COUNT),
+// long before a guest reads a sector. The card is built in the background (host_disk.cpp),
+// so the size comes from the last run's geometry of the same folder: cluster size and
+// cluster count, kept in <config>/pico-speccy-host/card-geometry.txt ("spc ncl root"
+// lines, newest first). The build keeps that geometry while the folder fits it with at
+// least MIN_FREE_KEEP free, so the size given at boot is the size of the card; a folder
+// that outgrew it gets a new geometry (logged; the devices see it at the next boot).
+constexpr uint64_t MIN_FREE_KEEP = 256ull << 20;
+std::string s_hintRoot;
+uint32_t s_hintSpc = 0, s_hintNcl = 0;
+
+std::string geoFile(bool mkdirs) {
+#ifdef _WIN32
+    const char* base = getenv("APPDATA");
+#else
+    const char* base = getenv("XDG_CONFIG_HOME");
+    std::string home;
+    if (!base || !*base) { const char* h = getenv("HOME"); home = std::string(h ? h : ".") + "/.config"; base = home.c_str(); }
+#endif
+    if (!base || !*base) return std::string();
+    const std::string dir = std::string(base) + "/pico-speccy-host";
+    if (mkdirs) mkdir(dir.c_str(), 0755);
+    return dir + "/card-geometry.txt";
+}
+
+struct GeoLine { uint32_t spc, ncl; std::string root; };
+std::vector<GeoLine> geoLoad() {
+    std::vector<GeoLine> v;
+    const std::string f = geoFile(false);
+    FILE* fp = f.empty() ? nullptr : fopen(f.c_str(), "rb");
+    if (!fp) return v;
+    char line[2048];
+    while (fgets(line, sizeof line, fp)) {
+        unsigned spc = 0, ncl = 0; int off = 0;
+        if (sscanf(line, "%u %u %n", &spc, &ncl, &off) != 2 || off <= 0) continue;
+        std::string r(line + off);
+        while (!r.empty() && (r.back() == '\n' || r.back() == '\r')) r.pop_back();
+        if (r.empty() || !(spc == 8 || spc == 16 || spc == 32 || spc == 64) || ncl < MIN_CLUSTERS) continue;
+        v.push_back({spc, ncl, r});
+    }
+    fclose(fp);
+    return v;
+}
+
+void geoSave(const std::string& root, uint32_t spc, uint32_t ncl) {
+    std::vector<GeoLine> v = geoLoad();
+    if (!v.empty() && v[0].root == root && v[0].spc == spc && v[0].ncl == ncl) return;
+    v.erase(std::remove_if(v.begin(), v.end(), [&](const GeoLine& g) { return g.root == root; }), v.end());
+    v.insert(v.begin(), GeoLine{spc, ncl, root});
+    if (v.size() > 16) v.resize(16);
+    const std::string f = geoFile(true);
+    const std::string tmp = f + ".tmp";
+    FILE* fp = f.empty() ? nullptr : fopen(tmp.c_str(), "wb");
+    if (!fp) return;
+    for (const GeoLine& g : v) fprintf(fp, "%u %u %s\n", g.spc, g.ncl, g.root.c_str());
+    if (fclose(fp) == 0) { remove(f.c_str()); rename(tmp.c_str(), f.c_str()); }
+}
+
+// Card size in sectors for SPC spc and ncl clusters: the layout vfat_build() makes.
+uint64_t geoSectors(uint32_t spc, uint32_t ncl) {
+    const uint32_t fatsz = (uint32_t)(((uint64_t)(ncl + 2) * 4 + SS - 1) / SS);
+    return (uint64_t)PART_START + RSVD + NFATS * fatsz + (uint64_t)ncl * spc;
 }
 
 void releaseAll() {
@@ -1094,18 +1233,40 @@ bool vfat_build(const std::string& root) {
     r.dir = true;
     r.mtime = st.st_mtime;
     s_nodes.push_back(r);
-    scan(0, 0);
-    pickClusterSize();
+    const auto tb0 = std::chrono::steady_clock::now();
+    scan();
+    const auto tb1 = std::chrono::steady_clock::now();
+    // The geometry given out before the build (vfat_geometry_hint) or the one of the
+    // card being rebuilt (vfat_card_reset), when the folder still fits it.
+    const bool hint = s_hintRoot == root && s_hintSpc && !getenv("PICOSPECCY_VFAT_SPC");
+    if (hint) { SPC = s_hintSpc; CL = SS * SPC; }
+    else pickClusterSize();
     uint32_t next = 2;
     alloc(0, next);
     s_used = next - 2;
-    s_nclusters = std::max<uint32_t>(s_used + (uint32_t)(FREE_BYTES / CL), MIN_CLUSTERS);
+    if (hint && (uint64_t)s_used + MIN_FREE_KEEP / CL <= s_hintNcl) {
+        s_nclusters = s_hintNcl;
+    } else {
+        if (hint) {
+            fprintf(stderr, "host: folder outgrew the card of the last run (%u of %u clusters used): "
+                    "new card size, devices see it at the next boot\n", s_used, s_hintNcl);
+            s_runs.clear();
+            pickClusterSize();
+            next = 2;
+            alloc(0, next);
+            s_used = next - 2;
+        }
+        s_nclusters = std::max<uint32_t>(s_used + (uint32_t)(FREE_BYTES / CL), MIN_CLUSTERS);
+    }
     s_fatsz = (uint32_t)(((uint64_t)(s_nclusters + 2) * 4 + SS - 1) / SS);
     s_datastart = RSVD + NFATS * s_fatsz;
     s_partsec = s_datastart + s_nclusters * SPC;
     s_total = (uint64_t)PART_START + s_partsec;
     fillDir(0);
+    const auto tb2 = std::chrono::steady_clock::now();
     s_built = true;
+    s_hintRoot = root; s_hintSpc = SPC; s_hintNcl = s_nclusters;
+    if (!getenv("PICOSPECCY_VFAT_SPC")) geoSave(root, SPC, s_nclusters);
 
     // The guest's starting view: the card read back the way vfat_sync() will read it.
     // Doubles as a self-check of the parser against the builder.
@@ -1121,6 +1282,10 @@ bool vfat_build(const std::string& root) {
                 fprintf(stderr, "host: card name '%s' does not map back to the folder\n", e.rel.c_str());
         }
     }
+    const auto tb3 = std::chrono::steady_clock::now();
+    auto ms = [](auto a, auto b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
+    fprintf(stderr, "host: card build: scan %.0f ms, layout %.0f ms, self-check %.0f ms\n",
+            ms(tb0, tb1), ms(tb1, tb2), ms(tb2, tb3));
     fprintf(stderr, "host: SD card = folder %s (%zu entries, %u MB used, %llu sectors, %u KB clusters)\n",
             root.c_str(), s_nodes.size() - 1, (unsigned)((uint64_t)s_used * CL >> 20),
             (unsigned long long)s_total, CL / 1024);
@@ -1128,6 +1293,18 @@ bool vfat_build(const std::string& root) {
 }
 
 uint64_t vfat_sectors() { return s_total; }
+
+// The card size the next vfat_build(root) will come out with, from the last run's
+// geometry of this folder; 0 when there is none (the first run, a new folder).
+uint64_t vfat_geometry_hint(const std::string& root) {
+    if (getenv("PICOSPECCY_VFAT_SPC")) return 0;
+    for (const GeoLine& g : geoLoad())
+        if (g.root == root) {
+            s_hintRoot = root; s_hintSpc = g.spc; s_hintNcl = g.ncl;
+            return geoSectors(g.spc, g.ncl);
+        }
+    return 0;
+}
 
 void vfat_read(uint64_t sector, uint8_t* buf, uint32_t count) {
     for (uint32_t i = 0; i < count; i++, buf += SS) readView(sector + i, buf);

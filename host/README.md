@@ -71,8 +71,17 @@ runs it under gdb (local `.vscode`, not in git).
 Devices that read the card sector by sector — the Next's DivSD (TBBLUE.FW,
 NextZXOS), Z-Controller (TS-Conf, ZX-Evo), NeoGS SD, esxDOS in raw-card mode — see
 the same folder as a virtual FAT32 card (`host_vfat.cpp`: MBR + one FAT32 partition,
-built from the tree at the first access, LFN + 8.3 names). Put a Next SD
-distribution into the folder and the Next boots from it.
+LFN + 8.3 names). Put a Next SD distribution into the folder and the Next boots from it.
+The card is built in a background thread started at boot (a big folder on slow
+storage takes seconds: every entry is stat'ed); only the first sector access waits
+for it. The devices size their card window at boot, so the card keeps the geometry
+of the last run of the same folder (`pico-speccy-host/card-geometry.txt` next to
+`sd-folder.txt`) and the size query is answered from it at once; a folder that
+outgrew it (less than 256 MB free left) gets a new size, which the devices see at
+the next boot. The first run of a new folder still waits for the build. The folder
+is listed by a pool of up to 8 threads (`PICOSPECCY_VFAT_THREADS=N` overrides; the
+card comes out the same for any N); the log line `host: card build: scan / layout /
+self-check` says where a slow build goes.
 
 What the guest writes reaches the folder: after a second without card writes (and
 at exit / F12) the card is read back as the guest left it and mirrored into the

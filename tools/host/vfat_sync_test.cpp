@@ -7,9 +7,12 @@
 //
 //   H=. ; O=/tmp/vfat_test; mkdir -p $O
 //   for f in ff ffunicode; do gcc -O1 -fsanitize=address,undefined -I$H/external/fatfs \
-//       -c $H/external/fatfs/$f.c -o $O/$f.o; done
+//       -I$H/src -c $H/external/fatfs/$f.c -o $O/$f.o; done
+//   # ff.c's firmware hooks (allocators, VolToPart), as plain malloc:
+//   printf '#include <stdlib.h>\n#include "ff.h"\nPARTITION VolToPart[FF_VOLUMES]={{0,0,0},{1,0,0},{0,0,0}};\nvoid* tryMalloc(size_t n){return malloc(n);}\nvoid* buffer_pcold(size_t n){return malloc(n);}\nvoid buffer_pfree(void* p){free(p);}\nint buffer_butter_ready(void){return 0;}\n' > $O/stubs.c
+//   gcc -I$H/external/fatfs -I$H/src -c $O/stubs.c -o $O/stubs.o
 //   g++ -O1 -fsanitize=address,undefined -std=c++17 -I$H/external/fatfs -o $O/t \
-//       $H/tools/host/vfat_sync_test.cpp $H/host/host_vfat.cpp $H/host/host_fsdir.cpp $O/ff.o $O/ffunicode.o
+//       $H/tools/host/vfat_sync_test.cpp $H/host/host_vfat.cpp $H/host/host_fsdir.cpp $O/ff.o $O/ffunicode.o $O/stubs.o
 //   $O/t 3000 1
 //
 // The same on a case-insensitive folder (the macOS/Windows behaviour; ciopfs is a FUSE
