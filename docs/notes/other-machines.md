@@ -910,6 +910,19 @@ Next in the middle of a batch and half the runs came out as the 128 Tape Loader.
   showed the title before the fix. Dead end: sending chunky WRITES to the VP bit 2 buffer (the Reference's "bit2 =
   source ... and CHUNKY access") also hid the bars, but lost TETRIS's background picture and HGFNICCC's 3D part;
   chunky writes stay on bit 1. The video peeking in at the bottom and sliding up after ~1450 frames is the demo.
+- **PF2026: yellow border + `DI:HALT` at #62F1 (PC #62F3) right after the start = the demo's own "file not found"
+  stop, not an emulation bug (bench 2026-12-09, esxDOS 0.9.0).** #6012 `CALL #67B4 : JP C,#62E0`: M_GETSETDRV (BC=1),
+  F_GETCWD (2), then its OWN FAT walk to `<cwd>/VDC.BIN` with raw CMD17 over #E7/#EB (3), then F_OPEN "ADC.BIN";
+  BC holds the step. The walker matches 8.3 names case-sensitively against the F_GETCWD string, and esxDOS 0.9.0
+  returns the long, case-kept names: `/!4TEST/eLeMeNtZx/Demos/PF2026` stops, `/!4TEST/ELEMENT/DEMOS/PF2026` and
+  `/EZ/PF2026` run (`!` is fine). Fix on the user side: every folder on the path UPPERCASE and at most 8 characters.
+  The walker's other limits (disassembly #6FE0/#7482/#7E50): sector 0 must be an MBR (partition 1 LBA at #1C6),
+  FAT32 with 2 FATs, **the root directory is taken as the first data sector, i.e. BPB root cluster must be 2** (the
+  owner's 16 GB card has 798935, see LFN Browser in storage-tape.md / memory: same bug), and every directory on the
+  path is read only in its first cluster (running out of it = white border, JP #7E83). Files themselves may be
+  fragmented: VDC.BIN is streamed by following the FAT chain (#7068). **hw-confirmed 2026-12-09 (DVp2w, owner):**
+  the failing card had root cluster 2233 (`fsck.fat -n -v`), a freshly formatted card runs the demo. Card-side
+  matter; a demo patch (root cluster from BPB #2C) was offered, not wanted.
 - SLAMTRIS (SLAM+ris, source github.com/nagydani/SLAMtris) needs Timex video (SetUp e_010) AND ULA+ (e_011): it
   sets `OUT (#FF),2` (multicolour) and loads 64 ULA+ entries per level. With Timex off the hw frame came out as an
   orange/white/grey 2-colour mess (owner 2026-11-22); a settings matter, not an emulation bug. The bench draws the
