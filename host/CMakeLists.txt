@@ -152,7 +152,9 @@ endif()
 target_compile_definitions(pico-speccy PRIVATE HOBBIT_ALL_ROMS=1)
 # eLeMeNt ZX (cmake/board.cmake ELEMENT_ZX) and 16 MB-only code are always on the host.
 target_compile_definitions(pico-speccy PRIVATE FLASH_16MB=1 ELEMENT_ZX=1)
-target_compile_definitions(pico-speccy PRIVATE ZIFI_NET_CLIENT=${HOST_NET_CLIENT}
+# MP3DEC_GENERIC: picomp3lib knows only x86/x86-64/32-bit ARM by name; on aarch64 etc.
+# mp3dec.h stops with "No platform defined". It is the last, plain-C branch.
+target_compile_definitions(pico-speccy PRIVATE MP3DEC_GENERIC ZIFI_NET_CLIENT=${HOST_NET_CLIENT}
     "MBEDTLS_CONFIG_FILE=\"${ROOT}/src/drivers/board/mbedtls_config_picospeccy.h\"")
 # GS per-second perf counters ([GS PERF] lines), as on the board: -DGS_PERF_TRACE=ON.
 option(GS_PERF_TRACE "General Sound per-second perf counters" OFF)
@@ -162,6 +164,20 @@ endif()
 if(HOST_NET_CLIENT)
     target_include_directories(pico-speccy PRIVATE ${MBEDTLS_DIR}/include)
 endif()
+
+# Version comes from the firmware's CMakeLists.txt (set (PORT_VERSION "x.y.z")), so the
+# host build never drifts from it; editing that line re-runs this configure.
+file(STRINGS ${ROOT}/CMakeLists.txt _pv_line REGEX "^set *\\(PORT_VERSION \"[^\"]+\"\\)")
+string(REGEX REPLACE ".*\"([^\"]+)\".*" "\\1" HOST_PORT_VERSION "${_pv_line}")
+if(NOT HOST_PORT_VERSION)
+    message(FATAL_ERROR "PORT_VERSION not found in ${ROOT}/CMakeLists.txt")
+endif()
+set(HOST_PORT_VERSION "${HOST_PORT_VERSION}-host")
+string(LENGTH "${HOST_PORT_VERSION}" HOST_PORT_VERSION_LEN)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${ROOT}/CMakeLists.txt)
+target_compile_definitions(pico-speccy PRIVATE
+    "PORT_VERSION=\"${HOST_PORT_VERSION}\"" PORT_VERSION_LEN=${HOST_PORT_VERSION_LEN})
+message(STATUS "pico-speccy host version ${HOST_PORT_VERSION}")
 
 target_compile_options(pico-speccy PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:
     -include ${CMAKE_CURRENT_SOURCE_DIR}/host_config.h

@@ -21,6 +21,7 @@
 #include <cstring>
 #include <ctime>
 #include <mutex>
+#include <new>
 #include <string>
 #include <vector>
 #include "host_posix.h"
@@ -240,6 +241,123 @@ static void fillInfo(FILINFO* fno, const std::string& cpName, const struct stat&
 }
 
 static inline int fdOf(const FIL* fp) { return (int)fp->obj.sclust; }
+
+// ---- per-file buffer --------------------------------------------------------------------
+// The firmware reads and writes in sector-sized pieces (512 B, 256 B TR-DOS sectors, a few
+// bytes of a header). One pread/pwrite each is free on a desktop but costs 100-400 us
+// where every syscall is trapped (proot on Android: 2.8 MB/s read, 1.3 MB/s write in the
+// Speed Test). So each open file keeps one window of its contents: reads fill it, small
+// writes land in it and go out as one pwrite on f_sync / f_close / a move away.
+// Semantics match the board's FatFs, which also keeps a buffer per FIL: two FILs on one
+// file do not see each other's unsynced data, and f_stat shows the size of the last sync.
+// Keyed by fd, not by FIL address: a FIL may be copied by value.
+static const uint32_t kBufSz = 64 * 1024;
+static const int kMaxBufFd = 1024;   // fds above this go straight to pread/pwrite
+struct FileBuf {
+    uint8_t data[kBufSz];
+    FSIZE_t off = 0;      // file offset of data[0]
+    uint32_t len = 0;     // valid bytes (file contents or written) from off
+    uint32_t dlo = 0, dhi = 0;   // dirty range in data, empty when dlo == dhi
+};
+static FileBuf* s_buf[kMaxBufFd];
+
+static FileBuf* bufOf(int fd) { return (fd >= 0 && fd < kMaxBufFd) ? s_buf[fd] : nullptr; }
+
+static bool bufFlush(int fd, FileBuf* b) {
+    if (b->dlo == b->dhi) return true;
+    const uint8_t* p = b->data + b->dlo;
+    uint32_t left = b->dhi - b->dlo;
+    off_t at = (off_t)(b->off + b->dlo);
+    while (left) {
+        ssize_t n = pwrite(fd, p, left, at);
+        if (n <= 0) return false;
+        p += n; at += n; left -= (uint32_t)n;
+    }
+    b->dlo = b->dhi = 0;
+    return true;
+}
+// Write the dirty range out and forget the window (before ftruncate and big transfers).
+static bool bufDrop(int fd) {
+    FileBuf* b = bufOf(fd);
+    if (!b) return true;
+    bool ok = bufFlush(fd, b);
+    b->len = 0;
+    return ok;
+}
+static void bufAttach(int fd) {
+    if (fd < 0 || fd >= kMaxBufFd) return;
+    delete s_buf[fd];                 // an fd closed without f_close and reused
+    s_buf[fd] = new (std::nothrow) FileBuf;
+}
+static bool bufDetach(int fd) {
+    FileBuf* b = bufOf(fd);
+    if (!b) return true;
+    bool ok = bufFlush(fd, b);
+    delete b;
+    s_buf[fd] = nullptr;
+    return ok;
+}
+
+static ssize_t fileRead(int fd, uint8_t* dst, uint32_t n, FSIZE_t pos) {
+    FileBuf* b = bufOf(fd);
+    if (!b) return pread(fd, dst, n, (off_t)pos);
+    uint32_t done = 0;
+    while (done < n) {
+        const FSIZE_t at = pos + done;
+        if (b->len && at >= b->off && at < b->off + b->len) {
+            uint32_t k = (uint32_t)(b->off + b->len - at);
+            if (k > n - done) k = n - done;
+            memcpy(dst + done, b->data + (at - b->off), k);
+            done += k;
+            continue;
+        }
+        if (!bufFlush(fd, b)) return -1;
+        b->len = 0;
+        if (n - done >= kBufSz) {     // big read: straight into the caller's buffer
+            ssize_t r = pread(fd, dst + done, n - done, (off_t)at);
+            if (r < 0) return -1;
+            return done + r;
+        }
+        ssize_t r = pread(fd, b->data, kBufSz, (off_t)at);
+        if (r < 0) return -1;
+        if (r == 0) break;            // end of the host file
+        b->off = at;
+        b->len = (uint32_t)r;
+    }
+    return done;
+}
+
+static ssize_t fileWrite(int fd, const uint8_t* src, uint32_t n, FSIZE_t pos) {
+    FileBuf* b = bufOf(fd);
+    if (!b) return pwrite(fd, src, n, (off_t)pos);
+    uint32_t done = 0;
+    while (done < n) {
+        const FSIZE_t at = pos + done;
+        // Lands in the window when it starts inside the valid bytes or right after them
+        // (no hole: everything up to len is the file's contents).
+        // An empty window takes a write exactly at its off (fresh windows start so).
+        if (at >= b->off && at <= b->off + b->len && at < b->off + kBufSz) {
+            const uint32_t o = (uint32_t)(at - b->off);
+            uint32_t k = kBufSz - o;
+            if (k > n - done) k = n - done;
+            memcpy(b->data + o, src + done, k);
+            if (b->dlo == b->dhi) { b->dlo = o; b->dhi = o + k; }
+            else { if (o < b->dlo) b->dlo = o; if (o + k > b->dhi) b->dhi = o + k; }
+            if (o + k > b->len) b->len = o + k;
+            done += k;
+            continue;
+        }
+        if (!bufFlush(fd, b)) return -1;
+        b->len = 0;
+        if (n - done >= kBufSz) {     // big write: straight out
+            ssize_t w = pwrite(fd, src + done, n - done, (off_t)at);
+            if (w < 0) return -1;
+            return done + w;
+        }
+        b->off = at;                  // start a fresh window here, filled by the write
+    }
+    return done;
+}
 #define CHECK_FIL(fp) do { if (!(fp) || (fp)->obj.fs != &s_fs) return FR_INVALID_OBJECT; } while (0)
 
 extern "C" bool host_no_sd();   // host_disk.cpp
@@ -295,6 +413,7 @@ FRESULT f_open(FIL* fp, const TCHAR* path, BYTE mode) {
     memset(fp, 0, sizeof(*fp));
     fp->obj.fs = &s_fs;
     fp->obj.sclust = (DWORD)fd;
+    bufAttach(fd);
     fp->obj.objsize = (FSIZE_t)st.st_size;
     fp->obj.attr = AM_ARC;
     fp->flag = mode & (FA_READ | FA_WRITE);
@@ -303,20 +422,23 @@ FRESULT f_open(FIL* fp, const TCHAR* path, BYTE mode) {
 }
 
 FRESULT f_close(FIL* fp) {
+    std::lock_guard<std::recursive_mutex> lk(s_mx);   // vs host_fatfs_flush_all
     CHECK_FIL(fp);
+    const bool ok = bufDetach(fdOf(fp));
     close(fdOf(fp));
     fp->obj.fs = nullptr;
-    return FR_OK;
+    return ok ? FR_OK : FR_DISK_ERR;
 }
 
 FRESULT f_read(FIL* fp, void* buff, UINT btr, UINT* br) {
+    std::lock_guard<std::recursive_mutex> lk(s_mx);   // vs host_fatfs_flush_all
     if (br) *br = 0;
     CHECK_FIL(fp);
     if (!(fp->flag & FA_READ)) return FR_DENIED;
     if (fp->fptr >= fp->obj.objsize) return FR_OK;
     FSIZE_t left = fp->obj.objsize - fp->fptr;
     if (btr > left) btr = (UINT)left;
-    ssize_t n = pread(fdOf(fp), buff, btr, (off_t)fp->fptr);
+    ssize_t n = fileRead(fdOf(fp), (uint8_t*)buff, btr, fp->fptr);
     if (n < 0) { fp->err = FR_DISK_ERR; return FR_DISK_ERR; }
     fp->fptr += (FSIZE_t)n;
     if (br) *br = (UINT)n;
@@ -324,10 +446,11 @@ FRESULT f_read(FIL* fp, void* buff, UINT btr, UINT* br) {
 }
 
 FRESULT f_write(FIL* fp, const void* buff, UINT btw, UINT* bw) {
+    std::lock_guard<std::recursive_mutex> lk(s_mx);   // vs host_fatfs_flush_all
     if (bw) *bw = 0;
     CHECK_FIL(fp);
     if (!(fp->flag & FA_WRITE)) return FR_DENIED;
-    ssize_t n = pwrite(fdOf(fp), buff, btw, (off_t)fp->fptr);
+    ssize_t n = fileWrite(fdOf(fp), (const uint8_t*)buff, btw, fp->fptr);
     if (n < 0) { fp->err = FR_DISK_ERR; return FR_DISK_ERR; }
     fp->fptr += (FSIZE_t)n;
     if (fp->fptr > fp->obj.objsize) fp->obj.objsize = fp->fptr;
@@ -336,6 +459,7 @@ FRESULT f_write(FIL* fp, const void* buff, UINT btw, UINT* bw) {
 }
 
 FRESULT f_lseek(FIL* fp, FSIZE_t ofs) {
+    std::lock_guard<std::recursive_mutex> lk(s_mx);   // vs host_fatfs_flush_all
     CHECK_FIL(fp);
     if (fp->cltbl && ofs == CREATE_LINKMAP) {
         // Fast seek has nothing to map here; report a table that fits.
@@ -345,7 +469,7 @@ FRESULT f_lseek(FIL* fp, FSIZE_t ofs) {
     }
     if (ofs > fp->obj.objsize) {
         if ((fp->flag & FA_WRITE) && !fp->cltbl) {
-            if (ftruncate(fdOf(fp), (off_t)ofs) != 0) return FR_DISK_ERR;
+            if (!bufDrop(fdOf(fp)) || ftruncate(fdOf(fp), (off_t)ofs) != 0) return FR_DISK_ERR;
             fp->obj.objsize = ofs;
         } else ofs = fp->obj.objsize;
     }
@@ -354,22 +478,29 @@ FRESULT f_lseek(FIL* fp, FSIZE_t ofs) {
 }
 
 FRESULT f_truncate(FIL* fp) {
+    std::lock_guard<std::recursive_mutex> lk(s_mx);   // vs host_fatfs_flush_all
     CHECK_FIL(fp);
     if (!(fp->flag & FA_WRITE)) return FR_DENIED;
     if (fp->fptr < fp->obj.objsize) {
-        if (ftruncate(fdOf(fp), (off_t)fp->fptr) != 0) return FR_DISK_ERR;
+        if (!bufDrop(fdOf(fp)) || ftruncate(fdOf(fp), (off_t)fp->fptr) != 0) return FR_DISK_ERR;
         fp->obj.objsize = fp->fptr;
     }
     return FR_OK;
 }
 
-FRESULT f_sync(FIL* fp) { CHECK_FIL(fp); return FR_OK; }
+FRESULT f_sync(FIL* fp) {
+    std::lock_guard<std::recursive_mutex> lk(s_mx);   // vs host_fatfs_flush_all
+    CHECK_FIL(fp);
+    FileBuf* b = bufOf(fdOf(fp));
+    return (!b || bufFlush(fdOf(fp), b)) ? FR_OK : FR_DISK_ERR;
+}
 
 FRESULT f_expand(FIL* fp, FSIZE_t fsz, BYTE opt) {
+    std::lock_guard<std::recursive_mutex> lk(s_mx);   // vs host_fatfs_flush_all
     CHECK_FIL(fp);
     if (!(fp->flag & FA_WRITE)) return FR_DENIED;
     if (opt && fsz > fp->obj.objsize) {
-        if (ftruncate(fdOf(fp), (off_t)fsz) != 0) return FR_DENIED;
+        if (!bufDrop(fdOf(fp)) || ftruncate(fdOf(fp), (off_t)fsz) != 0) return FR_DENIED;
         fp->obj.objsize = fsz;
     }
     return FR_OK;
@@ -556,6 +687,14 @@ FRESULT f_setlabel(const TCHAR*) { return FR_OK; }
 }  // extern "C"
 
 // ff.c's firmware extras (PICO-SPEC PATCHes) that callers link against.
+// Process exit and F12 restart (host_main / host_platform): what is still buffered in
+// files the firmware left open (a disk image being written) goes out first.
+extern "C" void host_fatfs_flush_all(void) {
+    std::lock_guard<std::recursive_mutex> lk(s_mx);
+    for (int fd = 0; fd < kMaxBufFd; fd++)
+        if (s_buf[fd]) bufFlush(fd, s_buf[fd]);
+}
+
 extern "C" FIL* fopen2(const TCHAR* path, BYTE mode) {
     FIL* f = (FIL*)malloc(sizeof(FIL));
     if (!f) return nullptr;

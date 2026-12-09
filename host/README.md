@@ -15,7 +15,10 @@ The "SD card" is an ordinary folder, `~/pico-speccy` by default (`--root DIR` pi
 another): put `.tap`/`.trd`/`.z80`/... there and open them with F5. The firmware
 keeps its settings in `.config/pico-speccy` and its temp files in `tmp` inside it,
 exactly as on a card. Names are CP1251 inside the emulator and UTF-8 on disk, and
-lookup is case-insensitive, like FAT.
+lookup is case-insensitive, like FAT. Each open file keeps a 64 KB buffer
+(`host_fatfs.cpp`), as FatFs keeps one per FIL on the board: small reads and writes
+cost no syscall each (they did: 1-3 MB/s under proot on Android), and what the
+emulator wrote reaches the host file at f_sync / f_close, not at every f_write.
 
 F1 opens the menu, F5 the file browser, F12 "reboots" (restarts the process) —
 the same keys as on the board. The firmware log goes to stderr.

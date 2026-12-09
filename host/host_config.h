@@ -5,8 +5,12 @@
 #pragma once
 #define HOST_BUILD 1
 
-#define PORT_VERSION "1.1.0-host"
+// PORT_VERSION / PORT_VERSION_LEN come from host/CMakeLists.txt (read from the root
+// CMakeLists.txt, "-host" appended).
+#ifndef PORT_VERSION
+#define PORT_VERSION "0.0.0-host"
 #define PORT_VERSION_LEN 10
+#endif
 #define CPU_MHZ 252
 #define PICO_DV 1
 #define VGA_HDMI 1

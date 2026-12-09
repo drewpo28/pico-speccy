@@ -43,6 +43,7 @@ extern "C" {
 #include "drivers/graphics/graphics.h"
 void ESPectrum_vsync(void);
 void host_sd_flush(void);   // host_disk.cpp
+void host_fatfs_flush_all(void);   // host_fatfs.cpp
 #ifdef HOST_COVERAGE
 void __gcov_dump(void);     // a --coverage twin: _exit() below skips the atexit dump
 #endif
@@ -1035,6 +1036,7 @@ int main(int argc, char** argv) {
                               [&] { return s_snapSeq.load(std::memory_order_acquire) != shownSeq || s_quit; });
         }
     }
+    host_fatfs_flush_all();   // buffered writes of files the firmware left open
     host_sd_flush();   // the guest's last writes into the folder card
     SDL_Quit();
 #ifdef HOST_COVERAGE
