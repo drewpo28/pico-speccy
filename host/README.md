@@ -77,7 +77,7 @@ the same folder as a virtual FAT32 card (`host_vfat.cpp`: MBR + one FAT32 partit
 LFN + 8.3 names). Put a Next SD distribution into the folder and the Next boots from it.
 The card is built in a background thread started at boot (a big folder on slow
 storage takes seconds: every entry is stat'ed); only the first sector access waits
-for it. The devices size their card window at boot, so the card keeps the geometry
+for it, a card reset (CMD0) does not. The devices size their card window at boot, so the card keeps the geometry
 of the last run of the same folder (`pico-speccy-host/card-geometry.txt` next to
 `sd-folder.txt`) and the size query is answered from it at once; a folder that
 outgrew it (less than 256 MB free left) gets a new size, which the devices see at
@@ -95,9 +95,12 @@ to the card through its old inode. The log says what was done
 (`host: card -> folder: ...`).
 
 Files changed on the PC come in when the guest resets the card (CMD0 — a machine
-reset, a re-mount): the folder is rescanned, and if it differs the card is rebuilt
-(`host: folder changed on the PC - card rebuilt ...`). Not while the guest has the
-card mounted: changing the layout under it would corrupt its FAT caches.
+reset, a re-mount): the directories inotify reported since the last reset are
+re-listed, and if they differ the card is rebuilt from the kept listings
+(`host: folder changed on the PC - card rebuilt ...`), without walking the folder
+again. Without inotify (Windows, out of watches, a lost event queue) the whole folder
+is walked, as the first build does. Not while the guest has the card mounted:
+changing the layout under it would corrupt its FAT caches.
 
 Safety: a guest that reformats the card, or removes more than half of all entries (over 32)
 at once, switches the mirroring off for the session (it keeps its view in memory,

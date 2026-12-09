@@ -23,8 +23,11 @@
 //
 // Folder -> guest. Re-laying the card out under a mounted guest would corrupt it, so
 // host-side changes are taken at the one point a guest re-mounts: a card reset
-// (CMD0). vfat_card_reset() syncs, rescans the folder, and rebuilds the card when the
-// folder differs from what the card was built from (or last synced to).
+// (CMD0). vfat_card_reset() syncs, re-lists the directories inotify named since the
+// last reset, and rebuilds the card when they differ from what the card was built
+// from (or last synced to). Every listing is kept (s_list), so a rebuild lays the
+// card out again without walking the folder: a 61k-entry folder under proot took
+// 52 s to walk, and the firmware's own writes into .config made every CMD0 pay it.
 //
 // Safety: a guest that reformats the card (BPB / MBR changed) switches the sync off
 // for the session; a sync that would delete more than half of all entries is refused;
@@ -41,6 +44,7 @@
 #include <vector>
 #include <array>
 #include <map>
+#include <set>
 #include <chrono>
 #include <cerrno>
 #include <memory>
@@ -287,44 +291,92 @@ std::string relOf(const std::string& host) {
     return host.size() > s_root.size() ? host.substr(s_root.size() + 1) : std::string();
 }
 
+// ---- The folder as listed (s_list) and inotify: which directories changed ------------
+// s_list keeps every directory listing the card was built from, rel dir path ("" = the
+// root) -> its items, as listDir() returned them. It mirrors the folder as far as the
+// kernel told us: inotify names the directory of every event (s_wdRel), so a card reset
+// re-lists only those and the rebuild takes the rest from here.
+using Items = std::vector<std::pair<std::string, struct stat>>;
+std::map<std::string, Items> s_list;
+bool s_listValid = false;                // false: the next build walks the whole folder
+std::set<std::string> s_dirtyDirs;       // rel dirs with events since the last reset
+
+std::string relChild(const std::string& dir, const std::string& name) {
+    return dir.empty() ? name : dir + "/" + name;
+}
+std::string relParent(const std::string& rel) {
+    const size_t k = rel.rfind('/');
+    return k == std::string::npos ? std::string() : rel.substr(0, k);
+}
+// Drops `rel` and everything under it from s_list.
+void listErase(const std::string& rel) {
+    if (rel.empty()) { s_list.clear(); return; }
+    s_list.erase(rel);
+    const std::string pre = rel + "/";
+    for (auto it = s_list.lower_bound(pre); it != s_list.end() && !it->first.compare(0, pre.size(), pre);)
+        it = s_list.erase(it);
+}
+
 #if defined(__linux__)
-// ---- inotify: has the folder changed since the card was built? ----------------------
 int s_inFd = -1;          // -1: no inotify, every card reset walks the folder
-bool s_inDirty = true;    // an event came in (or there is no inotify)
+bool s_inLost = true;     // events were lost (overflow, no inotify): walk everything
+std::unordered_map<int, std::string> s_wdRel;   // watch -> rel dir path
 void notifyReset() {
     if (s_inFd >= 0) close(s_inFd);
     s_inFd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
-    s_inDirty = s_inFd < 0;
+    s_inLost = s_inFd < 0;
+    s_wdRel.clear();
+    s_dirtyDirs.clear();
 }
 void notifyWatch(const std::string& dir) {
     if (s_inFd < 0) return;
     const uint32_t mask = IN_CREATE | IN_DELETE | IN_MODIFY | IN_CLOSE_WRITE | IN_ATTRIB | IN_MOVED_FROM |
                           IN_MOVED_TO | IN_DELETE_SELF | IN_MOVE_SELF;
-    if (inotify_add_watch(s_inFd, dir.c_str(), mask) < 0) {   // out of watches: walk every time
+    const int wd = inotify_add_watch(s_inFd, dir.c_str(), mask);
+    if (wd < 0) {   // out of watches: walk every time
         fprintf(stderr, "host: no inotify watch for %s (%s) - every card reset rescans the folder\n",
                 dir.c_str(), strerror(errno));
         close(s_inFd);
         s_inFd = -1;
-        s_inDirty = true;
+        s_inLost = true;
+        s_wdRel.clear();
+        return;
     }
+    s_wdRel[wd] = relOf(dir);
 }
-// Something changed since the last call that returned true (events drained here).
-bool notifyPending() {
-    if (s_inFd < 0) return true;
+// Moves the pending events into s_dirtyDirs. False: they cannot say what changed
+// (no inotify, a queue overflow) - the caller walks the whole folder.
+bool notifyDrain() {
+    if (s_inFd < 0) return false;
     alignas(inotify_event) char buf[16384];
     for (;;) {
         const ssize_t n = read(s_inFd, buf, sizeof buf);
         if (n <= 0) break;
-        s_inDirty = true;
+        for (ssize_t o = 0; o + (ssize_t)sizeof(inotify_event) <= n;) {
+            const inotify_event* e = (const inotify_event*)(buf + o);
+            o += sizeof(inotify_event) + e->len;
+            if (e->mask & IN_Q_OVERFLOW) { s_inLost = true; continue; }
+            auto w = s_wdRel.find(e->wd);
+            if (w == s_wdRel.end()) continue;
+            const std::string rel = w->second;
+            s_dirtyDirs.insert(rel);
+            if (e->mask & (IN_DELETE_SELF | IN_MOVE_SELF | IN_IGNORED)) {
+                // The directory left this path: its parent's listing says where it went
+                // (a moved one is listed and watched again from its new place).
+                if (!rel.empty()) s_dirtyDirs.insert(relParent(rel));
+                if (e->mask & IN_MOVE_SELF) inotify_rm_watch(s_inFd, e->wd);
+                s_wdRel.erase(w);
+            }
+        }
     }
-    const bool d = s_inDirty;
-    s_inDirty = false;   // an event during the walk that follows marks it again
-    return d;
+    if (s_inLost) return false;
+    return true;
 }
 #else
-void notifyReset() {}
+bool s_inLost = true;
+void notifyReset() { s_dirtyDirs.clear(); }
 void notifyWatch(const std::string&) {}
-bool notifyPending() { return true; }
+bool notifyDrain() { return false; }
 #endif
 
 // ---- The folder tree, listed by a pool of threads ------------------------------------
@@ -334,7 +386,8 @@ bool notifyPending() { return true; }
 // depth-first order as a one-thread walk, so the card does not depend on the timing.
 struct DirList {
     std::vector<std::pair<std::string, struct stat>> items;
-    std::vector<int> sub;   // per item: its DirList, -1 = a file or not listed (too deep)
+    std::vector<int> sub;   // per item: its DirList, -1 = a file
+    bool listed = false;    // false: past the depth limit, never read
 };
 
 std::vector<std::unique_ptr<DirList>> listTree(const std::string& root, bool watch) {
@@ -359,6 +412,7 @@ std::vector<std::unique_ptr<DirList>> listTree(const std::string& root, bool wat
             lk.unlock();
             listDir(j.path, dl->items);
             lk.lock();
+            dl->listed = true;
             dl->sub.assign(dl->items.size(), -1);
             for (size_t i = 0; i < dl->items.size(); i++) {
                 if (!S_ISDIR(dl->items[i].second.st_mode)) continue;
@@ -380,11 +434,28 @@ std::vector<std::unique_ptr<DirList>> listTree(const std::string& root, bool wat
     return lists;
 }
 
-void addTree(int idx, const std::vector<std::unique_ptr<DirList>>& L, int li) {
+// A listTree() result into s_list, `rel` being the rel path of its first list.
+void cacheTree(const std::string& rel, const std::vector<std::unique_ptr<DirList>>& L, int li) {
     const DirList& dl = *L[li];
-    s_nodes[idx].kids.reserve(dl.items.size());
-    for (size_t i = 0; i < dl.items.size(); i++) {
-        const auto& it = dl.items[i];
+    if (!dl.listed) return;
+    s_list[rel] = dl.items;
+    for (size_t i = 0; i < dl.items.size(); i++)
+        if (dl.sub[i] >= 0) cacheTree(relChild(rel, dl.items[i].first), L, dl.sub[i]);
+}
+// Lists the tree at `rel` (watching every directory) into s_list.
+void listInto(const std::string& rel) {
+    listErase(rel);
+    const auto L = listTree(rel.empty() ? s_root : s_root + "/" + rel, true);
+    cacheTree(rel, L, 0);
+}
+
+void addTree(int idx, const std::string& rel) {
+    auto li = s_list.find(rel);
+    if (li == s_list.end()) return;
+    const Items& items = li->second;
+    s_nodes[idx].kids.reserve(items.size());
+    for (size_t i = 0; i < items.size(); i++) {
+        const auto& it = items[i];
         Node nd;
         nd.host = s_nodes[idx].host + "/" + it.first;
         nd.name = it.first;
@@ -397,28 +468,21 @@ void addTree(int idx, const std::vector<std::unique_ptr<DirList>>& L, int li) {
         int ci = (int)s_nodes.size() - 1;
         s_hostIdx[s_nodes[ci].host] = ci;
         s_nodes[idx].kids.push_back(ci);
-        if (s_nodes[ci].dir && dl.sub[i] >= 0) addTree(ci, L, dl.sub[i]);
+        if (s_nodes[ci].dir) addTree(ci, relChild(rel, it.first));
     }
+}
+
+// The whole folder into s_list, with fresh watches.
+void listAll() {
+    notifyReset();
+    s_list.clear();
+    listInto("");
+    s_listValid = true;
 }
 
 void scan() {
-    const auto L = listTree(s_nodes[0].host, true);
-    addTree(0, L, 0);
-}
-
-void walkTree(const std::string& path, const std::vector<std::unique_ptr<DirList>>& L, int li,
-              std::map<std::string, HSig>& m) {
-    const DirList& dl = *L[li];
-    for (size_t i = 0; i < dl.items.size(); i++) {
-        std::string hp = path + "/" + dl.items[i].first;
-        m[relOf(hp)] = hsigOf(dl.items[i].second);
-        if (dl.sub[i] >= 0) walkTree(hp, L, dl.sub[i], m);
-    }
-}
-
-void walkHost(const std::string& path, std::map<std::string, HSig>& m) {
-    const auto L = listTree(path, false);
-    walkTree(path, L, 0, m);
+    if (!s_listValid) listAll();
+    addTree(0, "");
 }
 
 // The smallest cluster (4, 8, 16, 32 KB) that keeps the used part of the FAT within
@@ -1126,10 +1190,77 @@ bool differs(const std::map<std::string, HSig>& m) {
     return false;
 }
 
-bool hostChanged() {
+// The card's idea of the direct children of `dir` (from s_hview) against `items`.
+bool dirDiffers(const std::string& dir, const Items& items) {
+    std::map<std::string, HSig> now;
+    for (const auto& it : items) now[it.first] = hsigOf(it.second);
+    const std::string pre = dir.empty() ? std::string() : dir + "/";
+    size_t seen = 0;
+    for (auto h = s_hview.lower_bound(pre); h != s_hview.end() && !h->first.compare(0, pre.size(), pre); ++h) {
+        const std::string name = h->first.substr(pre.size());
+        if (name.find('/') != std::string::npos) continue;   // deeper down
+        auto n = now.find(name);
+        if (n == now.end()) return true;                      // gone from the folder
+        const HSig& a = h->second; const HSig& b = n->second;
+        if (a.dir != b.dir || a.size != b.size || a.mtimeNs != b.mtimeNs) return true;
+        seen++;
+    }
+    return seen != now.size();                                // something new
+}
+
+// Whole walk (no inotify, lost events): everything re-listed, s_list refreshed.
+bool hostChangedFull() {
+    listAll();
     std::map<std::string, HSig> m;
-    walkHost(s_root, m);
+    for (const auto& d : s_list)
+        for (const auto& it : d.second) m[relChild(d.first, it.first)] = hsigOf(it.second);
     return differs(m);
+}
+
+// Only the directories inotify named: each re-listed and compared with the card.
+// s_list follows the folder either way; new subdirectories are listed (and watched)
+// whole, removed ones leave it.
+size_t s_lastDirs = 0;   // directories the last check re-listed (SIZE_MAX: whole walk)
+bool hostChanged() {
+    if (!notifyDrain()) { s_lastDirs = SIZE_MAX; return hostChangedFull(); }
+    std::set<std::string> dirs;
+    dirs.swap(s_dirtyDirs);
+    s_lastDirs = dirs.size();
+    bool changed = false;
+    // Shallow first: a parent that lost a subdirectory drops it before its own turn.
+    std::vector<std::string> order(dirs.begin(), dirs.end());
+    std::stable_sort(order.begin(), order.end(), [](const std::string& a, const std::string& b) {
+        return std::count(a.begin(), a.end(), '/') < std::count(b.begin(), b.end(), '/');
+    });
+    for (const std::string& d : order) {
+        if (!s_list.count(d)) continue;   // gone with its parent, or new (its parent lists it)
+        const std::string hp = d.empty() ? s_root : s_root + "/" + d;
+        struct stat st;
+        if (stat(hp.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) { listErase(d); changed = true; continue; }
+        Items items;
+        listDir(hp, items);
+        if (dirDiffers(d, items)) changed = true;
+        const Items old = s_list[d];
+        s_list[d] = items;
+        std::set<std::string> oldDirs, newDirs;
+        for (const auto& it : old) if (S_ISDIR(it.second.st_mode)) oldDirs.insert(it.first);
+        for (const auto& it : items) if (S_ISDIR(it.second.st_mode)) newDirs.insert(it.first);
+        for (const std::string& n : oldDirs) if (!newDirs.count(n)) listErase(relChild(d, n));
+        // A subtree new to s_list may still be known to the card (our own sync moved
+        // it there): every listing read here is compared, not just the parent's.
+        for (const std::string& n : newDirs) {
+            if (oldDirs.count(n)) continue;
+            const std::string sub = relChild(d, n);
+            listInto(sub);
+            auto self = s_list.find(sub);
+            if (self != s_list.end() && dirDiffers(sub, self->second)) changed = true;
+            const std::string pre = sub + "/";   // not from `sub`: "sub 2" sorts before "sub/"
+            for (auto it = s_list.lower_bound(pre); it != s_list.end() && !it->first.compare(0, pre.size(), pre); ++it)
+                if (dirDiffers(it->first, it->second)) changed = true;
+        }
+    }
+    if (s_inLost) return hostChangedFull() || changed;   // a watch failed while listing
+    return changed;
 }
 
 // ---- Card geometry across runs ------------------------------------------------------
@@ -1224,9 +1355,9 @@ bool vfat_build(const std::string& root) {
     s_nodes.clear(); s_runs.clear(); s_overlay.clear(); s_hostIdx.clear(); s_hview.clear();
     s_gview.clear(); s_dirty.clear();
     s_wrote = false;
-    notifyReset();
     struct stat st;
     if (stat(root.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) return false;
+    if (root != s_root) s_listValid = false;   // another folder: walk it
     s_root = root;
     Node r;
     r.host = root;
@@ -1339,8 +1470,14 @@ void vfat_sync() {
 bool vfat_card_reset() {
     if (!s_built || s_syncOff) return false;
     if (!syncNow()) return false;                   // the guest's writes come first
-    if (!notifyPending()) return false;             // the kernel saw nothing change
-    if (!hostChanged()) return false;
+    const auto t0 = std::chrono::steady_clock::now();
+    const bool changed = hostChanged();
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    if (ms > 200) {
+        if (s_lastDirs == SIZE_MAX) fprintf(stderr, "host: card reset: whole folder walked, %.0f ms\n", ms);
+        else fprintf(stderr, "host: card reset: %zu changed dir(s) re-listed, %.0f ms\n", s_lastDirs, ms);
+    }
+    if (!changed) return false;
     fprintf(stderr, "host: folder changed on the PC - card rebuilt at the guest's card reset\n");
     const std::string root = s_root;
     s_built = false;

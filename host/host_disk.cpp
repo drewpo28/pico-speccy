@@ -11,9 +11,10 @@
 // runs the last sync at exit / reboot.
 //
 // The folder card is built in the background: disk_initialize() only checks the folder
-// and starts the build, the first raw access waits for it (s_mx). A big folder on a
-// slow medium (58k entries on a phone's SD: ~15 s) used to hold the boot, while the
-// firmware's own FatFs (host_fatfs.cpp) never reads the card at all.
+// and starts the build, the first raw access waits for it (s_mx). A card reset (CMD0)
+// does not: it has nothing to do before the card exists. A big folder on a slow medium
+// (58k entries on a phone's SD: ~15 s, 61k under proot: 52 s) used to hold the boot,
+// while the firmware's own FatFs (host_fatfs.cpp) never reads the card at all.
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -121,6 +122,11 @@ static void startVfatBuild() {
 // The guest reset the card (CMD0 from DivMMC / Z-Controller / NeoGS SD).
 void host_sd_card_reset(void) {
     if (host_sd_path) return;
+    // Still building: nothing to sync (a guest write waits for the build) and nothing
+    // to rescan (the build is scanning). Waiting on s_mx here held the emulator for
+    // the whole build: TS-Conf's Z-Controller sends CMD0 at boot, and a 61k-entry
+    // folder under proot took 52 s, a black machine behind the boot prompt.
+    if (!s_vfatReady) return;
     const auto t0 = std::chrono::steady_clock::now();
     {
         std::lock_guard<std::mutex> lk(s_mx);

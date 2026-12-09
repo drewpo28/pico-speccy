@@ -181,6 +181,51 @@ static std::string newName() {
 }
 static std::string join(const std::string& d, const std::string& n) { return d.empty() ? n : d + "/" + n; }
 static std::string utf(const std::string& p) { return host_cp1251_to_utf8(p); }
+// The PC changes the folder anywhere in the tree (vfat_card_reset() re-lists only the
+// directories inotify named, so new, removed and renamed subtrees must all come in).
+static void hostOp() {
+    const int k = rng() % 6;
+    auto ds = dirs();
+    if (k == 0) {                       // new file in some directory
+        std::string p = join(pick(ds), newName()); std::string c = rnd(rng() % 6000);
+        hput(utf(p), c); model[p] = c;
+    } else if (k == 1) {                // edit a file
+        auto fl = files(); if (fl.empty()) return;
+        std::string p = pick(fl); std::string c = rnd(rng() % 6000);
+        hput(utf(p), c); model[p] = c;
+    } else if (k == 2) {                // delete a file
+        auto fl = files(); if (fl.empty()) return;
+        std::string p = pick(fl);
+        CHECK(unlink((ROOT + "/" + utf(p)).c_str()) == 0, "host unlink %s", p.c_str()); model.erase(p);
+    } else if (k == 3) {                // new directory with files (and a subdirectory) in it
+        std::string d = join(pick(ds), newName());
+        if (std::count(d.begin(), d.end(), '/') >= 3) return;
+        CHECK(mkdir((ROOT + "/" + utf(d)).c_str(), 0755) == 0, "host mkdir %s", d.c_str()); model[d] = DIRM;
+        std::string f = join(d, newName()); std::string c = rnd(rng() % 3000); hput(utf(f), c); model[f] = c;
+        std::string sd = join(d, newName());
+        CHECK(mkdir((ROOT + "/" + utf(sd)).c_str(), 0755) == 0, "host mkdir %s", sd.c_str()); model[sd] = DIRM;
+        std::string f2 = join(sd, newName()); std::string c2 = rnd(rng() % 3000); hput(utf(f2), c2); model[f2] = c2;
+    } else if (k == 4) {                // rename a directory (moves its whole subtree)
+        std::string d = pick(ds); if (d.empty()) return;
+        std::string q = join(pick(ds), newName());
+        if (q.rfind(d + "/", 0) == 0 || std::count(q.begin(), q.end(), '/') >= 4) return;   // not into itself
+        CHECK(rename((ROOT + "/" + utf(d)).c_str(), (ROOT + "/" + utf(q)).c_str()) == 0, "host rename dir %s", d.c_str());
+        std::map<std::string, std::string> m2;
+        for (auto& [p, c] : model) { std::string x = p; if (x == d || x.rfind(d + "/", 0) == 0) x = q + x.substr(d.size()); m2[x] = c; }
+        model.swap(m2);
+    } else {                            // remove a whole directory tree
+        std::string d = pick(ds); if (d.empty()) return;
+        std::vector<std::string> sub;
+        for (auto& [p, c] : model) if (p == d || p.rfind(d + "/", 0) == 0) sub.push_back(p);
+        std::sort(sub.rbegin(), sub.rend());   // children before their directory
+        for (auto& p : sub) {
+            const std::string hp = ROOT + "/" + utf(p);
+            CHECK((model[p] == DIRM ? rmdir(hp.c_str()) : unlink(hp.c_str())) == 0, "host rm %s", p.c_str());
+            model.erase(p);
+        }
+    }
+}
+
 
 #ifdef _WIN32
 static char* mkdtemp(char* t) { return _mktemp(t) && _mkdir(t) == 0 ? t : nullptr; }
@@ -264,6 +309,9 @@ int main(int argc, char** argv) {
         else if (op < 95) { // host adds / edits a file, then card reset
             std::string n = "pc" + std::to_string(i) + ".dat"; std::string c = rnd(rng() % 5000); hput(n, c);
             vfat_sync(); umount(); vfat_card_reset(); mount(); model[n] = c;
+        }
+        else if (op < 98) {             // the PC changes the tree, then a card reset
+            vfat_sync(); hostOp(); umount(); vfat_card_reset(); mount(); verify("pc change");
         }
         else { umount(); vfat_card_reset(); mount(); }
     }
