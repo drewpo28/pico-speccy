@@ -1719,6 +1719,16 @@ void act_board(int32_t id) {
     Config::save();
     OSD::esp_hard_reset();        // never returns
 }
+#if defined(BOARD_UNIVERSAL_W) && BOARD_UNIVERSAL_W
+// UVp2w: the W module, when the radio probe got it wrong (or to probe again: 0xFF).
+void act_boardModule(int32_t m) {
+    if (!confirm(TXT_DLG_REBOOT)) return;
+    if (!board_choose_module((unsigned)m & 0xFF)) return;
+    Config::ram_file = NO_RAM_FILE;
+    Config::save();
+    OSD::esp_hard_reset();        // never returns
+}
+#endif
 #endif
 
 void act_resetMOS() {

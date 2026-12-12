@@ -77,6 +77,19 @@ extern "C" {
 #define BOARD_F_SD_SPI1  0x01u    // SD on the SPI1 block (else SPI0)
 #define BOARD_F_SD_PIO   0x02u    // SD through the PIO SPI driver (SDCARD_PIO, PICO_DV)
 #define BOARD_F_NESPAD   0x04u    // NES pad connector (USE_NESPAD)
+#define BOARD_F_WS       0x08u    // UVp2w: Waveshare RP2350B-Plus-W module (radio GPIO36-39)
+
+// UVp2w: the W module (BoardSelect.cpp probes the radio): stock Pico 2 W / Pimoroni
+// Pico Plus 2 W (radio GP23/24/25/29) or Waveshare RP2350B-Plus-W (GPIO36-39).
+#define BOARD_MODULE_W   0
+#define BOARD_MODULE_WS  1
+#if defined(BOARD_UNIVERSAL_W) && BOARD_UNIVERSAL_W
+#define BOARD_IS_WS()   ((g_board.flags & BOARD_F_WS) != 0)
+#elif defined(PICOSPECCY_WIFI_WS) && PICOSPECCY_WIFI_WS
+#define BOARD_IS_WS()   1
+#else
+#define BOARD_IS_WS()   0
+#endif
 
 typedef struct board_desc {
     // status LED (PICO_DEFAULT_LED_PIN; 255 on boards whose LED is the radio's)
@@ -162,6 +175,13 @@ int  board_choose(unsigned id);
 unsigned board_source(void);
 void board_apply(unsigned id);
 const board_desc_t* board_table_row(unsigned id);   // NULL: not in this image
+#if defined(BOARD_UNIVERSAL_W) && BOARD_UNIVERSAL_W
+void board_set_module(unsigned m);     // BOARD_MODULE_*: picks the row table and tags
+unsigned board_module(void);
+int  board_choose_module(unsigned m);  // menu: W / WS / 0xFF (probe again), next boot
+unsigned board_module_source(void);
+void board_module_info(char* buf, unsigned size);   // Hardware Info: module + raw probe
+#endif
 // The config dirs (FileUtils.h) with the board's own tag, built at board_select().
 const char* board_cfg_dir_board(void);
 const char* board_cfg_storage_nvs(void);

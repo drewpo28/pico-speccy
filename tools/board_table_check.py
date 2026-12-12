@@ -6,11 +6,11 @@ Every per-board image fills g_board from its cmake/board-pins.cmake defines
 (s_boards in the same file, written by hand). This compares them byte for byte,
 field by field, so a pin changed in one place and not the other is caught:
 
-    tools/board_table_check.py build-all/U/.../uni-speccy-*.elf \\
+    tools/board_table_check.py build-all/U/.../UVp2-speccy-*.elf \\
         build-all/MURM2/.../m2p2-speccy-*.elf build-all/PICO_DV/.../DVp2-speccy-*.elf ...
 
-Use the PLAIN carrier images (m1p2, m2p2, PCp2, DVp2, z0p2): a W / WS module moves
-pins, and the universal image does not run on those. Needs arm-none-eabi-nm/objdump.
+For UVp2-speccy use the PLAIN carrier images (m1p2, m2p2, PCp2, DVp2, z0p2); for
+UVp2w-speccy the *p2w and *p2ws ones (m1p2w..., m1p2ws...). Needs arm-none-eabi-nm/objdump.
 """
 import os
 import re
@@ -19,6 +19,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HDR = os.path.join(HERE, '..', 'src', 'drivers', 'board', 'BoardDesc.h')
+BOARD_F_WS = 0x08
 NAMES = {1: 'MURM1', 2: 'MURM2', 3: 'PICO_PC', 4: 'PICO_DV', 5: 'ZERO2', 6: 'PICO_PC2'}
 
 
@@ -65,12 +66,23 @@ def main():
         raise SystemExit(__doc__)
     uni, boards = sys.argv[1], sys.argv[2:]
     names = fields()
-    t_addr, t_size = sym(uni, 's_boards')
     n = len(names)
-    if t_size % n:
-        raise SystemExit('s_boards is %d bytes, not a multiple of board_desc_t (%d): header and ELF differ' % (t_size, n))
-    table = read(uni, t_addr, t_size)
-    rows = {table[i + names.index('id')]: table[i:i + n] for i in range(0, t_size, n)}
+    rows = {}
+    # s_boards: the plain / stock-W rows; s_boards_ws (UVp2w): the Waveshare module's,
+    # told apart by BOARD_F_WS in flags (a *p2ws image carries it too).
+    for tname in ('s_boards', 's_boards_ws'):
+        try:
+            t_addr, t_size = sym(uni, tname)
+        except SystemExit:
+            if tname == 's_boards':
+                raise
+            continue
+        if t_size % n:
+            raise SystemExit('%s is %d bytes, not a multiple of board_desc_t (%d): header and ELF differ' % (tname, t_size, n))
+        table = read(uni, t_addr, t_size)
+        for i in range(0, t_size, n):
+            r = table[i:i + n]
+            rows[(r[names.index('id')], bool(r[names.index('flags')] & BOARD_F_WS))] = r
     bad = 0
     for elf in boards:
         g_addr, g_size = sym(elf, 'g_board')
@@ -78,7 +90,7 @@ def main():
             raise SystemExit('%s: g_board is %d bytes, board_desc_t %d: rebuild it' % (elf, g_size, n))
         g = read(elf, g_addr, n)
         bid = g[names.index('id')]
-        row = rows.get(bid)
+        row = rows.get((bid, bool(g[names.index('flags')] & BOARD_F_WS)))
         tag = '%s (%s)' % (os.path.basename(elf), NAMES.get(bid, bid))
         if row is None:
             print('%s: no row in the universal table' % tag)

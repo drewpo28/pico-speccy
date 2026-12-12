@@ -89,7 +89,7 @@ every `#if`. A new pin: add the define in board-pins.cmake, a field + its `#ifde
 BoardDesc.h/.c, and read `g_board.<field>` in code. Keep it in SCRATCH_X and non-const.
 Step list and measurements: docs/one-firmware-plan.md.
 
-## Universal image `uni-speccy` (2026-12-12; bc12192d hw-confirmed 2026-12-12 on m1p2, m2p2, DVp2: SD autodetect, no-card boot from the saved block on DVp2; PCp2 and z0p2 NOT hw-tested)
+## Universal image `UVp2-speccy` (was `uni-speccy`) (2026-12-12; bc12192d hw-confirmed 2026-12-12 on m1p2, m2p2, DVp2: SD autodetect, no-card boot from the saved block on DVp2; PCp2 and z0p2 NOT hw-tested)
 
 `-DUNIVERSAL=ON` / `build_all.sh UNIVERSAL`: one image for MURM1, MURM2, PICO_PC, PICO_DV,
 ZERO2 (PIO HDMI/VGA, no radio, no HSTX). The board is picked at boot by
@@ -115,6 +115,13 @@ external name in hdmi.c needs a line in hdmi_uni.h + a wrapper in hdmi_uni.c; a 
 read outside hdmi.c must be defined in hdmi_uni.c (a copy's own state is overwritten).
 Outside hdmi.c ask `HDMI_HSTX_RT` (BoardDesc.h), never `HDMI_HSTX`, for a back-end
 difference the universal image must make at runtime. Details: docs/one-firmware-plan.md.
+
+**UVp2w (step 6, 2026-12-12, NOT hw-tested):** the universal image for the stock W module
+(Pico 2 W 4 MB / Pico Plus 2 W 16 MB) on MURM1/MURM2/PICO_PC/PICO_DV, `build_all.sh UNIVERSAL_W`.
+Rows = the *p2w pins (`BOARD_UNIVERSAL_W`: no LED/GP29 AY clock, no ZERO2), config dirs
+*p2w. Waveshare module (step 6b, same day; detection hw-confirmed on m2p2ws + DVp2ws 2026-12-12, WiFi/audio on UVp2w NOT hw-tested): found by a bit-banged CYW43 gSPI
+probe (0xFEEDBEAD on GP23-25/29, then GPIO36-39), kept in the board block rsvd[0]; rows
+`s_boards_ws`, dirs *p2ws, radio pins via CYW43_PIN_WL_DYNAMIC. WS LED (GPIO23) not driven. The universal tag is `UVp2` since the same day (was `uni`).
 
 ## GPIO Map (all boards)
 

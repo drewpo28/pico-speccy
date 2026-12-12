@@ -144,6 +144,9 @@ void act_resetHard();
 void act_resetBoard();
 #if BOARD_UNIVERSAL
 void act_board(int32_t id);           // Hardware > Board: pick the carrier, reboot
+#if defined(BOARD_UNIVERSAL_W) && BOARD_UNIVERSAL_W
+void act_boardModule(int32_t m);     // Options > Board: the W module (UVp2w), reboot
+#endif
 #endif
 void act_resetMOS();
 void act_resetFactory();

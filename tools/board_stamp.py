@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Stamp the board into a universal pico-speccy image (uni-speccy-*.uf2 / .bin).
+"""Stamp the board into a universal pico-speccy image (UVp2-speccy-*.uf2 / .bin).
 
 The universal image runs on MURM1, MURM2, PICO_PC, PICO_DV and ZERO2 and picks the
 board at boot (src/drivers/board/BoardSelect.cpp). A stamped board is used as is:
 nothing is probed, no SD card is needed. Without a stamp the firmware autodetects
 the board from the SD card and remembers it.
 
-    tools/board_stamp.py uni-speccy-VGA-HDMI-4MB-1.1.5.uf2 MURM2 -o m2.uf2
+    tools/board_stamp.py UVp2-speccy-VGA-HDMI-4MB-1.1.5.uf2 MURM2 -o m2.uf2
     tools/board_stamp.py image.uf2 --show
     tools/board_stamp.py image.uf2 auto -o plain.uf2      # back to autodetect
 
@@ -68,7 +68,7 @@ def find_block(data, is_uf2):
                 hits.append(i)
             i = data.find(MAGIC, i + 1, off + size)
     if not hits:
-        raise SystemExit('no board block: not a universal (uni-speccy) image')
+        raise SystemExit('no board block: not a universal (UVp2-speccy) image')
     if len(hits) > 1:
         raise SystemExit('board block magic found %d times; refusing to guess' % len(hits))
     return hits[0]

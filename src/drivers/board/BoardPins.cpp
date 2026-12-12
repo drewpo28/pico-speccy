@@ -48,7 +48,9 @@ static const UartPair ZIFI_PAIRS_MURM1[] = {
 static const UartPair ZIFI_PAIRS_MURM2[] = {
     {20, 21, "off: NESPAD"},    // UART1
     {0, 1, ""},                 // UART0
+#if !(defined(BOARD_UNIVERSAL_W) && BOARD_UNIVERSAL_W)   // UVp2w: GP23 = WL_REG_ON (as MURM2_W)
     {22, 23, "off: MIDI/WAV"},  // UART1
+#endif
     {26, 27, "off: NESPAD"},    // UART1
     {38, 39, ""},               // UART1 (RP2350B only)
 };
@@ -69,10 +71,40 @@ static const UartPair ZIFI_PAIRS_ZERO2[] = {
     {20, 21, "off: PCM DAC"},   // UART1
     {22, 23, "off: MIDI"},      // UART1
 };
+#if defined(BOARD_UNIVERSAL_W) && BOARD_UNIVERSAL_W
+// UVp2w on the Waveshare module: as MURM1_WS / MURM2_WS below (GPIO38/39 = the radio,
+// the GP26/27 header positions = GPIO40/41). PICO_PC and PICO_DV keep their lists.
+static const UartPair ZIFI_PAIRS_MURM1_WS[] = {
+    {16, 17, "off: NESPAD"},    // UART0
+    {14, 15, "off: NESPAD"},    // UART0
+    {40, 41, "off: audio"},     // UART1
+};
+static const UartPair ZIFI_PAIRS_MURM2_WS[] = {
+    {0, 1, ""},                 // UART0 (free)
+    {20, 21, "off: NESPAD"},    // UART1
+    {22, 23, "off: MIDI/WAV"},  // UART1
+};
+#endif
 #define ZP_PICK(b) case BOARD_ID_##b: if (n) *n = (int)(sizeof(ZIFI_PAIRS_##b) / sizeof(UartPair)); return ZIFI_PAIRS_##b;
 static const UartPair* zifi_pairs(int* n) {
+#if defined(BOARD_UNIVERSAL_W) && BOARD_UNIVERSAL_W
+    if (BOARD_IS_WS()) {
+        switch (g_board.id) {
+        case BOARD_ID_MURM1:
+            if (n) *n = (int)(sizeof(ZIFI_PAIRS_MURM1_WS) / sizeof(UartPair));
+            return ZIFI_PAIRS_MURM1_WS;
+        case BOARD_ID_MURM2:
+            if (n) *n = (int)(sizeof(ZIFI_PAIRS_MURM2_WS) / sizeof(UartPair));
+            return ZIFI_PAIRS_MURM2_WS;
+        default: break;
+        }
+    }
+#endif
     switch (g_board.id) {
-    ZP_PICK(MURM1) ZP_PICK(PICO_PC) ZP_PICK(PICO_DV) ZP_PICK(ZERO2)
+    ZP_PICK(MURM1) ZP_PICK(PICO_PC) ZP_PICK(PICO_DV)
+#if !(defined(BOARD_UNIVERSAL_W) && BOARD_UNIVERSAL_W)
+    ZP_PICK(ZERO2)
+#endif
     default: ZP_PICK(MURM2)
     }
 }

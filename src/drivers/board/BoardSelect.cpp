@@ -26,6 +26,15 @@
 // CS is low: no two sets share both (MURM2 and PICO_PC share SCK, their CS differ).
 // The ZERO2 set (GPIO 30..43) is probed on an RP2350B only.
 //
+// UVp2w (BOARD_UNIVERSAL_W) first finds the W MODULE, before the board: the radio
+// answers its gSPI test register (0xFEEDBEAD) on the stock layout's pins (GP23/24/25/29:
+// Pico 2 W, Pimoroni Pico Plus 2 W) or on the Waveshare RP2350B-Plus-W's (GPIO36-39).
+// The module is part of the Pico, as is the flash holding the board block, so once
+// found it is kept in the block (rsvd[0]) and never probed again until the block is
+// cleared (a new UF2, "Autodetect" in the menu). The stock pins go first: on the
+// Waveshare module GP23 is only its LED, while on a Pico Plus 2 W GPIO36-39 are
+// header pins a carrier might use.
+//
 // NOT hw-tested (2026-12-12).
 
 #include "BoardDesc.h"
@@ -73,6 +82,14 @@ static uint32_t bb_check(uint8_t id, uint8_t source) {
 }
 
 // Read through a volatile pointer: the compiler would fold the const initialiser.
+// The module byte (UVp2w; 0xFF elsewhere and when unknown), outside bb_check so the
+// block format stays what UVp2 and tools/board_stamp.py write.
+static unsigned bb_module(void) {
+    const volatile board_block_t* bb = (const volatile board_block_t*)&g_board_block.b;
+    if (bb->magic0 != BB_MAGIC0 || bb->magic1 != BB_MAGIC1) return 0xFF;
+    return bb->rsvd[0];
+}
+
 static bool bb_read(unsigned* id, unsigned* source) {
     const volatile board_block_t* bb = (const volatile board_block_t*)&g_board_block.b;
     if (bb->magic0 != BB_MAGIC0 || bb->magic1 != BB_MAGIC1) return false;
@@ -83,6 +100,8 @@ static bool bb_read(unsigned* id, unsigned* source) {
     return true;
 }
 
+static unsigned s_module_byte = 0xFF;   // what bb_write keeps in rsvd[0]
+
 // Cold boot only: boot clock, boot2's flash timing, nothing on core1, no video.
 static void bb_write(unsigned id, unsigned source) {
     // On the stack: this runs once, at the top of main(), with the 8 KB core0 stack
@@ -92,7 +111,8 @@ static void bb_write(unsigned id, unsigned source) {
     blk.magic1 = BB_MAGIC1;
     blk.id = (uint8_t)id;
     blk.source = (uint8_t)source;
-    blk.rsvd[0] = blk.rsvd[1] = 0xFF;
+    blk.rsvd[0] = (uint8_t)s_module_byte;
+    blk.rsvd[1] = 0xFF;
     blk.check = bb_check(blk.id, blk.source);
     uint8_t page[FLASH_PAGE_SIZE];
     memset(page, 0xFF, sizeof page);
@@ -199,6 +219,124 @@ static unsigned board_detect(unsigned first) {
     return found;
 }
 
+#if defined(BOARD_UNIVERSAL_W) && BOARD_UNIVERSAL_W
+// ── which W module: the CYW43439's gSPI test register ───────────────────────
+// After WL_REG_ON rises the chip boots in 16-bit word mode and answers a read of F0
+// register 0x14 with 0xFEEDBEAD (the SDK's read_reg_u32_swap: the command goes out
+// low half first, the reply comes back the same way). Bit-banged slowly on plain GPIO:
+// data out while the clock is low, the chip drives on the falling edge, we sample just
+// before the next rising one (and once more while high, in case it is the other edge).
+struct radio_pins { uint8_t on, data, cs, clk; };
+
+// Diagnostics for Hardware Info: the last raw reply of each pin set and how the module
+// was chosen (board_module_info()).
+static uint32_t s_probe_lo, s_probe_hi;
+static uint32_t s_raw[2][2];            // [W, WS][lo, hi]
+static uint8_t  s_tries[2];             // reads made; 0 = not probed
+static uint8_t  s_how = 0;              // MOD_HOW_*
+#define MOD_HOW_DEFAULT 0               // nothing answered: stock, not saved
+#define MOD_HOW_SAVED   1               // from the board block
+#define MOD_HOW_PROBED  2               // the radio answered this boot
+#define MOD_HOW_MENU    3               // picked in the menu
+
+static uint32_t rot16(uint32_t v) { return (v << 16) | (v >> 16); }
+
+static bool radio_feedbead(const radio_pins& p) {
+    const uint32_t cmd = (1u << 30) | (0x14u << 11) | 4u;    // read, incr, F0, 0x14, 4 B
+    const uint32_t out = rot16(cmd);
+    gpio_put(p.cs, 0);
+    busy_wait_us(2);
+    gpio_set_dir(p.data, GPIO_OUT);
+    for (int b = 31; b >= 0; b--) {
+        gpio_put(p.data, (out >> b) & 1);
+        busy_wait_us(2);
+        gpio_put(p.clk, 1);
+        busy_wait_us(2);
+        gpio_put(p.clk, 0);
+    }
+    gpio_set_dir(p.data, GPIO_IN);
+    uint32_t lo = 0, hi = 0;
+    for (int b = 0; b < 32; b++) {
+        busy_wait_us(2);
+        lo = (lo << 1) | (gpio_get(p.data) ? 1u : 0u);
+        gpio_put(p.clk, 1);
+        busy_wait_us(2);
+        hi = (hi << 1) | (gpio_get(p.data) ? 1u : 0u);
+        gpio_put(p.clk, 0);
+    }
+    gpio_put(p.cs, 1);
+    busy_wait_us(2);
+    s_probe_lo = lo;
+    s_probe_hi = hi;
+    const uint32_t want = 0xFEEDBEADu;
+    return rot16(lo) == want || rot16(hi) == want || lo == want || hi == want;
+}
+
+static bool radio_probe(const radio_pins& p, unsigned set) {
+    const uint8_t pins[4] = { p.on, p.data, p.cs, p.clk };
+    for (unsigned k = 0; k < 4; k++) {
+        gpio_init(pins[k]);
+        gpio_set_dir(pins[k], GPIO_OUT);
+    }
+    gpio_put(p.cs, 1);
+    gpio_put(p.clk, 0);
+    gpio_put(p.data, 0);
+    gpio_set_pulls(p.data, false, true);   // as the SDK's bus driver: pull-down on DATA
+    gpio_put(p.on, 0);
+    busy_wait_ms(20);
+    gpio_put(p.on, 1);
+    // The SDK waits 250 ms and then polls; poll from 50 ms on and stop at the answer.
+    busy_wait_ms(50);
+    bool ok = false;
+    int t = 0;
+    for (; t < 60 && !ok; t++) {           // up to ~0.7 s after power-on
+        ok = radio_feedbead(p);
+        if (!ok) busy_wait_ms(10);
+    }
+    s_raw[set][0] = s_probe_lo;
+    s_raw[set][1] = s_probe_hi;
+    s_tries[set] = (uint8_t)t;
+    gpio_put(p.on, 0);                     // radio off again: cyw43_arch_init resets it
+    for (unsigned k = 0; k < 4; k++) {
+        gpio_deinit(pins[k]);
+        gpio_set_pulls(pins[k], false, true);
+    }
+    return ok;
+}
+
+static unsigned module_detect(void) {
+    static const radio_pins w  = { 23, 24, 25, 29 };
+    static const radio_pins ws = { 36, 37, 38, 39 };
+    if (radio_probe(w, 0)) return BOARD_MODULE_W;
+    if (!chip_is_rp2350a() && radio_probe(ws, 1)) return BOARD_MODULE_WS;
+    return 0xFF;
+}
+
+// A module picked in the menu, across the reboot (as board_choose()).
+#define PENDING_MOD_MAGIC 0x4D445043u   // "CPDM"
+static board_pending_t __uninitialized_ram(s_pending_mod);
+
+int board_choose_module(unsigned m) {
+    if (m != BOARD_MODULE_W && m != BOARD_MODULE_WS && m != 0xFF) return 0;
+    s_pending_mod.id = m;
+    s_pending_mod.check = ~(m ^ PENDING_MOD_MAGIC);
+    s_pending_mod.magic = PENDING_MOD_MAGIC;
+    return 1;
+}
+
+unsigned board_module_source(void) { return s_how; }
+
+void board_module_info(char* buf, unsigned size) {
+    static const char* const how[] = { "default", "saved", "radio probe", "menu" };
+    int n = snprintf(buf, size, "%s (%s)", board_module() == BOARD_MODULE_WS ? "Waveshare" : "stock W",
+                     how[s_how & 3]);
+    for (unsigned k = 0; k < 2 && n > 0 && (unsigned)n < size; k++)
+        if (s_tries[k])
+            n += snprintf(buf + n, size - n, "\n Radio probe %-2s : %08lX/%08lX x%u", k ? "WS" : "W",
+                          (unsigned long)s_raw[k][0], (unsigned long)s_raw[k][1], (unsigned)s_tries[k]);
+}
+#endif
+
 // ── config paths with the board's own tag (FileUtils.h) ──────────────────────
 #define CFG_ROOT "/.config/pico-speccy"
 static char s_dir_board[64], s_storage_nvs[80], s_dir_anyver[48], s_dir_profiles[64];
@@ -222,6 +360,37 @@ unsigned board_source(void) { return s_source; }
 
 void board_select(int warm) {
     unsigned id = BOARD_ID_NONE, src = BOARD_SRC_NONE;
+#if defined(BOARD_UNIVERSAL_W) && BOARD_UNIVERSAL_W
+    // The module first: it picks the row table every board_table_row() below reads.
+    // Unknown and no radio answering: the stock layout, not saved (probed next boot).
+    {
+        unsigned m = bb_module();
+        bool write = false;
+        s_how = (m == BOARD_MODULE_W || m == BOARD_MODULE_WS) ? MOD_HOW_SAVED : MOD_HOW_DEFAULT;
+        if (!warm && s_pending_mod.magic == PENDING_MOD_MAGIC &&
+            s_pending_mod.check == ~(s_pending_mod.id ^ PENDING_MOD_MAGIC)) {
+            m = s_pending_mod.id;              // W, WS, or 0xFF = probe again
+            s_how = MOD_HOW_MENU;
+            write = true;
+        }
+        s_pending_mod.magic = 0;
+        if (m != BOARD_MODULE_W && m != BOARD_MODULE_WS && !warm) {
+            m = module_detect();
+            s_how = (m != 0xFF) ? MOD_HOW_PROBED : MOD_HOW_DEFAULT;
+            write = write || m != 0xFF;
+        }
+        if (write) {
+            {
+                s_module_byte = m;
+                unsigned bid = BOARD_ID_NONE, bsrc = BOARD_SRC_NONE;
+                if (!bb_read(&bid, &bsrc)) { bid = BOARD_ID_NONE; bsrc = BOARD_SRC_NONE; }
+                bb_write(bid, bsrc);       // keep the board part as it was
+            }
+        }
+        if (m == BOARD_MODULE_W || m == BOARD_MODULE_WS) s_module_byte = m;
+        board_set_module(m == BOARD_MODULE_WS ? BOARD_MODULE_WS : BOARD_MODULE_W);
+    }
+#endif
     const bool have = bb_read(&id, &src);
     if (!have) { id = BOARD_ID_NONE; src = BOARD_SRC_NONE; }
 
@@ -230,7 +399,8 @@ void board_select(int warm) {
         const unsigned want = s_pending.id;
         s_pending.magic = 0;
         if (want == BOARD_ID_NONE) {           // "autodetect": forget the block
-            if (have) bb_write(BOARD_ID_NONE, BOARD_SRC_NONE);
+            s_module_byte = 0xFF;              // ...the module too: probed next boot
+            if (have || bb_module() != 0xFF) bb_write(BOARD_ID_NONE, BOARD_SRC_NONE);
             id = BOARD_ID_NONE; src = BOARD_SRC_NONE;
         } else if (board_table_row(want)) {
             if (!have || id != want || src != BOARD_SRC_MENU) bb_write(want, BOARD_SRC_MENU);

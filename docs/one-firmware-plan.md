@@ -157,7 +157,7 @@ the same board it was. 234 uses of 45 pin macros in 20 files now read `g_board.*
 ## Steps 2-4 done: the universal image v1 (2026-12-12; hw-confirmed on m1p2, m2p2, DVp2 2026-12-12, PCp2/z0p2 NOT hw-tested)
 
 `-DUNIVERSAL=ON` (cmake/options.cmake; `build_all.sh UNIVERSAL`, not part of "all" yet)
-builds `uni-speccy-VGA-HDMI-{4,16}MB-<ver>.uf2`: ONE image for **MURM1, MURM2, PICO_PC,
+builds `UVp2-speccy-VGA-HDMI-{4,16}MB-<ver>.uf2 (tag "uni" until 2026-12-12)`: ONE image for **MURM1, MURM2, PICO_PC,
 PICO_DV and ZERO2**, PIO HDMI/VGA on all five. Out of v1, still their own images: PICO_PC2
 (HSTX-mandatory lane order), the W/WS radio boards, TFT/SOFTTV, z0p2 PIOUSB, and the HSTX
 back-end (m2p2/PCp2 keep their HSTX images; on the universal image they run PIO HDMI, as
@@ -308,5 +308,63 @@ dma_handler_VGA / vga_lpal_row call only RAM. Per-board images (DVp2, m2p2 HSTX
 disassembly: only the `Config::bigModeClockOk*` rename). Host build OK.
 
 The "Board" menu row moved from Devices (kHardware) to Options (kOptions), first row.
-Hardware Info (Alt+F1) "Firmware" line: `<board tag> uni / HDMI|VGA (PIO|HSTX) [v...]`,
-e.g. `m2p2 uni / HDMI (HSTX)` (hw-ok m2p2 2026-12-12); `?` when no board is detected.
+Hardware Info (Alt+F1) "Firmware" line: `<board tag> UVp2 / HDMI|VGA (PIO|HSTX) [v...]`,
+e.g. `m2p2 UVp2 / HDMI (HSTX)` (hw-ok m2p2 2026-12-12); `?` when no board is detected.
+
+## Step 6: UVp2w, the universal image for the stock W module (2026-12-12, NOT hw-tested)
+
+Image tag rename the same day: the universal image is `UVp2-speccy-*` (was `uni-speccy`),
+the W one `UVp2w-speccy-*` (`build_all.sh UNIVERSAL_W`, `-DUNIVERSAL_W=ON`, which sets
+UNIVERSAL + PICOSPECCY_WIFI). Owner's choice (2026-12-12): W stays a separate universal
+image instead of squeezing the radio (+441 KB) into the 4 MB UVp2, which has ~8 KB left.
+
+- **Boards**: MURM1, MURM2, PICO_PC, PICO_DV with a Raspberry Pi Pico 2 W (4 MB image) or a
+  Pimoroni Pico Plus 2 W (16 MB image), i.e. the stock W layout, radio on GP23/24/25/29.
+  ZERO2 takes no module and is not in the table (menu row hidden). The Waveshare
+  RP2350B-Plus-W (`*_WS`) joined the same day, see "Step 6b".
+- **What differs from UVp2** (`BOARD_UNIVERSAL_W`): board rows with `led` and `clk_ay2`
+  = none (`W_LED`/`W_AY2` in BoardDesc.c, = W_LED_PIN / W_AY_CLK2), `PICO_DEFAULT_LED_PIN=255`
+  (the LED is the radio's WL_GPIO0, as on *p2w), config dir tags `m1p2w/m2p2w/PCp2w/DVp2w`
+  (settings shared with the per-board W images), MURM2's ZiFi list without {22,23}
+  (GP23 = WL_REG_ON, as MURM2_W). Board header `picospeccy_rp2350_w`; the 4 MB image is
+  PSRAMROMS_ABSENT like the per-board 4 MB *p2w (no GMX/ATM/TS-Conf/SAM/NeoGS/player).
+- Autodetect is unchanged: no SD candidate pin of the four carriers is a radio pin.
+
+Numbers (4 MB): flash end 0x103b3000 (~300 KB free), SRAM `end` 0x2004c0d8 = UVp2 + 8.9 KB
+(the WiFi/BT .bss).
+Per-board 4 MB *p2w (same day): `end` 0x2004a7c8 (m2p2w HSTX) .. 0x2004bc9c (DVp2w), so
+UVp2w is +1.1 KB over the largest; flash +36 KB over m1p2w. `board_table_check.py`: all
+four rows equal the m1p2w/m2p2w/PCp2w/DVp2w images' g_board (55 fields). The 16 MB UVp2w
+builds too (end 0x2004c0d4). UVp2 4 MB after the rename: unchanged (end 0x20049e00).
+
+### Step 6b: the Waveshare module in UVp2w (2026-12-12; module detection hw-confirmed on m2p2ws and DVp2ws 2026-12-12, owner)
+
+UVp2w also runs on the Waveshare RP2350B-Plus-W (radio GPIO36-39, LED GPIO23, header
+GP26/27/28 = GPIO40/41/42), in both the 4 and the 16 MB image (the module is 16 MB; a 4 MB
+image runs on it too).
+
+- **Which module** (BoardSelect.cpp, before the board): bit-banged gSPI read of the
+  CYW43439 test register F0:0x14 (0xFEEDBEAD, the SDK's `read_reg_u32_swap` framing),
+  stock pins GP23/24/25/29 first, then GPIO36-39 (RP2350B only). The result is kept in
+  the board block's `rsvd[0]` (outside `bb_check`, so the block format is unchanged);
+  it is never probed again until the block goes (new UF2, menu "Autodetect"). Nothing
+  answering = stock layout, not saved. Cost: ~70 ms on the first boot of a stock W,
+  ~+400 ms on a Waveshare (the stock pins time out first).
+- **Rows**: `s_boards_ws[]` (BoardDesc.c), the *p2ws pins; `board_table_row()` and
+  `board_tag()` (dirs `m1p2ws/...`) follow `board_set_module()`. Per-board images now
+  carry `BOARD_F_WS` in `g_board.flags` on the WS targets (for the table check).
+- **Radio pins**: `CYW43_PIN_WL_DYNAMIC=1`; WifiNet::init hands GPIO36-39 to
+  `cyw43_set_pins_wl()` on a Waveshare module. The PIO blocks already follow the pins
+  at runtime (WifiNet radio base, I2S in pwm_audio/audio.c, nespad_begin), so
+  I2S_PIO/NESPAD_PIO of the per-board WS images are not needed.
+- **ZiFi**: MURM1/MURM2 get the *_WS pair lists on the Waveshare module.
+- **Checks**: `board_table_check.py` on the UVp2w 16 MB ELF: all 8 rows (m1p2w, m2p2w,
+  PCp2w, DVp2w 4 MB; m1p2ws, m2p2ws, PCp2ws, DVp2ws 16 MB) equal, 55 fields each (the tool
+  now reads `s_boards_ws` too). SRAM `end` +28 B over step 6 (0x2004c0f4), flash +4 KB.
+  `cyw43_get_pin_wl` (flash) is called only from flash code (WifiNet, cyw43 init/irq).
+- **Override + diagnostics**: Options > Board has "Module: autodetect / Pico 2 W / Waveshare"
+  (`board_choose_module`, parked across the reboot like `board_choose`); Hardware Info
+  shows "W module" (which, and how: default / saved / radio probe / menu) and "Radio
+  probe W/WS" (raw lo/hi reply words and the number of reads).
+- **Known gap**: the WS LED (GPIO23) is not driven: UVp2w compiles the LED code for the
+  radio's WL_GPIO0 (PICO_DEFAULT_LED_PIN=255), as the stock W needs.

@@ -6420,7 +6420,7 @@ static void buildHWInfoText() {
             // The back-end is picked per board at boot too (MURM2/PICO_PC: HSTX), so it
             // is named here as a per-board image's +HSTX variant tag would.
             // The board's own tag (m2p2, DVp2...) as its per-board image prints it,
-            // then "uni" so the universal image is still told apart.
+            // then the image tag (UVp2) so the universal image is still told apart.
             " Firmware       : %s %s / %s (%s)%s [v%s]\n", g_board.id == BOARD_ID_NONE ? "?" : board_tag(g_board.id), CONFIG_BOARD_TAG,
             SELECT_VGA ? "VGA" : "HDMI",
             (SELECT_VGA ? VGA_HSTX_RT : HDMI_HSTX_RT == 2) ? "HSTX" : "PIO",
@@ -6428,6 +6428,13 @@ static void buildHWInfoText() {
 #else
             " Firmware       : %s / %s%s [v%s]\n", CONFIG_BOARD_TAG,
             SELECT_VGA ? "VGA" : "HDMI", PICO_BUILD_VARIANT_TAG, PORT_VERSION);
+#endif
+#if defined(BOARD_UNIVERSAL_W) && BOARD_UNIVERSAL_W
+        {   // which W module, how it was found, the radio probe's raw replies
+            char mi[160];
+            board_module_info(mi, sizeof mi);
+            pos += snprintf(hwtext + pos, OSD_INFO_BUF_SZ - pos, " W module       : %s\n", mi);
+        }
 #endif
     }
 #else

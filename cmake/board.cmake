@@ -8,6 +8,11 @@
 # Two module layouts (cmake/options.cmake): *_W = stock Pico 2 W / Pimoroni Pico
 # Plus 2 W (radio GP23/24/25/29), *_WS = Waveshare RP2350B-Plus-W (radio GPIO36-39);
 # PICOSPECCY_WIFI_WS tells them apart everywhere below.
+if(UNIVERSAL_W)
+    # UVp2w: the universal image with the stock W module's radio (cmake/options.cmake).
+    set(UNIVERSAL ON)
+    set(PICOSPECCY_WIFI ON)
+endif()
 if(MURM_W OR MURM_WS)
     set(MURM ON)
 endif()
@@ -48,7 +53,8 @@ if(MURM_W OR MURM2_W OR PICO_DV_W OR PICO_PC_W OR PICOSPECCY_WIFI_WS)
 endif()
 
 if(UNIVERSAL)
-    if(MURM OR MURM2 OR PICO_PC OR PICO_DV OR ZERO2 OR PICO_PC2 OR PICOSPECCY_WIFI)
+    if(MURM OR MURM2 OR PICO_PC OR PICO_DV OR ZERO2 OR PICO_PC2 OR PICOSPECCY_WIFI_WS
+       OR (PICOSPECCY_WIFI AND NOT UNIVERSAL_W))
         message(FATAL_ERROR "UNIVERSAL is a board of its own: drop the other board options.")
     endif()
     if(TFT OR ILI9341 OR TV OR SOFTTV)
@@ -224,7 +230,11 @@ ELSEIF(UNIVERSAL)
     # sources use board_config_tag() (BoardDesc.h), not CONFIG_BOARD_TAG, for paths.
     # BUTTER_PSRAM_PINS here only switches BUTTER_PSRAM on; the probe list itself
     # comes from the board table (BoardDesc.c).
-    set(BOARD_TAG "uni")
+    if(UNIVERSAL_W)
+        set(BOARD_TAG "UVp2w")
+    else()
+        set(BOARD_TAG "UVp2")
+    endif()
     set (BUTTER_PSRAM_PINS 47)
 ELSE()
     set(BOARD_TAG "m1p2")

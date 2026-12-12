@@ -79,9 +79,18 @@ IF(UNIVERSAL)
         PORT_VERSION="${PORT_VERSION}" PORT_VERSION_LEN=${PORT_VERSION_LEN}
         CPU_MHZ=${CPU_MHZ}
         BOARD_UNIVERSAL=1
-        # 25 on four of the five; ZERO2 has none (g_board.led = 255, board_has_led()).
-        PICO_DEFAULT_LED_PIN=25
     )
+    if(UNIVERSAL_W)
+        # UVp2w: GP23/24/25/29 are the radio's; the LED is its WL_GPIO0 (W_LED_PIN).
+        target_compile_definitions(${PROJECT_NAME} PRIVATE
+            BOARD_UNIVERSAL_W=1 PICO_DEFAULT_LED_PIN=255
+            # the radio pins are the module's: stock (board header) or Waveshare,
+            # set at boot (WifiNet.cpp, cyw43_set_pins_wl)
+            CYW43_PIN_WL_DYNAMIC=1)
+    else()
+        # 25 on four of the five; ZERO2 has none (g_board.led = 255, board_has_led()).
+        target_compile_definitions(${PROJECT_NAME} PRIVATE PICO_DEFAULT_LED_PIN=25)
+    endif()
 ELSEIF(MURM2)
     target_compile_definitions(${PROJECT_NAME} PRIVATE
         PORT_VERSION="${PORT_VERSION}" PORT_VERSION_LEN=${PORT_VERSION_LEN}

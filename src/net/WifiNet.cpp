@@ -109,6 +109,25 @@ bool init() {
     // Stock Pico 2 W / Pico Plus 2 W (*_W): the radio is on GP23-25/29, base 0 — the
     // default every block already has, so nothing is re-based and the SDK takes any
     // block with room.
+#if defined(BOARD_UNIVERSAL_W) && BOARD_UNIVERSAL_W && CYW43_PIN_WL_DYNAMIC
+    // UVp2w: the board header carries the stock layout's pins; on the Waveshare
+    // module (BoardSelect.cpp found it) hand the driver GPIO36-39 instead. Once per
+    // boot: cyw43_set_pins_wl refuses once the bus is up (and the radio is never
+    // re-initialised within a session).
+    static bool s_pinsSet = false;
+    if (!s_pinsSet && BOARD_IS_WS()) {
+        uint ws[CYW43_PIN_INDEX_WL_COUNT];
+        ws[CYW43_PIN_INDEX_WL_REG_ON]    = 36;
+        ws[CYW43_PIN_INDEX_WL_DATA_OUT]  = 37;
+        ws[CYW43_PIN_INDEX_WL_DATA_IN]   = 37;
+        ws[CYW43_PIN_INDEX_WL_HOST_WAKE] = 37;
+        ws[CYW43_PIN_INDEX_WL_CLOCK]     = 39;
+        ws[CYW43_PIN_INDEX_WL_CS]        = 38;
+        const int prc = cyw43_set_pins_wl(ws);
+        Debug::log("WiFi: Waveshare module, radio pins 36-39 rc=%d", prc);
+    }
+    s_pinsSet = true;
+#endif
     const uint radioMax = CYW43_PIN_WL_CLOCK > CYW43_PIN_WL_CS ? CYW43_PIN_WL_CLOCK : CYW43_PIN_WL_CS;
     const uint radioBase = (radioMax >= 32u) ? 16u : 0u;
     PIO aux = BoardPins::auxPio();

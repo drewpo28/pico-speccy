@@ -1547,7 +1547,14 @@ static const Node kBoard[] = {
     NM_ACTION_ARG("Murmulator 2.0",        act_board, BOARD_ID_MURM2,   nullptr),
     NM_ACTION_ARG("Olimex PICO-PC",        act_board, BOARD_ID_PICO_PC, nullptr),
     NM_ACTION_ARG("Pimoroni Pico DV",      act_board, BOARD_ID_PICO_DV, nullptr),
+#if !(defined(BOARD_UNIVERSAL_W) && BOARD_UNIVERSAL_W)   // UVp2w: ZERO2 takes no W module
     NM_ACTION_ARG("Waveshare RP2350-PiZero", act_board, BOARD_ID_ZERO2, nullptr),
+#else
+    // the W module: the radio probe's pick, overridable
+    NM_ACTION_ARG("Module: autodetect (radio)", act_boardModule, 0xFF,             nullptr),
+    NM_ACTION_ARG("Module: Pico 2 W / Plus 2 W", act_boardModule, BOARD_MODULE_W,  nullptr),
+    NM_ACTION_ARG("Module: Waveshare B-Plus-W", act_boardModule, BOARD_MODULE_WS,  nullptr),
+#endif
 };
 #endif
 static const Node kHardware[] = {
