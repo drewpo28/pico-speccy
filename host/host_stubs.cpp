@@ -131,6 +131,9 @@ void usb_kbd_resync_stats(unsigned* inst, unsigned* flags, unsigned* fixes,
     *inst = *flags = *fixes = *unproven = *stale = *demoted = 0;
 }
 bool usb_keyboard_mounted(void) { return true; }   // the SDL keyboard is always there
+// The factory-reset probe's GET_REPORT of a USB keyboard: no USB host here, so
+// "not answering" (-1); the held key is read from the SDL keyboard instead.
+int usb_kbd_boot_snapshot(uint8_t out[8]) { (void)out; return -1; }
 }
 
 // The physical keyboard is read through the SDL front end (host_main.cpp), which
