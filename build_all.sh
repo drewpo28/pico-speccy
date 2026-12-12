@@ -31,9 +31,11 @@ Env vars: BUILD_TYPE, MAX_PARALLEL, JOBS_PER_BUILD, CMAKE_GENERATOR,
           FLASH_TYPES ("4 16" = both flash types, the default; "4" or "16" = one)
 Targets:  MURM MURM2 PICO_PC PICO_DV ZERO2 PICO_PC2 MURM_W MURM2_W PICO_DV_W PICO_PC_W MURM_WS MURM2_WS PICO_DV_WS PICO_PC_WS (default: all)
           HOST = the SDL2 PC build in build-all/host (not part of "all")
-          UNIVERSAL_W = the same for the stock Pico 2 W module (UVp2w-speccy-*)
           UNIVERSAL = one image for MURM/MURM2/PICO_PC/PICO_DV/ZERO2, board picked at
-                      boot (UVp2-speccy-*, not part of "all" until hw-tested)
+                      boot (UVp2-speccy-*, not part of "all")
+          UNIVERSAL_W = the same for the W / WS modules on MURM/MURM2/PICO_PC/PICO_DV
+                      (UVp2w-speccy-*, not part of "all")
+          UNI = both universal targets, every flash type: $0 UNI
 EOF
             exit 0 ;;
         *) POSITIONAL+=("$1"); shift ;;
@@ -155,10 +157,12 @@ FW_TARGETS=""
 for T in $TARGETS; do
     if [ "$T" = "HOST" ]; then
         BUILD_HOST=true
+    elif [ "$T" = "UNI" ]; then
+        FW_TARGETS="$FW_TARGETS UNIVERSAL UNIVERSAL_W"
     elif [[ " $ALL_TARGETS UNIVERSAL UNIVERSAL_W " == *" $T "* ]]; then
         FW_TARGETS="$FW_TARGETS $T"
     else
-        echo "Error: unknown target '$T' (known: $ALL_TARGETS UNIVERSAL UNIVERSAL_W HOST)"
+        echo "Error: unknown target '$T' (known: $ALL_TARGETS UNIVERSAL UNIVERSAL_W UNI HOST)"
         exit 1
     fi
 done

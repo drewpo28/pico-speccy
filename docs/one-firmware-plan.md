@@ -371,3 +371,41 @@ image runs on it too).
   `BOARD_LED_OK()` on `g_board.led`: GPIO23 on the Waveshare rows, none on the stock-W
   rows (GP23 = WL_REG_ON there), whose LED stays the radio's WL_GPIO0. The boot blink in
   main.cpp now uses `board_led_put` too. SRAM `end` +84 B.
+
+## Step 7 (analysis, 2026-12-12): TFT / SOFTTV in UVp2 with autodetect
+
+Owner's direction: ship only UVp2 4 / 16 MB (plus UVp2w); the TFT (ILI9341, ST7789) and
+SOFTTV images of MURM1/MURM2 would fold into UVp2. Room on 4 MB: drop the Scorpion
+ProfROM set there (`scorpion_prof_rom`, ~225 KB; GMX keeps ProfROM 4.01), which covers
+the TFT + TV code (~20 KB, see "Flash" above) with margin. `build_all.sh UNI` builds
+both universal targets in every flash type (not part of "all").
+
+Can the display be told apart at boot? (Analysis from the pin maps and drivers, NOT
+measured on hardware.)
+
+1. **TFT vs VGA/HDMI: likely yes, passively.** The TFT sits on the display header pins
+   (MURM2: CS 12, RST 14, LED 15, DC 16, DATA 18, CLK 19; MURM1 the same at 6..13).
+   VGA vs HDMI is already a pull-up/pull-down signature on two pins (`testPins(vga_base,
+   +1)` -> `linkVGA01`, pwm_audio.cpp). A TFT module should have its own: RST usually
+   has an external pull-up (reads 1 under the pull-down), the backlight LED pin drives
+   a transistor base (reads 0 under the pull-up), the other inputs are high-Z and
+   follow the pull. VGA is a resistor ladder on all 8 pins, HDMI its pairs. To be
+   confirmed by measurement.
+2. **ILI9341 vs ST7789: maybe, by experiment.** No MISO is wired (write-only SPI), so the
+   ID cannot be read the usual way. ST7789's SDA is bidirectional: send RDDID (0x04),
+   turn DATA into an input, clock a dummy bit + 24 bits; an ST7789 should answer
+   `85 85 52`. Usual ILI9341 SPI modules read through a separate SDO (not connected),
+   so silence on DATA itself points to ILI9341. In the driver the two differ only in
+   the colour order (RGB/BGR) and MADCTL, so a wrong guess is cheap to override in the
+   menu.
+3. **SOFTTV vs VGA: no.** SOFTTV puts composite out through the same VGA resistor ladder
+   on the same pins (`TV_BASE_PIN = VGA_BASE_PIN`); the board is identical, only the
+   cable differs. A TV and a monitor both terminate in 75 ohm, and an empty connector
+   tells nothing. SOFTTV stays a menu choice saved in the config (plus a boot hotkey
+   for the case with no picture to reach the menu).
+
+Proposed first step: a diagnostic image that prints the pull-up / pull-down reading of
+all 8 header pins and the DATA-line RDDID reply, run on MURM1/MURM2 with ILI9341,
+ST7789, SOFTTV, VGA, HDMI and nothing plugged; decide the detection rules from that
+table before restructuring the video side (the display family becomes a boot-time
+choice, like the HDMI PIO/HSTX split of step 5).
