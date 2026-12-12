@@ -36,6 +36,8 @@ Targets:  MURM MURM2 PICO_PC PICO_DV ZERO2 PICO_PC2 MURM_W MURM2_W PICO_DV_W PIC
           UNIVERSAL_W = the same for the W / WS modules on MURM/MURM2/PICO_PC/PICO_DV
                       (UVp2w-speccy-*, not part of "all")
           UNI = both universal targets, every flash type: $0 UNI
+          UNI_TFT_TV = the pre-release set: UNI plus the MURM/MURM2 TFT (ILI9341,
+                      ST7789) and SOFTTV images, without their VGA/HDMI ones
 EOF
             exit 0 ;;
         *) POSITIONAL+=("$1"); shift ;;
@@ -141,6 +143,11 @@ WS_TARGETS="MURM_WS MURM2_WS PICO_DV_WS PICO_PC_WS"
 # keep the -16MB build dir like any non-W 16 MB image.
 ONLY16_TARGETS="PICO_PC2"   # ZERO2 left 2026-11-11: some owners swap its flash for 4 MB
 
+# Targets whose VGA_HDMI / HSTX pair is skipped (only their TFT / SOFTTV / PIOUSB
+# pairs build): UNI_TFT_TV puts MURM and MURM2 here, the universal images cover
+# their VGA/HDMI output.
+NO_MAIN_TARGETS=""
+
 # Parse arguments: pass target names to build specific ones, or nothing for all
 if [ $# -gt 0 ]; then
     TARGETS="$*"
@@ -159,10 +166,13 @@ for T in $TARGETS; do
         BUILD_HOST=true
     elif [ "$T" = "UNI" ]; then
         FW_TARGETS="$FW_TARGETS UNIVERSAL UNIVERSAL_W"
+    elif [ "$T" = "UNI_TFT_TV" ]; then
+        FW_TARGETS="$FW_TARGETS UNIVERSAL UNIVERSAL_W MURM MURM2"
+        NO_MAIN_TARGETS="$NO_MAIN_TARGETS MURM MURM2"
     elif [[ " $ALL_TARGETS UNIVERSAL UNIVERSAL_W " == *" $T "* ]]; then
         FW_TARGETS="$FW_TARGETS $T"
     else
-        echo "Error: unknown target '$T' (known: $ALL_TARGETS UNIVERSAL UNIVERSAL_W UNI HOST)"
+        echo "Error: unknown target '$T' (known: $ALL_TARGETS UNIVERSAL UNIVERSAL_W UNI UNI_TFT_TV HOST)"
         exit 1
     fi
 done
@@ -214,7 +224,9 @@ for TARGET in $TARGETS; do
     BASE_BOARD="${TARGET%_WS}"; BASE_BOARD="${BASE_BOARD%_W}"
     IS_HSTX=false
     for HX_T in $HSTX_TARGETS; do [ "$BASE_BOARD" = "$HX_T" ] && IS_HSTX=true; done
-    if $IS_HSTX; then
+    if [[ " $NO_MAIN_TARGETS " == *" $TARGET "* ]]; then
+        :
+    elif $IS_HSTX; then
         BASE_PAIRS+=("${TARGET}:HSTX")
     else
         BASE_PAIRS+=("${TARGET}:VGA_HDMI")

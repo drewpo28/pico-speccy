@@ -23,6 +23,7 @@ BOARDS = [
     ("PC2p2", "Olimex RP2350pc"),
     ("DVp2", "Pimoroni Pico DV"),
     ("z0p2", "ZERO2"),
+    ("UVp2", "Universal (board picked at boot)"),
 ]
 # display token -> (column label, suffix added to the link label)
 DISPLAYS = {

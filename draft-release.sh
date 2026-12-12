@@ -37,6 +37,7 @@ SKIP_BUILD=false
 PRERELEASE=false
 NOTES_FILE=""
 NEW_VERSION=""
+BUILD_TARGETS=""
 
 usage() {
     cat <<EOF
@@ -49,6 +50,8 @@ Usage: $0 [NEW_VERSION] [--skip-build] [--prerelease] [--notes FILE]
   --prerelease  Publish immediately as a PUBLIC pre-release instead of a
                 draft (tag + source archives are created right away; an
                 unpushed HEAD — e.g. the version-bump commit — is pushed).
+  --targets T   build_all.sh targets (quoted list, e.g. UNI_TFT_TV);
+                default: every per-board image.
   --notes FILE  Release notes file. Default: RELEASE_NOTES.md if present,
                 otherwise GitHub auto-generated notes.
 
@@ -62,6 +65,7 @@ while [ $# -gt 0 ]; do
         --skip-build) SKIP_BUILD=true; shift ;;
         --prerelease) PRERELEASE=true; shift ;;
         --notes)      NOTES_FILE="$2"; shift 2 ;;
+        --targets)    BUILD_TARGETS="$2"; shift 2 ;;
         -h|--help)    usage ;;
         [0-9]*.[0-9]*.[0-9]*) NEW_VERSION="$1"; shift ;;
         *) echo "Unknown argument: $1 (see --help)"; exit 1 ;;
@@ -115,7 +119,8 @@ fi
 if $SKIP_BUILD; then
     echo "Skipping build (reusing firmware/)"
 else
-    ./build_all.sh
+    # shellcheck disable=SC2086 -- a target list, split on purpose
+    ./build_all.sh $BUILD_TARGETS
 fi
 
 # firmware/ must hold exactly this version's uf2s (build_all.sh cleans it,
