@@ -89,7 +89,7 @@ every `#if`. A new pin: add the define in board-pins.cmake, a field + its `#ifde
 BoardDesc.h/.c, and read `g_board.<field>` in code. Keep it in SCRATCH_X and non-const.
 Step list and measurements: docs/one-firmware-plan.md.
 
-## Universal image `uni-speccy` (2026-12-12, NOT hw-tested)
+## Universal image `uni-speccy` (2026-12-12; DVp2: SD autodetect + no-card boot from the saved block hw-confirmed 2026-12-12, other boards NOT hw-tested)
 
 `-DUNIVERSAL=ON` / `build_all.sh UNIVERSAL`: one image for MURM1, MURM2, PICO_PC, PICO_DV,
 ZERO2 (PIO HDMI/VGA, no radio, no HSTX). The board is picked at boot by

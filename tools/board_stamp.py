@@ -40,27 +40,31 @@ def bb_check(bid, src):
 
 
 def payload_views(data, is_uf2):
-    """(offset in file, length) of every flash payload, in file order."""
+    """(offset in file, length, flash address) of every flash payload, in file order.
+    A .bin starts at the flash base, so its flash address is its file offset."""
     if not is_uf2:
-        return [(0, len(data))]
+        return [(0, len(data), 0x10000000)]
     views = []
     for off in range(0, len(data), 512):
         blk = data[off:off + 512]
         if len(blk) < 512:
             break
-        m0, m1, _flags, _addr, size = struct.unpack_from('<IIIII', blk, 0)
+        m0, m1, _flags, addr, size = struct.unpack_from('<IIIII', blk, 0)
         if m0 != UF2_MAGIC0 or m1 != UF2_MAGIC1 or struct.unpack_from('<I', blk, 508)[0] != UF2_MAGIC_END:
             raise SystemExit('not a UF2 file (bad block at offset %d)' % off)
-        views.append((off + 32, size))
+        views.append((off + 32, size, addr))
     return views
 
 
 def find_block(data, is_uf2):
+    # The block owns a 4 KB-aligned sector. The same 8 bytes also turn up in code
+    # literal pools (bb_check/bb_write keep MAGIC0, MAGIC1 side by side), so only a
+    # sector-aligned hit counts.
     hits = []
-    for off, size in payload_views(data, is_uf2):
+    for off, size, addr in payload_views(data, is_uf2):
         i = data.find(MAGIC, off, off + size)
         while i >= 0:
-            if i + 16 <= off + size:
+            if i + 16 <= off + size and (addr + i - off) % 4096 == 0:
                 hits.append(i)
             i = data.find(MAGIC, i + 1, off + size)
     if not hits:
