@@ -1,4 +1,5 @@
 #include <hardware/pwm.h>
+#include "drivers/board/BoardDesc.h"
 #include <pico/multicore.h>
 #include <pico/stdlib.h>
 #include <pico/time.h>
@@ -86,7 +87,7 @@ extern "C" int testPins(uint32_t pin0, uint32_t pin1) {
     /// do not try to test butter psram this way
     if (BoardPins::butterOwnsPin(pin0) || BoardPins::butterOwnsPin(pin1)) return res;
     #if defined(PICO_DEFAULT_LED_PIN) && PICO_DEFAULT_LED_PIN != 255
-    if (pin0 == PICO_DEFAULT_LED_PIN || pin1 == PICO_DEFAULT_LED_PIN) return res; // LED
+    if (pin0 == g_board.led || pin1 == g_board.led) return res; // LED
     #endif
     if (pin0 == 23 || pin1 == 23) return res; // SMPS Power
     if (pin0 == 24 || pin1 == 24) return res; // VBus sense
@@ -311,6 +312,10 @@ PWM_NO_LIBCALL esp_err_t __not_in_flash_func(pwm_audio_write)(
 #define I2S_PIO pio1
 #endif
 
+// The pins stay the build's defines here, not g_board: a non-constant initializer
+// would turn this into a C++ dynamic initialiser and move the struct from .data to
+// .bss, shifting .bss across the SRAM bank groups (CLAUDE.md). Equal to g_board.i2s_*
+// by construction (BoardDesc.c); a runtime board pick has to assign them before i2s_init.
 static i2s_config_t i2s_config = {
 		.sample_freq = 31250, 
 		.channel_count = 2,
@@ -364,9 +369,9 @@ void init_sound() {
     if (Config::midi != 1 && Config::midi != 2)
 #endif
     {
-        if (!BoardPins::zifiOwnsPin(LOAD_WAV_PIO) &&      // yield WAV input pin to ZiFi
-            !BoardPins::dbgUartOwnsPin(LOAD_WAV_PIO))     // … and to the UART console (PICO_DV GP20)
-            inInit(LOAD_WAV_PIO);
+        if (!BoardPins::zifiOwnsPin(g_board.load_wav) &&      // yield WAV input pin to ZiFi
+            !BoardPins::dbgUartOwnsPin(g_board.load_wav))     // … and to the UART console (PICO_DV GP20)
+            inInit(g_board.load_wav);
     }
 #endif
 #if defined(VGA_HDMI)
@@ -388,16 +393,16 @@ void init_sound() {
     {
         // Yield I2S DATA pin to ZiFi or the UART console if either owns it
         // (skip PCM5122 → standard audio).
-        const bool pcm_pins_free = !BoardPins::zifiOwnsPin(PCM5122_I2S_DATA) &&
-                                   !BoardPins::dbgUartOwnsPin(PCM5122_I2S_DATA);
-        if (!pcm_pins_free && BoardPins::dbgUartOwnsPin(PCM5122_I2S_DATA))
-            Debug::log("init_sound: PCM5122 off - GP%u belongs to the UART console", (unsigned)PCM5122_I2S_DATA);
+        const bool pcm_pins_free = !BoardPins::zifiOwnsPin(g_board.pcm5122_i2s_data) &&
+                                   !BoardPins::dbgUartOwnsPin(g_board.pcm5122_i2s_data);
+        if (!pcm_pins_free && BoardPins::dbgUartOwnsPin(g_board.pcm5122_i2s_data))
+            Debug::log("init_sound: PCM5122 off - GP%u belongs to the UART console", (unsigned)g_board.pcm5122_i2s_data);
         // Explicit pick always wins; Auto uses the boot-time probe (cached — it
         // must not run again now that the keyboard may be sitting on those pins).
         const bool use_pcm = pcm_pins_free &&
             (Config::audio_driver == 5 ||
              (Config::audio_driver == 0 &&
-              pcm5122_present(PCM5122_I2C_SDA, PCM5122_I2C_SCL)));
+              pcm5122_present(g_board.pcm5122_i2c_sda, g_board.pcm5122_i2c_scl)));
     #if defined(KBD_ALT_CLOCK_PIN)
         // The control I2C shares its pins with the PS/2 port. The keyboard moves
         // off them whenever the DAC board is THERE (probed at boot) or has been
@@ -405,19 +410,19 @@ void init_sound() {
         // alternate PS/2 pair either way, whatever the audio path ends up being.
         // Release the bus BEFORE the keyboard reclaims the pins (the teardown
         // deinits them, pull-ups included; no-op if the bus was never brought up).
-        const bool kbd_alt = pcm5122_present(PCM5122_I2C_SDA, PCM5122_I2C_SCL) ||
+        const bool kbd_alt = pcm5122_present(g_board.pcm5122_i2c_sda, g_board.pcm5122_i2c_scl) ||
                              Config::audio_driver == 5;
-        if (!use_pcm) pcm5122_release(PCM5122_I2C_SDA, PCM5122_I2C_SCL);
+        if (!use_pcm) pcm5122_release(g_board.pcm5122_i2c_sda, g_board.pcm5122_i2c_scl);
         board_kbd_set_alt_pins(kbd_alt);
     #endif
         if (use_pcm) {
             Debug::log("init_sound: PCM5122 mode (%s)",
                        Config::audio_driver == 5 ? "explicit" : "auto");
-            pcm5122_detected = pcm5122_init(PCM5122_I2C_SDA, PCM5122_I2C_SCL);
+            pcm5122_detected = pcm5122_init(g_board.pcm5122_i2c_sda, g_board.pcm5122_i2c_scl);
             Debug::log("init_sound: PCM5122 detected=%d", (int)pcm5122_detected);
-            i2s_config.data_pin = PCM5122_I2S_DATA;
-            i2s_config.bck_pin = PCM5122_I2S_BCK;
-            i2s_config.lck_pin = PCM5122_I2S_LCK;
+            i2s_config.data_pin = g_board.pcm5122_i2s_data;
+            i2s_config.bck_pin = g_board.pcm5122_i2s_bck;
+            i2s_config.lck_pin = g_board.pcm5122_i2s_lck;
             is_i2s_enabled = true;
             i2s_volume(&i2s_config, 0);
             return;
@@ -428,8 +433,8 @@ void init_sound() {
     // put UART1 on GP26/27), yield them: skip I2S/PWM init so the UART owns the
     // pins. Audio output is sacrificed for WiFi — only when the user picked that
     // pair. The GP29 PWM path (audio_driver==3) is unaffected (different pin).
-    bool zifi_owns_audio = BoardPins::zifiOwnsPin(PWM_PIN0) ||
-                           BoardPins::zifiOwnsPin(I2S_DATA_PIO);
+    bool zifi_owns_audio = BoardPins::zifiOwnsPin(g_board.pwm0) ||
+                           BoardPins::zifiOwnsPin(g_board.i2s_data);
 #ifdef PICO_PC2
     // GP29/30/31 are hard-wired to the ES8311, not a DAC-detect header: the
     // testPins probe must never pull them around. Default driver = PWM.
@@ -440,7 +445,7 @@ void init_sound() {
     } else if (zifi_owns_audio) {
         is_i2s_enabled = false; // GP26/27 belong to the ZiFi UART; no audio output
         Debug::log("init_sound: audio output pins GP%d/%d yielded to ZiFi UART",
-                   PWM_PIN0, PWM_PIN1);
+                   g_board.pwm0, g_board.pwm1);
     } else {
 #if PICOSPECCY_WIFI
         // Only where the I2S pins sit above GPIO31 (MURM_WS and PICO_DV_WS:
@@ -450,25 +455,25 @@ void init_sound() {
         // base-0 program into the radio's block, and the NES pad (data on 40/41)
         // could then never move that block to base 16 (hw report 2026-09-26).
         // Low pins stay on I2S_PIO (pio1).
-        if (I2S_DATA_PIO >= 32 || I2S_BCK_PIO >= 32 || I2S_LCK_PIO >= 32)
+        if (g_board.i2s_data >= 32 || g_board.i2s_bck >= 32 || g_board.i2s_lck >= 32)
             i2s_config.pio = BoardPins::auxPio();
 #endif
         if (link_i2s_code == 0xFF) {
-            if (I2S_BCK_PIO != I2S_LCK_PIO && I2S_LCK_PIO != I2S_DATA_PIO && I2S_BCK_PIO != I2S_DATA_PIO) {
+            if (g_board.i2s_bck != g_board.i2s_lck && g_board.i2s_lck != g_board.i2s_data && g_board.i2s_bck != g_board.i2s_data) {
                 // Drain residual charge before probing: after a warm restart the
                 // PWM board's RC filter caps can hold GP26/27 high, so testPins
                 // reads 1 even under pull-down (code 0x1F) and falsely selects
                 // I2S — PIO bitstream into the analog amp, loud distorted boot.
-                gpio_init(I2S_DATA_PIO);
-                gpio_set_dir(I2S_DATA_PIO, GPIO_OUT);
-                gpio_put(I2S_DATA_PIO, 0);
-                gpio_init(I2S_BCK_PIO);
-                gpio_set_dir(I2S_BCK_PIO, GPIO_OUT);
-                gpio_put(I2S_BCK_PIO, 0);
+                gpio_init(g_board.i2s_data);
+                gpio_set_dir(g_board.i2s_data, GPIO_OUT);
+                gpio_put(g_board.i2s_data, 0);
+                gpio_init(g_board.i2s_bck);
+                gpio_set_dir(g_board.i2s_bck, GPIO_OUT);
+                gpio_put(g_board.i2s_bck, 0);
                 sleep_ms(50);
-                gpio_deinit(I2S_DATA_PIO);
-                gpio_deinit(I2S_BCK_PIO);
-                link_i2s_code = testPins(I2S_DATA_PIO, I2S_BCK_PIO);
+                gpio_deinit(g_board.i2s_data);
+                gpio_deinit(g_board.i2s_bck);
+                link_i2s_code = testPins(g_board.i2s_data, g_board.i2s_bck);
                 // A pin reading HIGH under pull-down (bits 4/2) is back-fed by
                 // external circuitry, not a floating I2S input — never I2S.
                 if (link_i2s_code & 0b10100) link_i2s_code = 0;
@@ -484,15 +489,15 @@ void init_sound() {
 #ifdef PICO_PC2
             // Power the ES8311 tree and configure the codec over I2C BEFORE
             // i2s_init() (pcm_setup) starts the bit clocks.
-            gpio_init(CODEC_PWR_PIN);
-            gpio_set_dir(CODEC_PWR_PIN, GPIO_OUT);
-            gpio_put(CODEC_PWR_PIN, 1);   // codec LDO ON
-            gpio_init(AMP_SHDN_PIN);
-            gpio_set_dir(AMP_SHDN_PIN, GPIO_OUT);
-            gpio_put(AMP_SHDN_PIN, 0);    // PAM8003 ON (active low)
-            gpio_init(AMP_VOL_PIN);
-            gpio_set_dir(AMP_VOL_PIN, GPIO_OUT);
-            gpio_put(AMP_VOL_PIN, 1);     // analog volume max
+            gpio_init(g_board.codec_pwr);
+            gpio_set_dir(g_board.codec_pwr, GPIO_OUT);
+            gpio_put(g_board.codec_pwr, 1);   // codec LDO ON
+            gpio_init(g_board.amp_shdn);
+            gpio_set_dir(g_board.amp_shdn, GPIO_OUT);
+            gpio_put(g_board.amp_shdn, 0);    // PAM8003 ON (active low)
+            gpio_init(g_board.amp_vol);
+            gpio_set_dir(g_board.amp_vol, GPIO_OUT);
+            gpio_put(g_board.amp_vol, 1);     // analog volume max
             sleep_ms(10);                 // LDO + analog rails settle
             const int es = es8311_init(CODEC_I2C_SDA, CODEC_I2C_SCL);
             if (es != 0) {
@@ -511,9 +516,9 @@ void init_sound() {
             i2s_volume(&i2s_config, 0);
 #endif
         } else {
-            Debug::log("init_sound: PWM mode, pins %d/%d", PWM_PIN0, PWM_PIN1);
-            PWM_init_pin(PWM_PIN0, (1 << 8) - 1);
-            PWM_init_pin(PWM_PIN1, (1 << 8) - 1);
+            Debug::log("init_sound: PWM mode, pins %d/%d", g_board.pwm0, g_board.pwm1);
+            PWM_init_pin(g_board.pwm0, (1 << 8) - 1);
+            PWM_init_pin(g_board.pwm1, (1 << 8) - 1);
             /// PWM_init_pin(BEEPER_PIN, (1 << 8) - 1);
         }
     }
@@ -777,8 +782,8 @@ mixed:
         if (xR < 0) xR = 0; else if (xR > 0xFFFF) xR = 0xFFFF;
         uint16_t outR = (uint16_t)xR >> 8;
         err_R = (int16_t)(xR - ((int32_t)outR << 8));
-        pwm_set_gpio_level(PWM_PIN0, outR);
-        pwm_set_gpio_level(PWM_PIN1, outL);
+        pwm_set_gpio_level(g_board.pwm0, outR);
+        pwm_set_gpio_level(g_board.pwm1, outL);
     }
     return;
 }
@@ -853,8 +858,8 @@ void pcm_cleanup(void) {
         i2s_deinit(&i2s_config);
     } else {
         uint16_t o = 0;
-        pwm_set_gpio_level(PWM_PIN0, o); // Право
-        pwm_set_gpio_level(PWM_PIN1, o); // Лево
+        pwm_set_gpio_level(g_board.pwm0, o); // Право
+        pwm_set_gpio_level(g_board.pwm1, o); // Лево
     ///    pwm_set_gpio_level(BEEPER_PIN, o); // Beeper
     }
 }

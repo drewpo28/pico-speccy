@@ -43,6 +43,7 @@ list(APPEND EMU_SRC
     ${ROOT}/src/drivers/input/codepages.cpp
     ${ROOT}/src/drivers/framebuffer/Font.cpp
     ${ROOT}/src/drivers/board/BoardPins.cpp
+    ${ROOT}/src/drivers/board/BoardDesc.c
     ${ROOT}/src/drivers/framebuffer/VGA.cpp
     ${ROOT}/src/drivers/framebuffer/I2S.cpp
     ${ROOT}/src/drivers/graphics/graphics.c)

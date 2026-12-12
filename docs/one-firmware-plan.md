@@ -120,6 +120,40 @@ radio optional). Plus TFT / SOFTTV / PIOUSB if they are kept.
    PICO_DV 19/5/18/22, ZERO2 40/30/31/43, PICO_PC2 24/10/11/9. Never drive a pin that is
    an output on a still-possible candidate. Result saved to the sector.
 
+## Step 1 done: `g_board` (2026-12-12, NOT hw-tested)
+
+`src/drivers/board/BoardDesc.h` / `BoardDesc.c`: `board_desc_t g_board` (53 bytes, every
+pin the drivers use, 255 = none), filled from the same `-D`s as before, so each image is
+the same board it was. 234 uses of 45 pin macros in 20 files now read `g_board.*`.
+
+- **Placement**: `__scratch_x("board_desc")`, not `.data` (RAM hot paths read it; `.data`
+  growth shifts `.bss`). SCRATCH_X +56 B (of the 236 / 396 B that were free).
+- **Fallbacks kept**: the code that read a define sometimes supplied its own default:
+  `midi_tx` 4 (Midi.cpp, used on PICO_PC2), `kbd_clock`/`kbd_data` 0/1 (ps2.h).
+  Everything else undefined → 255.
+- **Left compile-time on purpose** (step 2): `#if`/`#ifdef` on a pin macro (104 lines);
+  `i2s_config`'s static initializer (a `g_board` initializer would become a C++ dynamic
+  init and move the struct from `.data` to `.bss`); `_PIN_XSTR(MIDI_TX_PIN / LOAD_WAV_PIO)`
+  in UiStage/UiTree labels; the HDMI lane-offset table (hdmi_word.h); ZiFi pair tables and
+  board-name `#if`s.
+- **RAM hot paths** (all stay in SRAM, 0 new `bl`/veneer calls from RAM into flash, objdump
+  scan of DVp2): `send_to_595` +16 B (pins read once before the 16-bit loop; `gpio_put` is
+  the GPIO-coprocessor `mcrr`, a register operand either way), `au_alarm_isr` +108 B
+  (333 → 371 instructions: `pwm_set_gpio_level` now derives slice/channel at runtime),
+  `lws_timer_callback` +28, `Midi::send` +24 / `busy` +28 (UART instance from the pin),
+  `flash_block` +8.
+- **Layout**, all 21 configs (4 MB: DVp2, DVp2w, PCp2 PIO/HSTX, PCp2w, m1p2, m1p2w, m2p2,
+  m2p2w, z0p2, z0p2 PIOUSB, m1p2/m2p2 TFT + SOFTTV; 16 MB: PC2p2, DVp2, m1/m2/DV/PC p2ws):
+  `.data` +184…+216 B, heap base the same (heap −184…−216 B). `.bss` shifts UP only:
+  0–37 symbols / 0–328 B (M1WS: 4 / 1 308 B) move from group 0-3 into 4-7, none the other
+  way (the direction memory-sram-flash.md warns about is down). Hot candidates among the
+  movers: Next renderer statics `nx_mapOf/nx_segOf/...` on m2p2w/PCp2w/*ws,
+  `mem_desc_t::pages/plugged_in/acc_bank` on m2p2/PCp2 HSTX.
+- **Verified**: every config builds and links; `g_board` bytes in each ELF equal the
+  `-D` values of that build (27–39 checked fields per board, 0 mismatches, script in the
+  session); host build links and runs 8 s headless. Owed on hw: a boot per board family,
+  HDMI audio `HDMIAU dur/gap`, AY-595 (TS/TSFM via 595 boards), MIDI out, PS/2, SD.
+
 ## Suggested order
 
 1. `BoardDesc g_board` in SRAM filled from today's `-D`s, macros → `g_board.x`; per-board

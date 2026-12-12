@@ -5,6 +5,7 @@
  */
 
 #include <stdio.h>
+#include "BoardDesc.h"
 #include <math.h>
 
 #include "pico/stdlib.h"
@@ -49,18 +50,18 @@ void tft_set_brightness(uint8_t lvl) {
     if (lvl > TFT_BRIGHTNESS_MAX) lvl = TFT_BRIGHTNESS_MAX;
     TFT_BRIGHTNESS = lvl;
     // 0..10 -> 16..256 (256 > wrap = constantly on at the top step)
-    pwm_set_gpio_level(TFT_LED_PIN, 16 + lvl * 24);
+    pwm_set_gpio_level(g_board.tft_led, 16 + lvl * 24);
 }
 
 static void tft_backlight_init(void) {
-    gpio_set_function(TFT_LED_PIN, GPIO_FUNC_PWM);
+    gpio_set_function(g_board.tft_led, GPIO_FUNC_PWM);
     pwm_config c = pwm_get_default_config();
     float div = (float)clock_get_hz(clk_sys) / (256.0f * 20000.0f);
     if (div < 1.0f) div = 1.0f;
     if (div > 255.0f) div = 255.0f;
     pwm_config_set_clkdiv(&c, div);
     pwm_config_set_wrap(&c, 255);
-    pwm_init(pwm_gpio_to_slice_num(TFT_LED_PIN), &c, true);
+    pwm_init(pwm_gpio_to_slice_num(g_board.tft_led), &c, true);
     tft_set_brightness(TFT_BRIGHTNESS);
 }
 
@@ -81,7 +82,7 @@ enum graphics_mode_t graphics_mode = GRAPHICSMODE_DEFAULT;
 
 static inline void lcd_set_dc_cs(const bool dc, const bool cs) {
     sleep_us(5);
-    gpio_put_masked((1u << TFT_DC_PIN) | (1u << TFT_CS_PIN), !!dc << TFT_DC_PIN | !!cs << TFT_CS_PIN);
+    gpio_put_masked((1u << g_board.tft_dc) | (1u << g_board.tft_cs), !!dc << g_board.tft_dc | !!cs << g_board.tft_cs);
     sleep_us(5);
 }
 
@@ -201,17 +202,17 @@ void graphics_init() {
     uint32_t max_hz = graphics_max_tft_freq_mhz * 1000000u;
     float clk_div = ((float)(sys_hz) / max_hz);
     if (clk_div < 1.0f) clk_div = 1.0f;
-    st7789_lcd_program_init(pio, sm, offset, TFT_DATA_PIN, TFT_CLK_PIN, clk_div);
+    st7789_lcd_program_init(pio, sm, offset, g_board.tft_data, g_board.tft_clk, clk_div);
 
-    gpio_init(TFT_CS_PIN);
-    gpio_init(TFT_DC_PIN);
-    gpio_init(TFT_RST_PIN);
-    gpio_set_dir(TFT_CS_PIN, GPIO_OUT);
-    gpio_set_dir(TFT_DC_PIN, GPIO_OUT);
-    gpio_set_dir(TFT_RST_PIN, GPIO_OUT);
+    gpio_init(g_board.tft_cs);
+    gpio_init(g_board.tft_dc);
+    gpio_init(g_board.tft_rst);
+    gpio_set_dir(g_board.tft_cs, GPIO_OUT);
+    gpio_set_dir(g_board.tft_dc, GPIO_OUT);
+    gpio_set_dir(g_board.tft_rst, GPIO_OUT);
 
-    gpio_put(TFT_CS_PIN, 1);
-    gpio_put(TFT_RST_PIN, 1);
+    gpio_put(g_board.tft_cs, 1);
+    gpio_put(g_board.tft_rst, 1);
 
     const uint8_t init_seq[] = {
      // data size, sleep, command, data

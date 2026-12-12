@@ -1,4 +1,5 @@
 #include "WarmBoot.h"
+#include "drivers/board/BoardDesc.h"
 #include "Debug.h"
 #include "pico/stdlib.h"
 #include "hardware/watchdog.h"
@@ -21,9 +22,9 @@ void Debug::led_blink()
 #if DEBUG && defined(PICO_DEFAULT_LED_PIN) && PICO_DEFAULT_LED_PIN != 255
     for (int i = 0; i < DEFAULT_BLINK_COUNT; i++) {
         sleep_ms(33);
-        gpio_put(PICO_DEFAULT_LED_PIN, true);
+        gpio_put(g_board.led, true);
         sleep_ms(33);
-        gpio_put(PICO_DEFAULT_LED_PIN, false);
+        gpio_put(g_board.led, false);
     }
 #endif
 }
@@ -31,14 +32,14 @@ void Debug::led_blink()
 void Debug::led_on()
 {
 #if DEBUG && defined(PICO_DEFAULT_LED_PIN) && PICO_DEFAULT_LED_PIN != 255
-    gpio_put(PICO_DEFAULT_LED_PIN, true);
+    gpio_put(g_board.led, true);
 #endif
 }
 
 void Debug::led_off()
 {
 #if DEBUG && defined(PICO_DEFAULT_LED_PIN) && PICO_DEFAULT_LED_PIN != 255
-    gpio_put(PICO_DEFAULT_LED_PIN, false);
+    gpio_put(g_board.led, false);
 #endif
 }
 

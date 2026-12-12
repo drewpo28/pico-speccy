@@ -81,6 +81,14 @@ lives in `Debug::uart*` (Debug.cpp), `BoardPins::dbgUart*` and
   message; with it ON it is 4 KB of heap taken right after the framebuffer
   reservation (before the GS/MIDI pools, which have PSRAM tiers).
 
+## Pins as data: `g_board` (2026-12-12, NOT hw-tested)
+
+Code reads pins from `g_board` (`src/drivers/board/BoardDesc.h`), not from the
+`cmake/board-pins.cmake` defines; the defines still fill it (`BoardDesc.c`) and still drive
+every `#if`. A new pin: add the define in board-pins.cmake, a field + its `#ifdef` arm in
+BoardDesc.h/.c, and read `g_board.<field>` in code. Keep it in SCRATCH_X and non-const.
+Step list and measurements: docs/one-firmware-plan.md.
+
 ## GPIO Map (all boards)
 
 ### Classification

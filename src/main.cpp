@@ -1,6 +1,7 @@
 #pragma GCC optimize("Ofast")
 
 #include "speccy/machines/Element/ElmHgfx.h"
+#include "drivers/board/BoardDesc.h"
 #include "app/NxFrameProf.h"
 #include "sdcard.h"   // sdcard_reclock()
 #include "drivers/sound/PinSerialData_595.h"   // ay595_reclock()
@@ -151,7 +152,7 @@ void process_kbd_report(hid_keyboard_report_t const *report, hid_keyboard_report
 
 Ps2Kbd_Mrmltr ps2kbd(
         pio1,
-        KBD_CLOCK_PIN,
+        g_board.kbd_clock,
         process_kbd_report
 );
 #endif
@@ -170,15 +171,15 @@ Ps2Kbd_Mrmltr ps2kbd(
 static bool s_kbd_alt = false;
 static uint kbd_want_pin(void) {
 #if defined(KBD_ALT_CLOCK_PIN)
-    if (s_kbd_alt) return KBD_ALT_CLOCK_PIN;
+    if (s_kbd_alt) return g_board.kbd_alt_clock;
 #endif
 #if defined(DBG_UART_KBD_CLOCK_PIN)
     // The butter PSRAM's CS1 on the clock pin (PICO_PC GP0, butter_psram_autodetect)
     // sends the pair to the same spare as the console does.
-    if (BoardPins::dbgUartOwnsPin(KBD_CLOCK_PIN) || BoardPins::butterOwnsPin(KBD_CLOCK_PIN))
-        return DBG_UART_KBD_CLOCK_PIN;
+    if (BoardPins::dbgUartOwnsPin(g_board.kbd_clock) || BoardPins::butterOwnsPin(g_board.kbd_clock))
+        return g_board.dbg_uart_kbd_clock;
 #endif
-    return KBD_CLOCK_PIN;
+    return g_board.kbd_clock;
 }
 static void kbd_apply_pins(void) {
 #ifdef KBDUSB
@@ -233,7 +234,7 @@ extern "C" unsigned board_kbd_clock_pin(void) {
 #ifdef KBDUSB
     return ps2kbd.clock_gpio();
 #else
-    return KBD_CLOCK_PIN;
+    return g_board.kbd_clock;
 #endif
 }
 
@@ -753,13 +754,14 @@ void __no_inline_not_in_flash_func(psram_init)(uint cs_pin) {
 // ID (psram_detect) wins; a pin that does not answer goes back to its reset function,
 // or it would stay a second CS1 output beside the winner. psram_pin = 0xFF: no chip.
 static void butter_psram_autodetect() {
-    static const uint8_t cand[] = { BUTTER_PSRAM_PINS };
+    const uint8_t* cand = g_board.butter_psram_pins;     // 0xFF-terminated
     const bool a = chip_is_rp2350a();
     // A console started at main() entry (DBG_UART_DEFAULT image) may sit on a candidate
     // (GP0): it steps aside for the probe and comes back only if the pin stayed free.
     const uint8_t dbg_pin = Debug::uartActive() ? BoardPins::dbgUartTxPin() : 0xFF;
     psram_pin = 0xFF;
-    for (uint8_t p : cand) {
+    for (unsigned i = 0; i < sizeof(g_board.butter_psram_pins) && cand[i] != 0xFF; i++) {
+        const uint8_t p = cand[i];
         if (a && p > 29) continue;                     // GPIO47: QFN-80 only
         if (p == dbg_pin) Debug::uartStop();
         BUTTER_PSRAM_SIZE = -1;
@@ -1536,7 +1538,7 @@ int main() {
         // is cached, so init_sound()'s Auto branch never re-probes on these pins.
         // Config isn't loaded yet — an explicit Audio > Driver = PCM5122 is
         // honoured later by board_kbd_set_alt_pins() from init_sound().
-        s_kbd_alt = pcm5122_present(PCM5122_I2C_SDA, PCM5122_I2C_SCL);
+        s_kbd_alt = pcm5122_present(g_board.pcm5122_i2c_sda, g_board.pcm5122_i2c_scl);
         Debug::log("main: pcm5122 %s, kbd CLK=GP%u", s_kbd_alt ? "present" : "absent",
                    kbd_want_pin());
     #endif
@@ -1549,13 +1551,13 @@ int main() {
 #endif
 
     #if defined(PICO_DEFAULT_LED_PIN) && PICO_DEFAULT_LED_PIN != 255
-    gpio_init(PICO_DEFAULT_LED_PIN);
-    gpio_set_dir(PICO_DEFAULT_LED_PIN, GPIO_OUT);
+    gpio_init(g_board.led);
+    gpio_set_dir(g_board.led, GPIO_OUT);
     for (int i = 0; i < (warm ? 0 : 6); i++) {
         sleep_ms(33);
-        gpio_put(PICO_DEFAULT_LED_PIN, true);
+        gpio_put(g_board.led, true);
         sleep_ms(33);
-        gpio_put(PICO_DEFAULT_LED_PIN, false);
+        gpio_put(g_board.led, false);
     }
     #endif
 
@@ -1579,7 +1581,7 @@ int main() {
 // NESPAD init moved below ESPectrum::setup() so Config (and thus the ZiFi pin
 // selection) is loaded first — see the guarded nespad_begin() after setup().
 
-    if (butter_psram_size() == 0 || psram_pin != PSRAM_PIN_SCK) {
+    if (butter_psram_size() == 0 || psram_pin != g_board.psram_sck) {
     #ifndef MURM2
         Debug::log("main: init_psram begin");
         init_psram();
@@ -1601,7 +1603,7 @@ int main() {
     Debug::log("main: testPins skipped (HDMI-only board, lanes in use by HSTX)");
     #else
     Debug::log("main: testPins begin");
-    linkVGA01 = warm ? s_warm_state.link_vga : testPins(VGA_BASE_PIN, VGA_BASE_PIN + 1);
+    linkVGA01 = warm ? s_warm_state.link_vga : testPins(g_board.vga_base, g_board.vga_base + 1);
     { extern size_t getFreeHeap(void); Debug::log("main: testPins=%02X, freeHeap=%u largest=%u", linkVGA01, (unsigned)getFreeHeap(), (unsigned)getLargestAllocatable()); }
     #endif
     #endif
@@ -1631,15 +1633,15 @@ int main() {
     // or the UART console (MURM1: the PS/2 pair moves onto NES_GPIO_DATA 16/17)
     // has claimed any of its pins, in which case yield so the owner keeps them.
     {
-        const bool zifi_yield = BoardPins::zifiOwnsPin(NES_GPIO_CLK) ||
-                                BoardPins::zifiOwnsPin(NES_GPIO_DATA) ||
-                                BoardPins::zifiOwnsPin(NES_GPIO_LAT);
-        const bool dbg_yield  = BoardPins::dbgUartOwnsPin(NES_GPIO_CLK) ||
-                                BoardPins::dbgUartOwnsPin(NES_GPIO_DATA) ||
-                                BoardPins::dbgUartOwnsPin(NES_GPIO_LAT) ||
-                                BoardPins::dbgUartOwnsPin(NES_GPIO_DATA + 1);
+        const bool zifi_yield = BoardPins::zifiOwnsPin(g_board.nes_clk) ||
+                                BoardPins::zifiOwnsPin(g_board.nes_data) ||
+                                BoardPins::zifiOwnsPin(g_board.nes_lat);
+        const bool dbg_yield  = BoardPins::dbgUartOwnsPin(g_board.nes_clk) ||
+                                BoardPins::dbgUartOwnsPin(g_board.nes_data) ||
+                                BoardPins::dbgUartOwnsPin(g_board.nes_lat) ||
+                                BoardPins::dbgUartOwnsPin(g_board.nes_data + 1);
         if (!zifi_yield && !dbg_yield) {
-            NesPadSrc::active = nespad_begin(clock_get_hz(clk_sys) / 1000, NES_GPIO_CLK, NES_GPIO_DATA, NES_GPIO_LAT);
+            NesPadSrc::active = nespad_begin(clock_get_hz(clk_sys) / 1000, g_board.nes_clk, g_board.nes_data, g_board.nes_lat);
             if (!NesPadSrc::active) Debug::log("NESPAD: init failed, pad disabled for this session");
         } else {
             Debug::log("NESPAD: yielded to %s (pins claimed)", zifi_yield ? "ZiFi" : "the UART console");
@@ -1652,9 +1654,9 @@ int main() {
     #if defined(PICO_DEFAULT_LED_PIN) && PICO_DEFAULT_LED_PIN != 255
     for (int i = 0; i < (warm ? 0 : 6); i++) {
         sleep_ms(33);
-        gpio_put(PICO_DEFAULT_LED_PIN, true);
+        gpio_put(g_board.led, true);
         sleep_ms(33);
-        gpio_put(PICO_DEFAULT_LED_PIN, false);
+        gpio_put(g_board.led, false);
     }
     #endif
     #ifdef VGA_HDMI

@@ -1,4 +1,5 @@
 #include "psram_spi.h"
+#include "BoardDesc.h"
 #include "hardware/clocks.h"
 #include <string.h>
 #include <stdio.h>
@@ -671,14 +672,14 @@ psram_spi_inst_t psram_spi_init_clkdiv(PIO pio, int sm, float clkdiv, bool fudge
     spi.spinlock = spin_lock_init(spin_id);
 #endif
 
-    gpio_set_drive_strength(PSRAM_PIN_CS,   GPIO_DRIVE_STRENGTH_8MA);
-    gpio_set_drive_strength(PSRAM_PIN_SCK,  GPIO_DRIVE_STRENGTH_8MA);
-    gpio_set_drive_strength(PSRAM_PIN_MOSI, GPIO_DRIVE_STRENGTH_8MA);
-    gpio_set_slew_rate(PSRAM_PIN_CS,   GPIO_SLEW_RATE_FAST);
-    gpio_set_slew_rate(PSRAM_PIN_SCK,  GPIO_SLEW_RATE_FAST);
-    gpio_set_slew_rate(PSRAM_PIN_MOSI, GPIO_SLEW_RATE_FAST);
+    gpio_set_drive_strength(g_board.psram_cs,   GPIO_DRIVE_STRENGTH_8MA);
+    gpio_set_drive_strength(g_board.psram_sck,  GPIO_DRIVE_STRENGTH_8MA);
+    gpio_set_drive_strength(g_board.psram_mosi, GPIO_DRIVE_STRENGTH_8MA);
+    gpio_set_slew_rate(g_board.psram_cs,   GPIO_SLEW_RATE_FAST);
+    gpio_set_slew_rate(g_board.psram_sck,  GPIO_SLEW_RATE_FAST);
+    gpio_set_slew_rate(g_board.psram_mosi, GPIO_SLEW_RATE_FAST);
 
-    pio_spi_psram_cs_init(spi.pio, spi.sm, spi.offset, 8 /*n_bits*/, clkdiv, fudge, PSRAM_PIN_CS, PSRAM_PIN_MOSI, PSRAM_PIN_MISO);
+    pio_spi_psram_cs_init(spi.pio, spi.sm, spi.offset, 8 /*n_bits*/, clkdiv, fudge, g_board.psram_cs, g_board.psram_mosi, g_board.psram_miso);
 
     // Write DMA channel setup
     spi.write_dma_chan = dma_claim_unused_channel(true);

@@ -30,6 +30,7 @@
 #endif
 
 #include <hardware/pwm.h>
+#include "BoardDesc.h"
 #include <hardware/clocks.h>
 
 #include "audio.h"
@@ -132,9 +133,9 @@ void i2s_init(i2s_config_t *i2s_config) {
     if (is_i2s_enabled) {
         channel_config_set_dreq(&dma_config, pio_get_dreq(i2s_config->pio, i2s_config->sm, true));
     } else {
-        gpio_set_function(PWM_PIN0, GPIO_FUNC_PWM);
-        gpio_set_function(PWM_PIN1, GPIO_FUNC_PWM);
-        uint slice_num = pwm_gpio_to_slice_num(PWM_PIN0);
+        gpio_set_function(g_board.pwm0, GPIO_FUNC_PWM);
+        gpio_set_function(g_board.pwm1, GPIO_FUNC_PWM);
+        uint slice_num = pwm_gpio_to_slice_num(g_board.pwm0);
     
         pwm_config c_pwm=pwm_get_default_config();
         pwm_config_set_clkdiv(&c_pwm,1.0);

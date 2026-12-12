@@ -32,6 +32,7 @@ visit https://zxespectrum.speccy.org/contacto
 
 */
 #include "app/input/InputPhys.h"
+#include "drivers/board/BoardDesc.h"
 #include "speccy/devices/disk/PlusD.h"
 #include "speccy/devices/disk/Opus.h"
 #include "speccy/machines/Sam/SamFdc.h"
@@ -6799,39 +6800,39 @@ void OSD::BoardInfo() {
                         BoardPins::dbgUartBlockedByZifi() ? "ZiFi" : "no RAM");
 #ifdef VGA_BASE_PIN
     pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos,
-        "  VGA base      : %d\n", VGA_BASE_PIN);
+        "  VGA base      : %d\n", g_board.vga_base);
 #endif
 #ifdef HDMI_BASE_PIN
     pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos,
-        "  HDMI base     : %d\n", HDMI_BASE_PIN);
+        "  HDMI base     : %d\n", g_board.hdmi_base);
 #endif
     pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos,
-        "  PWM L/R       : %d/%d\n", PWM_PIN0, PWM_PIN1);
+        "  PWM L/R       : %d/%d\n", g_board.pwm0, g_board.pwm1);
 #ifdef BEEPER_PIN
     pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos,
-        "  Beeper        : %d\n", BEEPER_PIN);
+        "  Beeper        : %d\n", g_board.beeper);
 #endif
 #if defined(I2S_DATA_PIO) && defined(I2S_BCK_PIO) && defined(I2S_LCK_PIO)
     pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos,
-        "  I2S D/BCK/LCK : %d/%d/%d\n", I2S_DATA_PIO, I2S_BCK_PIO, I2S_LCK_PIO);
+        "  I2S D/BCK/LCK : %d/%d/%d\n", g_board.i2s_data, g_board.i2s_bck, g_board.i2s_lck);
 #endif
 #ifdef PCM5122_I2S_DATA
     pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos,
-        "  PCM5122 I2S   : %d/%d/%d\n", PCM5122_I2S_DATA, PCM5122_I2S_BCK, PCM5122_I2S_LCK);
+        "  PCM5122 I2S   : %d/%d/%d\n", g_board.pcm5122_i2s_data, g_board.pcm5122_i2s_bck, g_board.pcm5122_i2s_lck);
     pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos,
-        "  PCM5122 I2C   : %d/%d\n", PCM5122_I2C_SDA, PCM5122_I2C_SCL);
+        "  PCM5122 I2C   : %d/%d\n", g_board.pcm5122_i2c_sda, g_board.pcm5122_i2c_scl);
 #endif
 #ifdef LATCH_595_PIN
     pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos,
-        "  AY 595 L/C/D  : %d/%d/%d\n", LATCH_595_PIN, CLK_595_PIN, DATA_595_PIN);
+        "  AY 595 L/C/D  : %d/%d/%d\n", g_board.latch_595, g_board.clk_595, g_board.data_595);
 #endif
     pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos,
         "  SD MI/MO/CK/CS: %d/%d/%d/%d\n",
-        SDCARD_PIN_SPI0_MISO, SDCARD_PIN_SPI0_MOSI, SDCARD_PIN_SPI0_SCK, SDCARD_PIN_SPI0_CS);
+        g_board.sd_miso, g_board.sd_mosi, g_board.sd_sck, g_board.sd_cs);
 #ifdef PSRAM_PIN_CS
     pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos,
         "  PSRAM CS/CK/IO: %d/%d/%d/%d\n",
-        PSRAM_PIN_CS, PSRAM_PIN_SCK, PSRAM_PIN_MOSI, PSRAM_PIN_MISO);
+        g_board.psram_cs, g_board.psram_sck, g_board.psram_mosi, g_board.psram_miso);
 #endif
 #ifdef BUTTER_PSRAM
     if (psram_pin != 0xFF)
@@ -6843,19 +6844,19 @@ void OSD::BoardInfo() {
 #endif
 #ifdef MIDI_TX_PIN
     pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos,
-        "  MIDI TX       : %d\n", MIDI_TX_PIN);
+        "  MIDI TX       : %d\n", g_board.midi_tx);
 #endif
 #ifdef LOAD_WAV_PIO
     pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos,
-        "  LOAD WAV      : %d\n", LOAD_WAV_PIO);
+        "  LOAD WAV      : %d\n", g_board.load_wav);
 #endif
 #ifdef USE_NESPAD
     pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos,
-        "  NES CLK/LAT/D : %d/%d/%d\n", NES_GPIO_CLK, NES_GPIO_LAT, NES_GPIO_DATA);
+        "  NES CLK/LAT/D : %d/%d/%d\n", g_board.nes_clk, g_board.nes_lat, g_board.nes_data);
 #endif
 #if defined(PICO_DEFAULT_LED_PIN) && PICO_DEFAULT_LED_PIN != 255
     pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos,
-        "  LED           : %d\n", PICO_DEFAULT_LED_PIN);
+        "  LED           : %d\n", g_board.led);
 #endif
 
     // Build info
@@ -7733,7 +7734,7 @@ static void __not_in_flash_func(flash_block)(const uint8_t* buffer, size_t flash
     return;
 flash_it:
     #if defined(PICO_DEFAULT_LED_PIN) && PICO_DEFAULT_LED_PIN != 255
-    gpio_put(PICO_DEFAULT_LED_PIN, flash_target_offset % (FLASH_SECTOR_SIZE << 2) == 0);
+    gpio_put(g_board.led, flash_target_offset % (FLASH_SECTOR_SIZE << 2) == 0);
     #endif
     multicore_lockout_start_blocking();
     const uint32_t ints = save_and_disable_interrupts();
@@ -7751,7 +7752,7 @@ flash_it:
     restore_interrupts(ints);
     multicore_lockout_end_blocking();
     #if defined(PICO_DEFAULT_LED_PIN) && PICO_DEFAULT_LED_PIN != 255
-    gpio_put(PICO_DEFAULT_LED_PIN, false);
+    gpio_put(g_board.led, false);
     #endif
 }
 

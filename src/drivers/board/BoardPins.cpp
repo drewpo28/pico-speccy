@@ -1,4 +1,5 @@
 #include "BoardPins.h"
+#include "BoardDesc.h"
 
 
 #include "app/Config.h"
@@ -213,21 +214,13 @@ const char* zifiActiveNote() {
 }
 
 // ── Debug > UART console ──────────────────────────────────────────────────────
-#ifndef DBG_UART_TX_PIN
-#define DBG_UART_TX_PIN 0xFF
-#endif
-#ifndef DBG_UART_KBD_CLOCK_PIN
-#define DBG_UART_KBD_CLOCK_PIN 0xFF
-#endif
-// The console is TX-only; a board may still reserve the RX pad of the pair so a
-// peripheral sharing it yields (ZERO2: GP21 = PCM5122 I2S data).
-#ifndef DBG_UART_RX_PIN
-#define DBG_UART_RX_PIN 0xFF
-#endif
+// Pins from g_board (BoardDesc.h): dbg_uart_tx / dbg_uart_kbd_clock, 0xFF where the
+// board has none. The console is TX-only; a board may still reserve the RX pad of the
+// pair (dbg_uart_rx) so a peripheral sharing it yields (ZERO2: GP21 = PCM5122 I2S data).
 
-uint8_t dbgUartTxPin()       { return DBG_UART_TX_PIN; }
-int     dbgUartInstance()    { return DBG_UART_TX_PIN == 0xFF ? -1 : uartInstanceForTx(DBG_UART_TX_PIN); }
-uint8_t dbgUartKbdClockPin() { return DBG_UART_KBD_CLOCK_PIN; }
+uint8_t dbgUartTxPin()       { return g_board.dbg_uart_tx; }
+int     dbgUartInstance()    { return g_board.dbg_uart_tx == 0xFF ? -1 : uartInstanceForTx(g_board.dbg_uart_tx); }
+uint8_t dbgUartKbdClockPin() { return g_board.dbg_uart_kbd_clock; }
 
 // "Live or about to be": before Config::load only the scratch tag knows (the
 // console may already be running from main() entry); board_dbg_uart_apply()
@@ -236,19 +229,19 @@ uint8_t dbgUartKbdClockPin() { return DBG_UART_KBD_CLOCK_PIN; }
 // the console's real state. Deliberately NOT Config::dbg_uart: a console the
 // user asked for but ZiFi blocked must not make NESPAD/WAV/KBD yield to nothing.
 static bool dbgUartWanted() {
-    if (DBG_UART_TX_PIN == 0xFF) return false;
+    if (g_board.dbg_uart_tx == 0xFF) return false;
     if (dbgUartBlockedByPsram()) return false;
     return Debug::uartActive() || Debug::uartBootWanted();
 }
 
-bool dbgUartBlockedByPsram() { return butterOwnsPin(DBG_UART_TX_PIN); }
+bool dbgUartBlockedByPsram() { return butterOwnsPin(g_board.dbg_uart_tx); }
 
 bool dbgUartOwnsPin(uint8_t pin) {
     if (!dbgUartWanted()) return false;
-    if (pin == DBG_UART_TX_PIN) return true;
-    if (DBG_UART_RX_PIN != 0xFF && pin == DBG_UART_RX_PIN) return true;
-    if (DBG_UART_KBD_CLOCK_PIN != 0xFF &&
-        (pin == DBG_UART_KBD_CLOCK_PIN || pin == DBG_UART_KBD_CLOCK_PIN + 1)) return true;
+    if (pin == g_board.dbg_uart_tx) return true;
+    if (g_board.dbg_uart_rx != 0xFF && pin == g_board.dbg_uart_rx) return true;
+    if (g_board.dbg_uart_kbd_clock != 0xFF &&
+        (pin == g_board.dbg_uart_kbd_clock || pin == g_board.dbg_uart_kbd_clock + 1)) return true;
     return false;
 }
 
@@ -257,7 +250,7 @@ bool dbgUartOwnsUart(int inst) {
 }
 
 bool dbgUartBlockedByZifi() {
-    if (DBG_UART_TX_PIN == 0xFF) return true;
+    if (g_board.dbg_uart_tx == 0xFF) return true;
     // Same "who may use the ESP UART" rule as zifiOwnsPin; a USB-CDC transport
     // uses no GPIO UART at all.
     if (!Config::zifi_enabled && !Config::wifi_enabled && !ZiFi::linkUp()) return false;
@@ -265,10 +258,10 @@ bool dbgUartBlockedByZifi() {
     uint8_t tx, rx;
     if (!resolveZifiPins(Config::zifi_tx_pin, Config::zifi_rx_pin, tx, rx)) return false;
     if (uartInstanceForTx(tx) == dbgUartInstance()) return true;        // one peripheral, two owners
-    if (tx == DBG_UART_TX_PIN || rx == DBG_UART_TX_PIN) return true;
-    if (DBG_UART_RX_PIN != 0xFF && (tx == DBG_UART_RX_PIN || rx == DBG_UART_RX_PIN)) return true;
-    if (DBG_UART_KBD_CLOCK_PIN != 0xFF) {
-        const uint8_t k0 = DBG_UART_KBD_CLOCK_PIN, k1 = DBG_UART_KBD_CLOCK_PIN + 1;
+    if (tx == g_board.dbg_uart_tx || rx == g_board.dbg_uart_tx) return true;
+    if (g_board.dbg_uart_rx != 0xFF && (tx == g_board.dbg_uart_rx || rx == g_board.dbg_uart_rx)) return true;
+    if (g_board.dbg_uart_kbd_clock != 0xFF) {
+        const uint8_t k0 = g_board.dbg_uart_kbd_clock, k1 = g_board.dbg_uart_kbd_clock + 1;
         if (tx == k0 || tx == k1 || rx == k0 || rx == k1) return true;
     }
     return false;

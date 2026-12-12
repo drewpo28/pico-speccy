@@ -1,4 +1,5 @@
 #include "hdmi_hstx.h"
+#include "BoardDesc.h"
 
 #if HDMI_HSTX
 
@@ -35,7 +36,7 @@ void hdmi_hstx_dump_config(void) {
                (unsigned)hstx_ctrl_hw->expand_tmds, (unsigned)hstx_ctrl_hw->expand_shift);
     for (int i = 0; i < 8; i++) {
         const uint32_t b = hstx_ctrl_hw->bit[i];
-        const uint pin = (uint)(HDMI_BASE_PIN + i);
+        const uint pin = (uint)(g_board.hdmi_base + i);
         const unsigned fn = (unsigned)gpio_get_function(pin);
         if (b & HSTX_CTRL_BIT0_CLK_BITS) {
             printf("hdmi_hstx:   GP%-2u bit[%d]=%08x CLK%s        func=%u%s\n",
@@ -164,7 +165,7 @@ bool hdmi_hstx_start(unsigned tmds_mhz, bool expander) {
     // the clock pair's drive is the user's Video > HDMI > Clock drive setting and is
     // applied by hdmi.c (pad registers only, independent of the function select).
     for (int i = 0; i < 8; i++) {
-        const uint pin = (uint)(HDMI_BASE_PIN + i);
+        const uint pin = (uint)(g_board.hdmi_base + i);
         gpio_set_function(pin, GPIO_FUNC_HSTX);
         if (i == (int)hstx_pins.clk_off || i == (int)hstx_pins.clk_off + 1) continue;
         gpio_set_drive_strength(pin, GPIO_DRIVE_STRENGTH_12MA);
@@ -178,7 +179,7 @@ bool hdmi_hstx_start(unsigned tmds_mhz, bool expander) {
     printf("hdmi_hstx: %s, TMDS %u MHz, clk_hstx %u Hz (clk_sys/%u), pixel %u Hz, pins %d-%d%s\n",
            expander ? "command expander + TMDS encoder" : "raw words",
            tmds_mhz, (unsigned)clock_get_hz(clk_hstx), (unsigned)div,
-           (unsigned)live, HDMI_BASE_PIN, HDMI_BASE_PIN + 7,
+           (unsigned)live, g_board.hdmi_base, g_board.hdmi_base + 7,
            (live == want_px) ? "" : "  <-- DISAGREES with the audio path's arithmetic");
     return exact;
 }
