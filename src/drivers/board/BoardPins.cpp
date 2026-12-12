@@ -37,7 +37,48 @@ int uartInstanceForTx(uint8_t tx) {
 // ── Per-board ZiFi UART TX/RX candidate pairs (index 0 = default) ─────────────
 // Hard conflicts (display, SD, QSPI/SPI-PSRAM, LED, KBD, core audio) are excluded;
 // reassignable peripherals are offered with a note describing what they displace.
-#if defined(MURM2_WS)
+#if BOARD_UNIVERSAL
+// The universal image: the plain-carrier tables below (no W module), one per board,
+// picked by g_board.id. Keep them equal to their per-board twins further down.
+static const UartPair ZIFI_PAIRS_MURM1[] = {
+    {16, 17, "off: NESPAD"},    // UART0
+    {14, 15, "off: NESPAD"},    // UART0
+    {26, 27, "off: audio"},     // UART1
+};
+static const UartPair ZIFI_PAIRS_MURM2[] = {
+    {20, 21, "off: NESPAD"},    // UART1
+    {0, 1, ""},                 // UART0
+    {22, 23, "off: MIDI/WAV"},  // UART1
+    {26, 27, "off: NESPAD"},    // UART1
+    {38, 39, ""},               // UART1 (RP2350B only)
+};
+static const UartPair ZIFI_PAIRS_PICO_PC[] = {
+    {20, 21, "off: NESPAD"},    // UART1
+    {2, 3, "QWST1"},            // UART0 (free)
+    {10, 11, ""},               // UART1 (free)
+};
+static const UartPair ZIFI_PAIRS_PICO_DV[] = {
+    {0, 1, ""},                 // UART0, dedicated ZiFi header
+    {20, 21, "off: WAV+MIDI"},  // UART1
+};
+static const UartPair ZIFI_PAIRS_ZERO2[] = {
+    {24, 25, ""},               // UART1 (free)
+    {28, 29, ""},               // UART0 (free)
+    {8, 9, ""},                 // UART1 (free)
+    {0, 1, ""},                 // UART0 (free)
+    {20, 21, "off: PCM DAC"},   // UART1
+    {22, 23, "off: MIDI"},      // UART1
+};
+#define ZP_PICK(b) case BOARD_ID_##b: if (n) *n = (int)(sizeof(ZIFI_PAIRS_##b) / sizeof(UartPair)); return ZIFI_PAIRS_##b;
+static const UartPair* zifi_pairs(int* n) {
+    switch (g_board.id) {
+    ZP_PICK(MURM1) ZP_PICK(PICO_PC) ZP_PICK(PICO_DV) ZP_PICK(ZERO2)
+    default: ZP_PICK(MURM2)
+    }
+}
+#undef ZP_PICK
+#define ZIFI_PAIRS (zifi_pairs(nullptr))
+#elif defined(MURM2_WS)
 // Murmulator 2.0 + Waveshare RP2350B-Plus-W. Same carrier as MURM2, but two of its pairs
 // are gone: {20,21} is NESPAD CLK/LAT as before, and {26,27} / {38,39} must NOT
 // be offered — the header positions of GP26/27 carry GPIO40/41 (the pad's data
@@ -130,7 +171,12 @@ static const UartPair ZIFI_PAIRS[] = {
 };
 #endif
 
+#if BOARD_UNIVERSAL
+static int zifi_pairs_n(void) { int n = 0; zifi_pairs(&n); return n; }
+#define ZIFI_PAIRS_N (zifi_pairs_n())
+#else
 static const int ZIFI_PAIRS_N = sizeof(ZIFI_PAIRS) / sizeof(ZIFI_PAIRS[0]);
+#endif
 
 // Is this GPIO present on the silicon we're actually running on? QFN-60 (RP2350A)
 // exposes GPIO 0..29; QFN-80 (RP2350B) exposes 0..47. Must be runtime, not #if —
@@ -268,7 +314,15 @@ bool dbgUartBlockedByZifi() {
 }
 
 const char* dbgUartNote() {
-#if defined(PICO_DV)
+#if BOARD_UNIVERSAL
+    switch (g_board.id) {
+    case BOARD_ID_PICO_DV: return "off: WAV input";
+    case BOARD_ID_PICO_PC: return "KBD -> GP10/11";
+    case BOARD_ID_ZERO2:   return "off: PCM DAC";
+    case BOARD_ID_MURM2:   return "";
+    default:               return "KBD -> GP16/17, NESPAD off";
+    }
+#elif defined(PICO_DV)
     return "off: WAV input";
 #elif defined(PICO_PC)
     return "KBD -> GP10/11";

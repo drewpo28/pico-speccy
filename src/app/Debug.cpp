@@ -22,9 +22,9 @@ void Debug::led_blink()
 #if DEBUG && defined(PICO_DEFAULT_LED_PIN) && PICO_DEFAULT_LED_PIN != 255
     for (int i = 0; i < DEFAULT_BLINK_COUNT; i++) {
         sleep_ms(33);
-        gpio_put(g_board.led, true);
+        board_led_put(true);
         sleep_ms(33);
-        gpio_put(g_board.led, false);
+        board_led_put(false);
     }
 #endif
 }
@@ -32,14 +32,14 @@ void Debug::led_blink()
 void Debug::led_on()
 {
 #if DEBUG && defined(PICO_DEFAULT_LED_PIN) && PICO_DEFAULT_LED_PIN != 255
-    gpio_put(g_board.led, true);
+    board_led_put(true);
 #endif
 }
 
 void Debug::led_off()
 {
 #if DEBUG && defined(PICO_DEFAULT_LED_PIN) && PICO_DEFAULT_LED_PIN != 255
-    gpio_put(g_board.led, false);
+    board_led_put(false);
 #endif
 }
 

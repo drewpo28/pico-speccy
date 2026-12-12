@@ -102,7 +102,9 @@ typedef struct {
 
 // The board this firmware was compiled for. Expands hdmi.h's macros, so there is
 // one definition of the pinout and this header does not repeat it.
-#ifdef PICO_PC
+#if BOARD_UNIVERSAL
+#define HDMI_PINMAP_SWAP_RG (BOARD_IS(PICO_PC) ? 1 : 0)
+#elif defined(PICO_PC)
 #define HDMI_PINMAP_SWAP_RG 1
 #else
 #define HDMI_PINMAP_SWAP_RG 0

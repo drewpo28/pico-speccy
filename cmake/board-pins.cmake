@@ -70,7 +70,19 @@ else()
         PSRAM_PIN_MISO=21)
 endif()
 
-IF(MURM2)
+IF(UNIVERSAL)
+    # One image, five carriers (docs/one-firmware-plan.md). The pin macros read
+    # g_board and live in src/drivers/board/BoardUniversal.h (CMake drops a -D value
+    # with parentheses), force-included with BoardDesc.h into every C/C++ file
+    # (CMakeLists.txt).
+    target_compile_definitions(${PROJECT_NAME} PRIVATE
+        PORT_VERSION="${PORT_VERSION}" PORT_VERSION_LEN=${PORT_VERSION_LEN}
+        CPU_MHZ=${CPU_MHZ}
+        BOARD_UNIVERSAL=1
+        # 25 on four of the five; ZERO2 has none (g_board.led = 255, board_has_led()).
+        PICO_DEFAULT_LED_PIN=25
+    )
+ELSEIF(MURM2)
     target_compile_definitions(${PROJECT_NAME} PRIVATE
         PORT_VERSION="${PORT_VERSION}" PORT_VERSION_LEN=${PORT_VERSION_LEN}
         MURM2=1

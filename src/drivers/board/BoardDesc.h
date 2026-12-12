@@ -30,6 +30,54 @@ extern "C" {
 
 #define BOARD_PIN_NONE 0xFFu      // the 255 sentinel the defines already use
 
+// Board identity. Plain macros, not an enum: the per-board build tests them in #if.
+#define BOARD_ID_NONE     0
+#define BOARD_ID_MURM1    1
+#define BOARD_ID_MURM2    2
+#define BOARD_ID_PICO_PC  3
+#define BOARD_ID_PICO_DV  4
+#define BOARD_ID_ZERO2    5
+#define BOARD_ID_PICO_PC2 6
+#define BOARD_ID_COUNT    7
+
+// The board this image was BUILT for. A W/WS target defines its carrier too, so it
+// gets the carrier's id. BOARD_UNIVERSAL (cmake/board-pins.cmake) has none: its
+// board is g_board.id, chosen at boot (BoardSelect.cpp).
+#if defined(BOARD_UNIVERSAL) && BOARD_UNIVERSAL
+#define BOARD_ID_BUILD BOARD_ID_NONE
+#elif defined(PICO_PC2)
+#define BOARD_ID_BUILD BOARD_ID_PICO_PC2
+#elif defined(ZERO2)
+#define BOARD_ID_BUILD BOARD_ID_ZERO2
+#elif defined(PICO_DV)
+#define BOARD_ID_BUILD BOARD_ID_PICO_DV
+#elif defined(PICO_PC)
+#define BOARD_ID_BUILD BOARD_ID_PICO_PC
+#elif defined(MURM2)
+#define BOARD_ID_BUILD BOARD_ID_MURM2
+#else
+#define BOARD_ID_BUILD BOARD_ID_MURM1
+#endif
+
+// BOARD_IS(ZERO2): is this the board? A compile-time constant in a per-board image
+// (the dead branch folds away, the code is what the old `#if defined(ZERO2)` gave),
+// a load of g_board.id in the universal one.
+// BOARD_MAY(ZERO2): may this IMAGE run on the board? For #if around code that only
+// some boards need: true in the universal image, BOARD_IS in a per-board one.
+#if defined(BOARD_UNIVERSAL) && BOARD_UNIVERSAL
+#define BOARD_ID()      ((unsigned)g_board.id)
+#define BOARD_MAY(x)    1
+#else
+#define BOARD_ID()      ((unsigned)BOARD_ID_BUILD)
+#define BOARD_MAY(x)    (BOARD_ID_BUILD == BOARD_ID_##x)
+#endif
+#define BOARD_IS(x)     (BOARD_ID() == BOARD_ID_##x)
+
+// g_board.flags
+#define BOARD_F_SD_SPI1  0x01u    // SD on the SPI1 block (else SPI0)
+#define BOARD_F_SD_PIO   0x02u    // SD through the PIO SPI driver (SDCARD_PIO, PICO_DV)
+#define BOARD_F_NESPAD   0x04u    // NES pad connector (USE_NESPAD)
+
 typedef struct board_desc {
     // status LED (PICO_DEFAULT_LED_PIN; 255 on boards whose LED is the radio's)
     uint8_t led;
@@ -74,9 +122,52 @@ typedef struct board_desc {
 
     // SPI TFT (ST7789 / ILI9341 builds)
     uint8_t tft_cs, tft_rst, tft_led, tft_dc, tft_data, tft_clk;
+
+    // which board this is (BOARD_ID_*) and what it has (BOARD_F_*)
+    uint8_t id, flags;
 } board_desc_t;
 
 extern board_desc_t g_board;
+
+// The SD card's SPI block, for SDCARD_SPI_BUS in the universal image. A macro so this
+// header needs no hardware/spi.h (spi0/spi1 are macros of their own there).
+#define board_sd_spi() ((g_board.flags & BOARD_F_SD_SPI1) ? spi1 : spi0)
+
+// The LED, when the board has one (ZERO2 has not: g_board.led = 255). A per-board
+// image that has none never compiles the LED code (PICO_DEFAULT_LED_PIN != 255
+// guards), so the test is a constant there; board_led_put() needs hardware/gpio.h.
+#if defined(BOARD_UNIVERSAL) && BOARD_UNIVERSAL
+#define BOARD_LED_OK()     (g_board.led != BOARD_PIN_NONE)
+#else
+#define BOARD_LED_OK()     1
+#endif
+#define board_led_put(v)   do { if (BOARD_LED_OK()) gpio_put(g_board.led, (v)); } while (0)
+
+// Board names, for logs and the menu: "MURM1", "m1p2" (the per-board config dir
+// tag). board_config_tag() is CONFIG_BOARD_TAG in a per-board image.
+const char* board_name(unsigned id);
+const char* board_tag(unsigned id);
+const char* board_config_tag(void);
+
+#if defined(BOARD_UNIVERSAL) && BOARD_UNIVERSAL
+// BoardSelect.cpp. board_select() runs first thing in main(): the board block in
+// flash, else autodetection, else MURM2. board_choose() stores a menu choice in the
+// board block (the caller reboots); board_source() says where the choice came from.
+#define BOARD_SRC_NONE     0       // fallback, nothing found (no SD card)
+#define BOARD_SRC_STAMP    1       // stamped into the image (tools/board_stamp.py)
+#define BOARD_SRC_MENU     2       // picked in the menu
+#define BOARD_SRC_DETECT   3       // autodetected, re-checked on each cold boot
+void board_select(int warm);
+int  board_choose(unsigned id);
+unsigned board_source(void);
+void board_apply(unsigned id);
+const board_desc_t* board_table_row(unsigned id);   // NULL: not in this image
+// The config dirs (FileUtils.h) with the board's own tag, built at board_select().
+const char* board_cfg_dir_board(void);
+const char* board_cfg_storage_nvs(void);
+const char* board_cfg_dir_board_anyver(void);
+const char* board_cfg_dir_profiles(void);
+#endif
 
 #ifdef __cplusplus
 }

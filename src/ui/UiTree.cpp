@@ -83,8 +83,12 @@ static bool p_hasSD() { return FileUtils::fsMount; }
 static bool p_player() { return FileUtils::fsMount && pp::available(); }
 // Tape > Real sound input exists only where the board defines the pin; a build that
 // hands it a placeholder (PICO_DV with the debug UART sets 255) has no input at all.
-#if defined(LOAD_WAV_PIO) && (LOAD_WAV_PIO < 48)
+#if BOARD_UNIVERSAL
+#define NM_HAS_WAV_IN 1          // every board of the universal set has the pin
+#elif defined(LOAD_WAV_PIO) && (LOAD_WAV_PIO < 48)
 #define NM_HAS_WAV_IN 1
+#endif
+#ifdef NM_HAS_WAV_IN
 // ZiFi gets the pin when the user routes the ESP link over it (the WAV sampler
 // then skips its own init at boot) — the row is greyed rather than lying.
 static bool p_wavPinFree() { return !BoardPins::zifiOwnsPin(g_board.load_wav); }
@@ -1219,8 +1223,12 @@ static const Node kTape[] = {
     NM_ACTION(TXT_TAPE_BROWSER,   act_tapeBrowser,  nullptr),
     NM_RADIO (TXT_TAPE_PLAYER,    SET_TAPE_PLAYER,  opt_player, nullptr),
 #ifdef NM_HAS_WAV_IN
+#if BOARD_UNIVERSAL
+    NM_BOOL_EN(TXT_TAPE_REALIN,   SET_TAPE_REALIN,  nullptr, p_wavPinFree),
+#else
     NM_BOOL_EN(TXT_TAPE_REALIN " (GP" _PIN_XSTR(LOAD_WAV_PIO) ")",
                                   SET_TAPE_REALIN,  nullptr, p_wavPinFree),
+#endif
 #endif
 #if PICOSPECCY_WIFI
     NM_ACTIONV(TXT_TAPE_BT,       act_tapeBt,       vl_btTape, nullptr),
@@ -1502,7 +1510,29 @@ static const char* vl_plusd() { return nodeValueLabel(kPlusD[0]); }
 static const char* vl_opus()  { return nodeValueLabel(kOpus[0]); }
 static const char* vl_zc()    { return nodeValueLabel(kZc[0]); }
 static const char* vl_ide()   { return nodeValueLabel(kIde[0]); }
+#if BOARD_UNIVERSAL
+// Hardware > Board: the universal image's carrier. Rows reboot; the value beside the
+// submenu is the live board and how it was chosen.
+static const char* vl_board() {
+    static char b[24];
+    const unsigned s = board_source();
+    snprintf(b, sizeof b, "%s%s", board_name(g_board.id),
+             s == BOARD_SRC_DETECT ? " (auto)" : s == BOARD_SRC_NONE ? " (?)" : "");
+    return b;
+}
+static const Node kBoard[] = {
+    NM_ACTION_ARG("Autodetect (SD card)",  act_board, BOARD_ID_NONE,    nullptr),
+    NM_ACTION_ARG("Murmulator 1.x",        act_board, BOARD_ID_MURM1,   nullptr),
+    NM_ACTION_ARG("Murmulator 2.0",        act_board, BOARD_ID_MURM2,   nullptr),
+    NM_ACTION_ARG("Olimex PICO-PC",        act_board, BOARD_ID_PICO_PC, nullptr),
+    NM_ACTION_ARG("Pimoroni Pico DV",      act_board, BOARD_ID_PICO_DV, nullptr),
+    NM_ACTION_ARG("Waveshare RP2350-PiZero", act_board, BOARD_ID_ZERO2, nullptr),
+};
+#endif
 static const Node kHardware[] = {
+#if BOARD_UNIVERSAL
+    NM_SUBV    ("Board",           kBoard,    vl_board, nullptr),
+#endif
     NM_SUB     (TXT_TAPE,          kTape,     nullptr),
     NM_SUBV    (TXT_BETA,          kDiskBeta, vl_beta, p_diskBeta),
     NM_SUB     (TXT_P3_DRIVES,     kDiskP3,   p_plus3On),

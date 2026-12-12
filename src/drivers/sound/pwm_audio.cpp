@@ -359,13 +359,21 @@ static bool s_hdmi_au = false;
 #endif
 void init_sound() {
     audio_driver_running = Config::audio_driver;
+#if BOARD_UNIVERSAL
+    // i2s_config's initializer ran before main() picked the board (BoardSelect).
+    i2s_config.data_pin = g_board.i2s_data;
+    i2s_config.bck_pin = g_board.i2s_bck;
+    i2s_config.lck_pin = g_board.i2s_lck;
+#endif
 #ifdef LOAD_WAV_PIO
     // Audio (tape) input pin — independent of the audio OUTPUT path, so init it
     // first. Must run for every output mode, including HDMI: the HDMI branch
     // below returns early, and leaving this at the end meant the input GPIO was
     // never configured in HDMI mode, breaking tape-in.
     //пин ввода звука (не инициализировать если MIDI использует тот же пин)
-#if defined(MIDI_TX_PIN) && (LOAD_WAV_PIO == MIDI_TX_PIN)
+#if BOARD_UNIVERSAL
+    if (g_board.load_wav != g_board.midi_tx || (Config::midi != 1 && Config::midi != 2))
+#elif defined(MIDI_TX_PIN) && (LOAD_WAV_PIO == MIDI_TX_PIN)
     if (Config::midi != 1 && Config::midi != 2)
 #endif
     {
@@ -390,7 +398,7 @@ void init_sound() {
     }
 #endif
 #ifdef PCM5122_I2S_DATA
-    {
+    if (BOARD_IS(ZERO2)) {   // a constant in the per-board image (only ZERO2 has the DAC)
         // Yield I2S DATA pin to ZiFi or the UART console if either owns it
         // (skip PCM5122 → standard audio).
         const bool pcm_pins_free = !BoardPins::zifiOwnsPin(g_board.pcm5122_i2s_data) &&
@@ -524,7 +532,7 @@ void init_sound() {
     }
 }
 
-#if LOAD_WAV_PIO
+#ifdef LOAD_WAV_PIO
 static LoadWavStream* lws = 0;
 static repeating_timer_t m_lws_timer;
 static bool lws_timer_active = false;

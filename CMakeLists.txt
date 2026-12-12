@@ -227,6 +227,12 @@ pico_enable_stdio_usb(${PROJECT_NAME} 0)
 include(cmake/memory-layout.cmake)
 
 target_compile_definitions(${PROJECT_NAME} PRIVATE CONFIG_BOARD_TAG="${CONFIG_BOARD_TAG}")
+if(UNIVERSAL)
+    # The pin macros of the universal arm (cmake/board-pins.cmake) read g_board: every
+    # C/C++ file sees its declaration, whatever it includes.
+    target_compile_options(${PROJECT_NAME} PRIVATE
+        "$<$<COMPILE_LANGUAGE:C,CXX>:SHELL:-include ${CMAKE_SOURCE_DIR}/src/drivers/board/BoardUniversal.h>")
+endif()
 # Warm firmware restart (src/app/WarmBoot.h): main.cpp registers its own early-reset
 # and clock init in their slots; on a cold boot they call the SDK's, on a warm one they
 # keep the PLLs, the clocks and IO_BANK0 (the PSRAM's CS1) as the last session left them.

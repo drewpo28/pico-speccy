@@ -77,6 +77,8 @@ if (Get-Command ccache -ErrorAction SilentlyContinue) {
 }
 
 # RP2350 only — the RP2040 targets (MURM_P1/MURM2_P1/ZERO) were dropped.
+# UNIVERSAL (one image for MURM/MURM2/PICO_PC/PICO_DV/ZERO2, board picked at boot) is
+# built only when named: .\build_all.ps1 UNIVERSAL — not part of "all" until hw-tested.
 $AllTargets    = @("MURM", "MURM2", "PICO_PC", "PICO_DV", "ZERO2", "PICO_PC2", "MURM_W", "MURM2_W", "PICO_DV_W", "PICO_PC_W", "MURM_WS", "MURM2_WS", "PICO_DV_WS", "PICO_PC_WS")
 $TftTargets    = @("MURM", "MURM2")
 $TftStTargets  = @()

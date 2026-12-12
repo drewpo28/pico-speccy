@@ -89,6 +89,23 @@ every `#if`. A new pin: add the define in board-pins.cmake, a field + its `#ifde
 BoardDesc.h/.c, and read `g_board.<field>` in code. Keep it in SCRATCH_X and non-const.
 Step list and measurements: docs/one-firmware-plan.md.
 
+## Universal image `uni-speccy` (2026-12-12, NOT hw-tested)
+
+`-DUNIVERSAL=ON` / `build_all.sh UNIVERSAL`: one image for MURM1, MURM2, PICO_PC, PICO_DV,
+ZERO2 (PIO HDMI/VGA, no radio, no HSTX). The board is picked at boot by
+`src/drivers/board/BoardSelect.cpp` (menu choice → stamped/picked board block → SD CMD0
+autodetect → last detected → MURM2) and copied from `s_boards[]` (BoardDesc.c) into
+`g_board`. Rules for new code:
+- a per-board difference is `if (BOARD_IS(X))` (constant in per-board images), wrapped in
+  `#if defined(X) || BOARD_UNIVERSAL` when the branch needs code only X compiles;
+- a new pin: also a column in every `s_boards[]` row and a line in BoardUniversal.h;
+  run `tools/board_table_check.py` against the plain per-board ELFs;
+- no pin macro in an `#if` expression, no `_PIN_XSTR` label, no static initializer from a
+  pin in code the universal image compiles (constructors run before `board_select()`).
+Stamp a UF2 for a board without an SD card: `tools/board_stamp.py <uf2> <BOARD> -o out.uf2`.
+Settings live in the board's own config dir (`m2p2`, `DVp2`, ...), shared with its
+per-board image. Hardware > Board in the menu picks the carrier (reboot).
+
 ## GPIO Map (all boards)
 
 ### Classification

@@ -658,7 +658,7 @@ static bool hook_tapeRealIn(int32_t nv, int32_t) {
         ESPectrum::aud_volume = ESP_VOLUME_MAX;
         pwm_audio_set_volume(ESPectrum::aud_volume);
     }
-#if LOAD_WAV_PIO
+#ifdef LOAD_WAV_PIO
     else pcm_audio_in_stop();
 #endif
     return true;
@@ -2058,7 +2058,16 @@ void commit(CommitReport& rep) {
         if (!rep.note) rep.note = " UART console yields to ZiFi (same UART/pins) ";
     }
 
-#if defined(MIDI_TX_PIN) && defined(LOAD_WAV_PIO) && (LOAD_WAV_PIO == MIDI_TX_PIN)
+#if BOARD_UNIVERSAL
+    // As below, with the board's pins known at runtime only.
+    if (g_board.load_wav == g_board.midi_tx &&
+        (bmGet(g_dirty, SET_MIDI_MODE) || bmGet(g_dirty, SET_TAPE_REALIN)) &&
+        (g_val[SET_MIDI_MODE] == 1 || g_val[SET_MIDI_MODE] == 2) && g_val[SET_TAPE_REALIN]) {
+        static char s_note[48];
+        snprintf(s_note, sizeof s_note, " MIDI and Real sound-in share GPIO %u ", (unsigned)g_board.midi_tx);
+        if (!rep.note) rep.note = s_note;
+    }
+#elif defined(MIDI_TX_PIN) && defined(LOAD_WAV_PIO) && (LOAD_WAV_PIO == MIDI_TX_PIN)
     // External MIDI (modes 1/2) shares its TX pin with the WAV loader on this board —
     // the classic dialog warned with a 3 s toast (MSG_MIDI_PIN_CONFLICT) from BOTH
     // rows. Nothing is undone: both stay on, exactly as before, but the user is told.

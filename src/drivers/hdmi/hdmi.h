@@ -40,7 +40,11 @@ extern "C" {
 // the BOARD rather than on ZERO2_PIO_USB_HOST keeps both z0p2 images on the same,
 // hw-tested video path: pio0 is where ZERO2's HDMI ran before the MURM1 move, and
 // z0p2-on-pio2 has never been on hardware at all.
-#if defined(ZERO2)
+#if BOARD_UNIVERSAL
+// the per-board rule, per boot (MURM1's PIO PSRAM is on pio0 there, ZERO2 has none)
+#define PIO_VIDEO      (BOARD_IS(ZERO2) ? pio0 : pio2)
+#define PIO_VIDEO_ADDR PIO_VIDEO
+#elif defined(ZERO2)
 #define PIO_VIDEO pio0
 #define PIO_VIDEO_ADDR pio0
 #else
@@ -53,7 +57,13 @@ extern "C" {
 #define HDMI_BASE_PIN (6)
 #endif
 
-#if defined(ZERO2)
+#if BOARD_UNIVERSAL
+	// ZERO2's connector, or the Murmulator / PICO_PC / PICO_DV one (the #else below)
+	#define HDMI_PIN_RGB_notBGR (BOARD_IS(ZERO2) ? 0 : 1)
+	#define HDMI_PIN_invert_diffpairs (BOARD_IS(ZERO2) ? 0 : 1)
+	#define beginHDMI_PIN_data (HDMI_BASE_PIN + (BOARD_IS(ZERO2) ? 0 : 2))
+	#define beginHDMI_PIN_clk (HDMI_BASE_PIN + (BOARD_IS(ZERO2) ? 6 : 0))
+#elif defined(ZERO2)
 	#define HDMI_PIN_RGB_notBGR (0)
 	#define HDMI_PIN_invert_diffpairs (0)
 	#define beginHDMI_PIN_data (HDMI_BASE_PIN)
