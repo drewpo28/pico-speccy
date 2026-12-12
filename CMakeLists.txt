@@ -232,6 +232,17 @@ if(UNIVERSAL)
     # C/C++ file sees its declaration, whatever it includes.
     target_compile_options(${PROJECT_NAME} PRIVATE
         "$<$<COMPILE_LANGUAGE:C,CXX>:SHELL:-include ${CMAKE_SOURCE_DIR}/src/drivers/board/BoardUniversal.h>")
+    # Both HDMI back-ends: hdmi.c is the PIO copy, hdmi_hx.c the HSTX TMDS one,
+    # hdmi_uni.c picks one per board at boot (src/drivers/hdmi/hdmi_uni.h). The HSTX
+    # serializer driver is the TMDS copy's alone.
+    target_sources(${PROJECT_NAME} PRIVATE
+        ${CMAKE_SOURCE_DIR}/src/drivers/hdmi/hdmi_hx.c
+        ${CMAKE_SOURCE_DIR}/src/drivers/hdmi/hdmi_uni.c)
+    set_source_files_properties(${CMAKE_SOURCE_DIR}/src/drivers/hdmi/hdmi_hstx.c
+        PROPERTIES COMPILE_DEFINITIONS "HDMI_HSTX=2")
+    # ...and VGA on the serializer for the same boards (vga.c asks VGA_HSTX_RT).
+    set_source_files_properties(${CMAKE_SOURCE_DIR}/src/drivers/vga-nextgen/vga_hstx.c
+        PROPERTIES COMPILE_DEFINITIONS "VGA_HSTX=1")
 endif()
 # Warm firmware restart (src/app/WarmBoot.h): main.cpp registers its own early-reset
 # and clock init in their slots; on a cold boot they call the SDK's, on a warm one they

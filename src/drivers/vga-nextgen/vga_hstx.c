@@ -15,8 +15,10 @@
 // The serializer's bit[i] drives GPIO 12+i and nothing else — the block is wired to
 // that pin range in silicon — so this back-end only exists where the display is
 // already there.  CMake refuses the combination elsewhere; this is the backstop.
+#if !(defined(BOARD_UNIVERSAL) && BOARD_UNIVERSAL)   // universal: VGA_BASE_PIN is runtime, VGA_HSTX_RT picks the GPIO 12 boards
 #if VGA_BASE_PIN != 12
 #error "VGA_HSTX needs the display on GPIO 12-19 (VGA_BASE_PIN=12)"
+#endif
 #endif
 
 // Pad settings for the ladder.  4 mA is what the PIO path has always given these

@@ -89,7 +89,7 @@ every `#if`. A new pin: add the define in board-pins.cmake, a field + its `#ifde
 BoardDesc.h/.c, and read `g_board.<field>` in code. Keep it in SCRATCH_X and non-const.
 Step list and measurements: docs/one-firmware-plan.md.
 
-## Universal image `uni-speccy` (2026-12-12; DVp2: SD autodetect + no-card boot from the saved block hw-confirmed 2026-12-12, other boards NOT hw-tested)
+## Universal image `uni-speccy` (2026-12-12; bc12192d hw-confirmed 2026-12-12 on m1p2, m2p2, DVp2: SD autodetect, no-card boot from the saved block on DVp2; PCp2 and z0p2 NOT hw-tested)
 
 `-DUNIVERSAL=ON` / `build_all.sh UNIVERSAL`: one image for MURM1, MURM2, PICO_PC, PICO_DV,
 ZERO2 (PIO HDMI/VGA, no radio, no HSTX). The board is picked at boot by
@@ -105,6 +105,16 @@ autodetect → last detected → MURM2) and copied from `s_boards[]` (BoardDesc.
 Stamp a UF2 for a board without an SD card: `tools/board_stamp.py <uf2> <BOARD> -o out.uf2`.
 Settings live in the board's own config dir (`m2p2`, `DVp2`, ...), shared with its
 per-board image. Hardware > Board in the menu picks the carrier (reboot).
+
+**HSTX HDMI + VGA (step 5, 2026-12-12):** MURM2 and PICO_PC run HDMI and VGA on HSTX,
+the rest PIO. HDMI hw-confirmed 2026-12-12 on m2p2; VGA on HSTX NOT hw-tested
+(`VGA_HSTX_RT`, `vga_hx_patch()`). hdmi.c is linked twice (`hdmi.c` PIO,
+`hdmi_hx.c` HSTX, names `_P`/`_X` from `hdmi_uni.h`), the copies' RAM parts share one
+address range each and `hdmi_uni.c` loads the board's copy at `hdmi_lut_clear()`. A new
+external name in hdmi.c needs a line in hdmi_uni.h + a wrapper in hdmi_uni.c; a variable
+read outside hdmi.c must be defined in hdmi_uni.c (a copy's own state is overwritten).
+Outside hdmi.c ask `HDMI_HSTX_RT` (BoardDesc.h), never `HDMI_HSTX`, for a back-end
+difference the universal image must make at runtime. Details: docs/one-firmware-plan.md.
 
 ## GPIO Map (all boards)
 

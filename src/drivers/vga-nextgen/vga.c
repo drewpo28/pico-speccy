@@ -25,6 +25,17 @@
 // ---------------------------------------------------------------------------
 #include "vga_pwm.h"
 
+// The back-end of THIS boot: VGA_HSTX in a per-board image (a constant, so every
+// `if (VGA_HX)` below folds to what the old #if gave), the board in the universal
+// one (BoardDesc.h VGA_HSTX_RT: MURM2 / PICO_PC drive VGA through the serializer).
+#if defined(BOARD_UNIVERSAL) && BOARD_UNIVERSAL
+#define VGA_HX (VGA_HSTX_RT)
+#define VGA_HX_BUILT 1           // both back-ends compiled in
+#else
+#define VGA_HX (VGA_HSTX)
+#define VGA_HX_BUILT 0
+#endif
+
 // A pair is TWO output pixels — what one source byte becomes — in one of two
 // widths, chosen at boot:
 //
@@ -94,22 +105,23 @@ int get_video_mode(void);   // declared again below with the other TODO: .h exte
 // clk_hstx cycles per pixel for the PWM phase weights.  On the PIO a pixel is
 // always four equal phase slots; on HSTX it is the mode's own k.
 static int vga_pwm_k(void) {
-#if VGA_HSTX
-    struct video_mode_t vm = graphics_get_video_mode(get_video_mode());
-    const uint32_t px = vm.vga_pixel_clk ? (uint32_t)vm.vga_pixel_clk : (uint32_t)vm.pixel_clk;
-    const int k = vga_hstx_cycles_at(vga_hstx_clk_hz(), px);
-    return k ? k : 5;
-#else
-    return VGA_PWM_PIO_K;
+#if VGA_HSTX || VGA_HX_BUILT
+    if (VGA_HX) {
+        struct video_mode_t vm = graphics_get_video_mode(get_video_mode());
+        const uint32_t px = vm.vga_pixel_clk ? (uint32_t)vm.vga_pixel_clk : (uint32_t)vm.pixel_clk;
+        const int k = vga_hstx_cycles_at(vga_hstx_clk_hz(), px);
+        return k ? k : 5;
+    }
 #endif
+    return VGA_PWM_PIO_K;
 }
 
 static void vga_flags_init(void) {
     if (vga_flags_done) return;
     vga_flags_done = true;
     vga_pwm_live = (vga_pwm_cfg != 0);
-#if !VGA_HSTX
-    {   // the big modes run narrow (see graphics_set_mode)
+#if !VGA_HSTX || VGA_HX_BUILT
+    if (!VGA_HX) {   // the big modes run narrow (see graphics_set_mode)
         struct video_mode_t vm = graphics_get_video_mode(get_video_mode());
         if (vm.vga_pixel_clk && (vm.x4_offset || vm.x3 || vm.x2_pad)) vga_pwm_live = false;
     }
@@ -117,7 +129,7 @@ static void vga_flags_init(void) {
     vga_pwm_phase = (uint8_t)(vga_pwm_phase_cfg & 3);
     // HSTX has no narrow shape: one pixel IS one 32-bit FIFO word, so the width is
     // pinned and the setting only chooses what those four bytes carry.
-    vga_wide = VGA_HSTX ? true : vga_pwm_live;
+    vga_wide = VGA_HX ? true : vga_pwm_live;
     if (!vga_wide) vga_pwm_live = false;   // a 2-byte pair has nowhere to put phases
     if (vga_pwm_live) {
         extern size_t getLargestAllocatable(void);
@@ -127,8 +139,8 @@ static void vga_flags_init(void) {
             printf("vga: no room for the PWM level table (%u B) - falling back to the dither\n",
                    (unsigned)sizeof(vga_pwm_tab_t));
             vga_pwm_live = false;
-#if !VGA_HSTX
-            vga_wide = false;
+#if !VGA_HSTX || VGA_HX_BUILT
+            if (!VGA_HX) vga_wide = false;
 #endif
         } else {
             vga_pwm_build(vga_pwm_tab, vga_pwm_k());
@@ -400,7 +412,7 @@ void vga_set_pwm_phase(int n) {
     if (vga_pwm_live) vga_repack_palette();
 }
 
-#if VGA_HSTX
+#if VGA_HSTX || VGA_HX_BUILT
 // Point the serializer at a mode's pixel clock and rebuild everything that depends
 // on it.  The PWM phase weights are a function of the cycles per pixel, so a mode
 // change is also a palette change — which is why this is one call and not two.
@@ -414,7 +426,7 @@ static void vga_hstx_apply_mode(uint32_t pixel_hz) {
 }
 #endif
 
-#if !VGA_HSTX
+#if !VGA_HSTX || VGA_HX_BUILT
 // The SM emits one BYTE per cycle (`out pins, 8`), so a narrow line wants the SM at
 // the pixel clock and a wide one at FOUR times it — four phase bytes per pixel.
 // Keep the legacy 1/16 divider quantisation for the PIO timing table. PWM
@@ -860,10 +872,10 @@ void graphics_set_mode(enum graphics_mode_t mode) {
             }
             if (line_size > vga_tmpl_px && line_size <= VGA_MAX_LINE_SIZE_BIG && !lines_pattern_data)
                 vga_tmpl_px = line_size;
-#if !VGA_HSTX
+#if !VGA_HSTX || VGA_HX_BUILT
             // A big mode is narrow only: four bytes a pixel at 1344 px is 21 KB of
             // templates and a 252 MB/s line DMA, and its ISR paths are narrow.
-            if (vga_mode_is_big(&vMode) && vga_wide && !lines_pattern_data) {
+            if (!VGA_HX && vga_mode_is_big(&vMode) && vga_wide && !lines_pattern_data) {
                 printf("vga: big mode - PWM off (narrow pixels)\n");
                 vga_wide = false;
                 vga_pwm_live = false;
@@ -891,7 +903,9 @@ void graphics_set_mode(enum graphics_mode_t mode) {
     //инициализация шаблонов строк и синхросигнала
     if (!lines_pattern_data) //выделение памяти, если не выделено
     {
-#if !VGA_HSTX
+#if VGA_HX_BUILT
+        if (!VGA_HX) vga_pio_set_pixel_clk(vga_px_hz);   // HSTX: CSR.N_SHIFTS, vga_hstx_start()
+#elif !VGA_HSTX
         vga_pio_set_pixel_clk(vga_px_hz);
 #else
         (void)vga_px_hz;   // the HSTX pixel clock is CSR.N_SHIFTS, set by vga_hstx_start()
@@ -899,14 +913,14 @@ void graphics_set_mode(enum graphics_mode_t mode) {
         dma_channel_set_trans_count(dma_chan, VGA_DMA_WORDS(line_size), false);
 
         bool ok = vga_alloc_templates();
-#if !VGA_HSTX
+#if !VGA_HSTX || VGA_HX_BUILT
         // A WIDE template is four bytes per pixel against a narrow one's one, and
         // this runs when the heap is at its thinnest (core1, right after setup).
         // Losing PWM is a colour downgrade; losing the templates is NO PICTURE AT
         // ALL, because the early return below leaves lines_pattern[] NULL and the
         // DMA reads from zero.  So drop the width first and keep the display.  (On
         // HSTX there is no narrow shape to drop to — one pixel IS one FIFO word.)
-        if (!ok && vga_wide) {
+        if (!ok && vga_wide && !VGA_HX) {
             printf("vga: no room for the wide line templates (4 x %u B) - PWM off\n",
                    (unsigned)((size_t)VGA_TMPL_WORDS() * sizeof(uint32_t)));
             vga_wide = false;
@@ -946,7 +960,10 @@ void vga_reinit() {
     line_VS_begin = mode.vga_vsync_start ? mode.vga_vsync_start : mode.vsync_start;
     line_VS_end = mode.vga_vsync_end ? mode.vga_vsync_end : mode.vsync_end;
     int pixel_clk = mode.vga_pixel_clk ? mode.vga_pixel_clk : mode.pixel_clk;
-#if VGA_HSTX
+#if VGA_HX_BUILT
+    if (VGA_HX) vga_hstx_apply_mode((uint32_t)pixel_clk);
+    else        vga_pio_set_pixel_clk((uint32_t)pixel_clk);
+#elif VGA_HSTX
     vga_hstx_apply_mode((uint32_t)pixel_clk);
 #else
     vga_pio_set_pixel_clk((uint32_t)pixel_clk);
@@ -1592,7 +1609,10 @@ void graphics_init() {
 
         txt_palette[i] = c & 0x3f | 0xc0;
     }
-#if VGA_HSTX
+#if VGA_HX_BUILT
+    if (VGA_HX) {
+#endif
+#if VGA_HSTX || VGA_HX_BUILT
     // The serializer, not the PIO: one 32-bit word per output pixel, four PWM
     // sub-samples inside it.  _SM_VGA stays >= 0 because the rest of the driver
     // uses it as "the output is up".
@@ -1607,7 +1627,11 @@ void graphics_init() {
         vga_hstx_dump_config();   // no-op without -DHDMI_HSTX_TRACE=ON
         _SM_VGA = 0;
     }
-#else
+#endif
+#if VGA_HX_BUILT
+    } else {
+#endif
+#if !VGA_HSTX || VGA_HX_BUILT
     //инициализация PIO
     //загрузка программы в один из PIO
     const uint offset = pio_add_program(PIO_VGA, &pio_program_VGA);
@@ -1632,6 +1656,9 @@ void graphics_init() {
 
     pio_sm_set_enabled(PIO_VGA, sm, true);
 #endif
+#if VGA_HX_BUILT
+    }
+#endif
 
     //инициализация DMA
     dma_chan_ctrl = dma_claim_unused_channel(true);
@@ -1643,7 +1670,18 @@ void graphics_init() {
     channel_config_set_read_increment(&c0, true);
     channel_config_set_write_increment(&c0, false);
 
-#if VGA_HSTX
+#if VGA_HX_BUILT
+    uint dreq;
+    volatile void *sink;
+    if (VGA_HX) {
+        dreq = vga_hstx_dreq();
+        sink = vga_hstx_fifo();
+    } else {
+        const uint sm = (uint)_SM_VGA;
+        dreq = (PIO_VGA == pio0 ? DREQ_PIO0_TX0 : DREQ_PIO1_TX0) + sm;
+        sink = (volatile void *)&PIO_VGA->txf[sm];
+    }
+#elif VGA_HSTX
     const uint dreq = vga_hstx_dreq();
     volatile void *const sink = vga_hstx_fifo();
 #else

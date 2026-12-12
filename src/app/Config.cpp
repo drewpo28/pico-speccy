@@ -1,4 +1,10 @@
 #include "Config.h"
+#include "drivers/board/BoardDesc.h"   // HDMI_HSTX_RT, VGA_HSTX_RT
+#ifdef VGA_HDMI
+#define VGA_HDMI_BUILT 1
+#else
+#define VGA_HDMI_BUILT 0
+#endif
 #include "speccy/machines/Quorum.h"
 #include "FlashRoms.h"
 #include "CodeOverlay.h"
@@ -1938,25 +1944,25 @@ void Config::load() {
         }
         // 1024x768 x4 is HDMI-only and needs the 54 MHz pixel = sys_clk 540 / 1.0.
         if (isBigVideoMode(hdmi_video_mode) && !bigModeClockOk(hdmi_video_mode, cpu_mhz)) hdmi_video_mode = VM_640x480_60;
-#if !(defined(HDMI_HSTX) && HDMI_HSTX == 2)
-        if (hdmi_video_mode == VM_720x576_169) hdmi_video_mode = VM_720x576_50;   // HSTX TMDS only
+#if !(defined(HDMI_HSTX) && HDMI_HSTX == 2) || BOARD_UNIVERSAL
+        if (HDMI_HSTX_RT != 2 && hdmi_video_mode == VM_720x576_169) hdmi_video_mode = VM_720x576_50;   // HSTX TMDS only
 #endif
         if (vga_video_mode == VM_720x576_169) vga_video_mode = VM_720x576_50;     // HDMI only
         if (isHdmiOnlyVideoMode(vga_video_mode))
             vga_video_mode = VM_640x480_60;                                    // HDMI only
-#if !defined(VGA_HDMI) || VGA_HSTX
+#if !defined(VGA_HDMI) || VGA_HSTX || BOARD_UNIVERSAL
         // The VGA twins of the big modes are PIO-only (63 / 42 MHz pixel).
-        if (isBigVideoMode(vga_video_mode)) vga_video_mode = VM_640x480_60;
+        if ((!VGA_HDMI_BUILT || VGA_HSTX_RT) && isBigVideoMode(vga_video_mode)) vga_video_mode = VM_640x480_60;
 #endif
         // The HDMI half is NOT degraded on an HSTX build any more.  It used to be,
         // for "clk_hstx 189 MHz is past the datasheet's 150" — and debug/HSTX runs
         // 720p at a 74.25 MHz pixel, i.e. clk_hstx 371.25 MHz, so that ceiling is
         // not where the silicon stops.  189 MHz is clk_sys 378 / 2, an integer (and
         // even) divider, which is the clock these modes already require.
-#if VGA_HSTX
+#if VGA_HSTX || BOARD_UNIVERSAL
         // ...and on the VGA half of an HSTX build for a different reason: 126 MHz
         // is not a whole number of clk_hstx cycles per 37.8 MHz pixel.
-        vga_video_mode = baseVideoMode(vga_video_mode);
+        if (VGA_HSTX_RT) vga_video_mode = baseVideoMode(vga_video_mode);
 #endif
         nvs_get_b("v_sync_enabled", v_sync_enabled, sts);
         // ...and they drive the display faster than the machine, so v_sync pacing
@@ -1990,10 +1996,13 @@ void Config::load() {
         nvs_get_u8("hdmi_clkdrv", hdmi_clock_drive, sts);
         if (hdmi_clock_drive > 1) hdmi_clock_drive = 0;
         nvs_get_b("hdmi_snap", hdmi_snap, sts);
-#if HDMI_HSTX >= 2
-        hdmi_snap = false;   // the hardware TMDS encoder makes it moot (Video.cpp snapTransform)
+#if HDMI_HSTX >= 2 || BOARD_UNIVERSAL
+        if (HDMI_HSTX_RT >= 2) hdmi_snap = false;   // the hardware TMDS encoder makes it moot (Video.cpp snapTransform)
 #endif
         nvs_get_b("vga_dither", vga_dither, sts);
+#if BOARD_UNIVERSAL
+        vga_pwm = VGA_HSTX_RT;   // the per-image default (below): PWM on the serializer
+#endif
         nvs_get_b("vga_pwm", vga_pwm, sts);
         vga_pwm_cfg = vga_pwm ? 1 : 0;
         nvs_get_u8("vga_pwm_phase", vga_pwm_phase, sts);

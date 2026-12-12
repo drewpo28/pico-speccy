@@ -828,23 +828,20 @@ public:
     static constexpr bool isBigVideoMode(uint8_t vm) { return (vm >= VM_1024x768_59 && vm <= VM_800x600_X2) || vm == VM_1280x720_X3 || vm == VM_1440x576_X3
                                                                      || vm == VM_1280x720_60
                                                                      || vm == VM_1440x480_60; }
-#if defined(HDMI_HSTX) && HDMI_HSTX
     // HSTX (TMDS expander only): clk_hstx = pixel x 5 = clk_sys / 1..4, and an ODD
     // divider has no 50% duty here. 1024x768: 50.4 MHz pixel (clk_hstx 252) at 252 /1
     // and 504 /2, 75.6 MHz at 378 /1, 54 MHz at 540 /2. 800x600: 50.4 MHz at 252 /1
     // and 504 /2, 37.8 MHz at 378 /2, 54 MHz at 540 /2. The RAW back-end offers none.
-    static constexpr bool bigModeClockOk(uint8_t vm, uint16_t mhz) {
-        return HDMI_HSTX != 2 && isBigVideoMode(vm) ? false
-             : vm == VM_1440x576_X3 ? (mhz == 252 || mhz == 504 || mhz == 540)
+    static constexpr bool bigModeClockOkHstx(uint8_t vm, uint16_t mhz) {
+        return vm == VM_1440x576_X3 ? (mhz == 252 || mhz == 504 || mhz == 540)
              : vm == VM_1280x720_60 ? mhz == 378
              : vm == VM_1440x480_60 ? (mhz == 252 || mhz == 504 || mhz == 540)
              : isBigVideoMode(vm) ? (mhz == 252 || mhz == 378 || mhz == 504 || mhz == 540)
              : true;
     }
-#else
     // PIO: 1024x768 at 504 (50.4 MHz, 1.0) / 540 (54 MHz, 59 Hz); 800x600 x3 / x2 at
     // 378 (37.8 MHz, 1.0), 504 (33.6 MHz, 1.5) and 540 (36 MHz, 1.5).
-    static constexpr bool bigModeClockOk(uint8_t vm, uint16_t mhz) {
+    static constexpr bool bigModeClockOkPio(uint8_t vm, uint16_t mhz) {
         return isXgaVideoMode(vm) ? (mhz == 540 || mhz == 504)
              : (vm == VM_1280x720_X3 || vm == VM_1440x576_X3) ? (mhz == 504 || mhz == 540)
              : vm == VM_1280x720_60 ? false
@@ -852,12 +849,29 @@ public:
              : isBigVideoMode(vm) ? (mhz == 378 || mhz == 504 || mhz == 540)
              : true;
     }
+    static constexpr uint16_t bigModePrefClockHstx(uint8_t vm) { return (vm == VM_800x600_X3 || vm == VM_800x600_X2 || vm == VM_1280x720_X3 || vm == VM_1280x720_60) ? 378 : 504; }
+    static constexpr uint16_t bigModePrefClockPio(uint8_t vm) { return vm == VM_800x600_X3 ? 378 : 504; }
+#if defined(BOARD_UNIVERSAL) && BOARD_UNIVERSAL
+    // Universal image: the back-end is picked per board at boot (HDMI_HSTX_RT).
+    static bool bigModeClockOk(uint8_t vm, uint16_t mhz) {
+        return HDMI_HSTX_RT == 2 ? bigModeClockOkHstx(vm, mhz) : bigModeClockOkPio(vm, mhz);
+    }
+    static uint16_t bigModePrefClock(uint8_t vm) {
+        return HDMI_HSTX_RT == 2 ? bigModePrefClockHstx(vm) : bigModePrefClockPio(vm);
+    }
+#elif defined(HDMI_HSTX) && HDMI_HSTX
+    static constexpr bool bigModeClockOk(uint8_t vm, uint16_t mhz) {
+        return HDMI_HSTX != 2 && isBigVideoMode(vm) ? false : bigModeClockOkHstx(vm, mhz);
+    }
+#else
+    static constexpr bool bigModeClockOk(uint8_t vm, uint16_t mhz) { return bigModeClockOkPio(vm, mhz); }
 #endif
     // The clock the menu bumps to when a big mode is picked at a clock that cannot run it.
-#if defined(HDMI_HSTX) && HDMI_HSTX == 2
-    static constexpr uint16_t bigModePrefClock(uint8_t vm) { return (vm == VM_800x600_X3 || vm == VM_800x600_X2 || vm == VM_1280x720_X3 || vm == VM_1280x720_60) ? 378 : 504; }
+#if defined(BOARD_UNIVERSAL) && BOARD_UNIVERSAL
+#elif defined(HDMI_HSTX) && HDMI_HSTX == 2
+    static constexpr uint16_t bigModePrefClock(uint8_t vm) { return bigModePrefClockHstx(vm); }
 #else
-    static constexpr uint16_t bigModePrefClock(uint8_t vm) { return vm == VM_800x600_X3 ? 378 : 504; }
+    static constexpr uint16_t bigModePrefClock(uint8_t vm) { return bigModePrefClockPio(vm); }
 #endif
     // The display refresh is not the machine's (59 Hz): V-Sync pacing must be off.
     static constexpr bool forcesVsyncOff(uint8_t vm, uint16_t mhz) {

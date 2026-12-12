@@ -43,6 +43,78 @@ _Static_assert(360 + HDMI720_HS + HDMI720_BP + HDMI720_FP == HDMI720_LINE, "720 
 // to be RAM. The two fields that change at run time live in RAM arrays in
 // graphics.c (s_div / s_vtot), and the ISR reads a RAM copy of the ACTIVE entry
 // (graphics_live_video_mode). 2026-10-10.
+// The VGA-on-HSTX timings of the standard modes [1]..[7] (126 MHz / k pixel clocks, see
+// video_modes.h). Macros so the universal image (graphics.c, BOARD_UNIVERSAL) can carry
+// them beside the PIO ones the table holds there: ONE copy of the numbers.
+//
+// [1]..[3]: 21 MHz = 126/6, exact at 252/378/504 (div 12/18/24).  h_total 840 keeps
+// the 25.0 kHz line rate of the 19.96 MHz mode it replaces, so v_total and the
+// vertical geometry stay put; the extra 40 px go to the porches and the active area
+// is 76.2% of the line instead of 80%.
+//   [1] 25000 / 512 = 48.828 Hz (Pentagon 48.828, exact)
+//   [2] 25000 / 499 = 50.100 Hz (48K 50.080)
+//   [3] 25000 / 500 = 50.000 Hz (128K 50.021)
+#define VGA_HX_STD_1 \
+    .vga_v_total = 512, \
+    .vga_pixel_clk = 21000000, \
+    .vga_h_bp_bytes = 34, \
+    .vga_h_fp_bytes = 18
+#define VGA_HX_STD_2 \
+    .vga_v_total = 499, \
+    .vga_pixel_clk = 21000000, \
+    .vga_h_bp_bytes = 34, \
+    .vga_h_fp_bytes = 18
+#define VGA_HX_STD_3 \
+    .vga_v_total = 500, \
+    .vga_pixel_clk = 21000000, \
+    .vga_h_bp_bytes = 34, \
+    .vga_h_fp_bytes = 18
+// [4]..[7]: 25.2 MHz = 126/5, exact at 252/378/504 (div 10/15/20).  h_total 824
+// (hs 48 + bp 40 + active 720 + fp 16) holds the 30.6 kHz line rate of the 27 MHz mode
+// it replaces within 0.3%, so v_total barely moves and the active area grows from
+// 81.8% of the line to 87.4%.  vga_h_fp_bytes = 8 is pinned: it was inherited from
+// h_fp_bytes until the HDMI 720 line moved that.
+//   [4] 30582.5 / 626 = 48.854 Hz (Pentagon 48.828)
+//   [5] 30582.5 / 611 = 50.053 Hz (48K 50.080)
+//   [6] 30582.5 / 611 = 50.053 Hz (128K 50.021)
+//   [7] 30582.5 / 510 = 59.966 Hz (was 58.890: the old comment's h_total 864 was really 880)
+#define VGA_HX_STD_4 \
+    .vga_v_total = 626, \
+    .vga_pixel_clk = 25200000, \
+    .vga_vsync_start = 580, \
+    .vga_vsync_end = 586, \
+    .vga_h_sync_bytes = 24, \
+    .vga_h_bp_bytes = 20, \
+    .vga_h_fp_bytes = 8, \
+    .vga_screen_width = 360
+#define VGA_HX_STD_5 \
+    .vga_v_total = 611, \
+    .vga_pixel_clk = 25200000, \
+    .vga_vsync_start = 580, \
+    .vga_vsync_end = 586, \
+    .vga_h_sync_bytes = 24, \
+    .vga_h_bp_bytes = 20, \
+    .vga_h_fp_bytes = 8, \
+    .vga_screen_width = 360
+#define VGA_HX_STD_6 \
+    .vga_v_total = 611, \
+    .vga_pixel_clk = 25200000, \
+    .vga_vsync_start = 580, \
+    .vga_vsync_end = 586, \
+    .vga_h_sync_bytes = 24, \
+    .vga_h_bp_bytes = 20, \
+    .vga_h_fp_bytes = 8, \
+    .vga_screen_width = 360
+#define VGA_HX_STD_7 \
+    .vga_v_total = 510, \
+    .vga_pixel_clk = 25200000, \
+    .vga_vsync_start = 500, \
+    .vga_vsync_end = 502, \
+    .vga_h_sync_bytes = 24, \
+    .vga_h_bp_bytes = 20, \
+    .vga_h_fp_bytes = 8, \
+    .vga_screen_width = 360
+
 static const struct video_mode_t video_mode[] = {
     { // [0] 640x480 60Hz
         .v_total = 524,
@@ -77,14 +149,7 @@ static const struct video_mode_t video_mode[] = {
         .v_offset = 0,
         .pio_clk_div = PIO_DIV,
 #if VGA_HSTX
-        // VGA: 21 MHz = 126/6, exact at 252/378/504 (div 12/18/24).  h_total 840
-        // keeps the 25.0 kHz line rate of the 19.96 MHz mode it replaces, so
-        // v_total and the vertical geometry stay put; the extra 40 px go to the
-        // porches and the active area is 76.2% of the line instead of 80%.
-        .vga_v_total = 512,           // 25000 / 512 = 48.828 Hz (Pentagon 48.828, exact)
-        .vga_pixel_clk = 21000000,
-        .vga_h_bp_bytes = 34,
-        .vga_h_fp_bytes = 18
+        VGA_HX_STD_1
 #else
         // Preserve the v1.0.6 PIO geometry for analogue monitors.
         .vga_v_total = 511,
@@ -105,14 +170,7 @@ static const struct video_mode_t video_mode[] = {
         .v_offset = 0,
         .pio_clk_div = PIO_DIV,
 #if VGA_HSTX
-        // VGA: 21 MHz = 126/6, exact at 252/378/504 (div 12/18/24).  h_total 840
-        // keeps the 25.0 kHz line rate of the 19.96 MHz mode it replaces, so
-        // v_total and the vertical geometry stay put; the extra 40 px go to the
-        // porches and the active area is 76.2% of the line instead of 80%.
-        .vga_v_total = 499,           // 25000 / 499 = 50.100 Hz (48K 50.080)
-        .vga_pixel_clk = 21000000,
-        .vga_h_bp_bytes = 34,
-        .vga_h_fp_bytes = 18
+        VGA_HX_STD_2
 #else
         // Preserve the v1.0.6 PIO geometry for analogue monitors.
         .vga_v_total = 499,
@@ -133,14 +191,7 @@ static const struct video_mode_t video_mode[] = {
         .v_offset = 0,
         .pio_clk_div = PIO_DIV,
 #if VGA_HSTX
-        // VGA: 21 MHz = 126/6, exact at 252/378/504 (div 12/18/24).  h_total 840
-        // keeps the 25.0 kHz line rate of the 19.96 MHz mode it replaces, so
-        // v_total and the vertical geometry stay put; the extra 40 px go to the
-        // porches and the active area is 76.2% of the line instead of 80%.
-        .vga_v_total = 500,           // 25000 / 500 = 50.000 Hz (128K 50.021)
-        .vga_pixel_clk = 21000000,
-        .vga_h_bp_bytes = 34,
-        .vga_h_fp_bytes = 18
+        VGA_HX_STD_3
 #else
         // Preserve the v1.0.6 PIO geometry for analogue monitors.
         .vga_v_total = 498,
@@ -162,19 +213,7 @@ static const struct video_mode_t video_mode[] = {
         .v_offset = 0,
         .pio_clk_div = PIO_DIV,
 #if VGA_HSTX
-        // VGA: 25.2 MHz = 126/5, exact at 252/378/504 (div 10/15/20).  h_total 824
-        // (hs 48 + bp 40 + active 720 + fp 16, the front porch inherited from
-        // h_fp_bytes) holds the 30.6 kHz line rate of the 27 MHz mode it replaces
-        // within 0.3%, so v_total barely moves and the active area grows from
-        // 81.8% of the line to 87.4%.
-        .vga_v_total = 626,           // 30582.5 / 626 = 48.854 Hz (Pentagon 48.828)
-        .vga_pixel_clk = 25200000,
-        .vga_vsync_start = 580,
-        .vga_vsync_end = 586,
-        .vga_h_sync_bytes = 24,
-        .vga_h_bp_bytes = 20,
-        .vga_h_fp_bytes = 8,   // pinned: was inherited from h_fp_bytes (the HDMI 720 line moved it)
-        .vga_screen_width = 360
+        VGA_HX_STD_4
 #else
         // Preserve the v1.0.6 PIO geometry for analogue monitors.
         .vga_v_total = 628,
@@ -202,19 +241,7 @@ static const struct video_mode_t video_mode[] = {
         .v_offset = 0,
         .pio_clk_div = PIO_DIV,
 #if VGA_HSTX
-        // VGA: 25.2 MHz = 126/5, exact at 252/378/504 (div 10/15/20).  h_total 824
-        // (hs 48 + bp 40 + active 720 + fp 16, the front porch inherited from
-        // h_fp_bytes) holds the 30.6 kHz line rate of the 27 MHz mode it replaces
-        // within 0.3%, so v_total barely moves and the active area grows from
-        // 81.8% of the line to 87.4%.
-        .vga_v_total = 611,           // 30582.5 / 611 = 50.053 Hz (48K 50.080)
-        .vga_pixel_clk = 25200000,
-        .vga_vsync_start = 580,
-        .vga_vsync_end = 586,
-        .vga_h_sync_bytes = 24,
-        .vga_h_bp_bytes = 20,
-        .vga_h_fp_bytes = 8,   // pinned: was inherited from h_fp_bytes (the HDMI 720 line moved it)
-        .vga_screen_width = 360
+        VGA_HX_STD_5
 #else
         // Preserve the v1.0.6 PIO geometry for analogue monitors.
         .vga_v_total = 614,
@@ -242,19 +269,7 @@ static const struct video_mode_t video_mode[] = {
         .v_offset = 0,
         .pio_clk_div = PIO_DIV,
 #if VGA_HSTX
-        // VGA: 25.2 MHz = 126/5, exact at 252/378/504 (div 10/15/20).  h_total 824
-        // (hs 48 + bp 40 + active 720 + fp 16, the front porch inherited from
-        // h_fp_bytes) holds the 30.6 kHz line rate of the 27 MHz mode it replaces
-        // within 0.3%, so v_total barely moves and the active area grows from
-        // 81.8% of the line to 87.4%.
-        .vga_v_total = 611,           // 30582.5 / 611 = 50.053 Hz (128K 50.021)
-        .vga_pixel_clk = 25200000,
-        .vga_vsync_start = 580,
-        .vga_vsync_end = 586,
-        .vga_h_sync_bytes = 24,
-        .vga_h_bp_bytes = 20,
-        .vga_h_fp_bytes = 8,   // pinned: was inherited from h_fp_bytes (the HDMI 720 line moved it)
-        .vga_screen_width = 360
+        VGA_HX_STD_6
 #else
         // Preserve the v1.0.6 PIO geometry for analogue monitors.
         .vga_v_total = 612,
@@ -282,19 +297,7 @@ static const struct video_mode_t video_mode[] = {
         .v_offset = 0,
         .pio_clk_div = PIO_DIV,
 #if VGA_HSTX
-        // VGA: 25.2 MHz = 126/5, exact at 252/378/504 (div 10/15/20).  h_total 824
-        // (hs 48 + bp 40 + active 720 + fp 16, the front porch inherited from
-        // h_fp_bytes) holds the 30.6 kHz line rate of the 27 MHz mode it replaces
-        // within 0.3%, so v_total barely moves and the active area grows from
-        // 81.8% of the line to 87.4%.
-        .vga_v_total = 510,           // 30582.5 / 510 = 59.966 Hz (was 58.890 — the old comment's h_total 864 was really 880)
-        .vga_pixel_clk = 25200000,
-        .vga_vsync_start = 500,
-        .vga_vsync_end = 502,
-        .vga_h_sync_bytes = 24,
-        .vga_h_bp_bytes = 20,
-        .vga_h_fp_bytes = 8,   // pinned: was inherited from h_fp_bytes (the HDMI 720 line moved it)
-        .vga_screen_width = 360
+        VGA_HX_STD_7
 #else
         // Preserve the v1.0.6 PIO geometry for analogue monitors.
         .vga_v_total = 521,
@@ -499,7 +502,7 @@ static const struct video_mode_t video_mode[] = {
         .v_offset = 0,
         .pio_clk_div = PIO_DIV_540,
         .tmds_mhz = TMDS_540_MHZ
-#if VGA_HSTX
+#if VGA_HSTX || BOARD_UNIVERSAL   // universal: only VGA on HSTX reads these twins
         // VGA on HSTX: clk_hstx 135 = 540 / 4, 27 MHz = 135 / 5 (k 5), line 856 px
         ,
         .vga_v_total = 526,
@@ -525,7 +528,7 @@ static const struct video_mode_t video_mode[] = {
         .v_offset = 0,
         .pio_clk_div = PIO_DIV_540,
         .tmds_mhz = TMDS_540_MHZ
-#if VGA_HSTX
+#if VGA_HSTX || BOARD_UNIVERSAL   // universal: only VGA on HSTX reads these twins
         // VGA on HSTX: clk_hstx 135 = 540 / 4, 27 MHz = 135 / 5 (k 5), line 1080 px
         ,
         .vga_v_total = 512,
@@ -551,7 +554,7 @@ static const struct video_mode_t video_mode[] = {
         .v_offset = 0,
         .pio_clk_div = PIO_DIV_540,
         .tmds_mhz = TMDS_540_MHZ
-#if VGA_HSTX
+#if VGA_HSTX || BOARD_UNIVERSAL   // universal: only VGA on HSTX reads these twins
         // VGA on HSTX: clk_hstx 135 = 540 / 4, 27 MHz = 135 / 5 (k 5), line 1080 px
         ,
         .vga_v_total = 499,
@@ -577,7 +580,7 @@ static const struct video_mode_t video_mode[] = {
         .v_offset = 0,
         .pio_clk_div = PIO_DIV_540,
         .tmds_mhz = TMDS_540_MHZ
-#if VGA_HSTX
+#if VGA_HSTX || BOARD_UNIVERSAL   // universal: only VGA on HSTX reads these twins
         // VGA on HSTX: clk_hstx 135 = 540 / 4, 27 MHz = 135 / 5 (k 5), line 1080 px
         ,
         .vga_v_total = 500,
@@ -603,7 +606,7 @@ static const struct video_mode_t video_mode[] = {
         .v_offset = 0,
         .pio_clk_div = PIO_DIV_540,
         .tmds_mhz = TMDS_540_MHZ
-#if VGA_HSTX
+#if VGA_HSTX || BOARD_UNIVERSAL   // universal: only VGA on HSTX reads these twins
         // VGA on HSTX: clk_hstx 135 = 540 / 4, 27 MHz = 135 / 5 (k 5), line 880 px
         ,
         .vga_v_total = 628,
@@ -631,7 +634,7 @@ static const struct video_mode_t video_mode[] = {
         .v_offset = 0,
         .pio_clk_div = PIO_DIV_540,
         .tmds_mhz = TMDS_540_MHZ
-#if VGA_HSTX
+#if VGA_HSTX || BOARD_UNIVERSAL   // universal: only VGA on HSTX reads these twins
         // VGA on HSTX: clk_hstx 135 = 540 / 4, 27 MHz = 135 / 5 (k 5), line 880 px
         ,
         .vga_v_total = 613,
@@ -659,7 +662,7 @@ static const struct video_mode_t video_mode[] = {
         .v_offset = 0,
         .pio_clk_div = PIO_DIV_540,
         .tmds_mhz = TMDS_540_MHZ
-#if VGA_HSTX
+#if VGA_HSTX || BOARD_UNIVERSAL   // universal: only VGA on HSTX reads these twins
         // VGA on HSTX: clk_hstx 135 = 540 / 4, 27 MHz = 135 / 5 (k 5), line 880 px
         ,
         .vga_v_total = 613,
@@ -687,7 +690,7 @@ static const struct video_mode_t video_mode[] = {
         .v_offset = 0,
         .pio_clk_div = PIO_DIV_540,
         .tmds_mhz = TMDS_540_MHZ
-#if VGA_HSTX
+#if VGA_HSTX || BOARD_UNIVERSAL   // universal: only VGA on HSTX reads these twins
         // VGA on HSTX: clk_hstx 135 = 540 / 4, 27 MHz = 135 / 5 (k 5), line 880 px
         ,
         .vga_v_total = 511,
@@ -930,7 +933,9 @@ static const struct video_mode_t video_mode[] = {
         .x3 = 9,
         .x2_pad = 1
     },
-#if defined(HDMI_HSTX) && HDMI_HSTX == 2
+// The universal image (BOARD_UNIVERSAL) runs both HDMI back-ends, so it carries BOTH
+// blocks below, HSTX first: video_modes.h numbers its VMODE_ constants to match.
+#if (defined(HDMI_HSTX) && HDMI_HSTX == 2) || BOARD_UNIVERSAL
     { // [36] 1024x768 x4 @378 (clk_hstx 378 /1) — 75.6MHz/1920 px; v_total = Pentagon, refitted per machine (graphics_big_mode_fit)
         .v_total = 805,
         .v_active = 768,
@@ -1067,7 +1072,11 @@ static const struct video_mode_t video_mode[] = {
         .tmds_mhz = 756,
         .x3 = 1
     }
-#else
+#endif
+#if BOARD_UNIVERSAL
+    ,   // the HSTX block's entries end without one; the PIO block follows here
+#endif
+#if !(defined(HDMI_HSTX) && HDMI_HSTX == 2) || BOARD_UNIVERSAL
     { // [36] 800x600 x3 @504 (PIO 1.5), x3 layout 4 — 33.6MHz/1056 px; v_total = Pentagon, refitted per machine (graphics_big_mode_fit)
         .v_total = 651,
         .v_active = 600,
@@ -1187,7 +1196,7 @@ static const struct video_mode_t video_mode[] = {
         .x3 = 10,
         .x2_pad = 1
     }
-#if defined(HDMI_HSTX) && HDMI_HSTX
+#if (defined(HDMI_HSTX) && HDMI_HSTX) || BOARD_UNIVERSAL
     ,
     // ---------------------------------------------------------------------
     // sys_clk 630 MHz on HSTX: clk_hstx can only be clk_sys / 1..4 (a two-bit field),
@@ -1214,7 +1223,7 @@ static const struct video_mode_t video_mode[] = {
         .v_offset = 0,
         .pio_clk_div = PIO_DIV_630,
         .tmds_mhz = TMDS_630_MHZ
-#if VGA_HSTX
+#if VGA_HSTX || BOARD_UNIVERSAL   // universal: only VGA on HSTX reads these twins
         // VGA on HSTX: clk_hstx 157.5 = 630 / 4, 26.25 MHz = 157.5 / 6 (k 6), line 832 px
         ,
         .vga_v_total = 526,
@@ -1240,7 +1249,7 @@ static const struct video_mode_t video_mode[] = {
         .v_offset = 0,
         .pio_clk_div = PIO_DIV_630,
         .tmds_mhz = TMDS_630_MHZ
-#if VGA_HSTX
+#if VGA_HSTX || BOARD_UNIVERSAL   // universal: only VGA on HSTX reads these twins
         // VGA on HSTX: clk_hstx 157.5 = 630 / 4, 26.25 MHz = 157.5 / 6 (k 6), line 1048 px
         ,
         .vga_v_total = 513,
@@ -1266,7 +1275,7 @@ static const struct video_mode_t video_mode[] = {
         .v_offset = 0,
         .pio_clk_div = PIO_DIV_630,
         .tmds_mhz = TMDS_630_MHZ
-#if VGA_HSTX
+#if VGA_HSTX || BOARD_UNIVERSAL   // universal: only VGA on HSTX reads these twins
         // VGA on HSTX: clk_hstx 157.5 = 630 / 4, 26.25 MHz = 157.5 / 6 (k 6), line 1048 px
         ,
         .vga_v_total = 500,
@@ -1292,7 +1301,7 @@ static const struct video_mode_t video_mode[] = {
         .v_offset = 0,
         .pio_clk_div = PIO_DIV_630,
         .tmds_mhz = TMDS_630_MHZ
-#if VGA_HSTX
+#if VGA_HSTX || BOARD_UNIVERSAL   // universal: only VGA on HSTX reads these twins
         // VGA on HSTX: clk_hstx 157.5 = 630 / 4, 26.25 MHz = 157.5 / 6 (k 6), line 1048 px
         ,
         .vga_v_total = 501,
@@ -1318,7 +1327,7 @@ static const struct video_mode_t video_mode[] = {
         .v_offset = 0,
         .pio_clk_div = PIO_DIV_630,
         .tmds_mhz = TMDS_630_MHZ
-#if VGA_HSTX
+#if VGA_HSTX || BOARD_UNIVERSAL   // universal: only VGA on HSTX reads these twins
         // VGA on HSTX: clk_hstx 157.5 = 630 / 4, 26.25 MHz = 157.5 / 6 (k 6), line 856 px
         ,
         .vga_v_total = 628,
@@ -1346,7 +1355,7 @@ static const struct video_mode_t video_mode[] = {
         .v_offset = 0,
         .pio_clk_div = PIO_DIV_630,
         .tmds_mhz = TMDS_630_MHZ
-#if VGA_HSTX
+#if VGA_HSTX || BOARD_UNIVERSAL   // universal: only VGA on HSTX reads these twins
         // VGA on HSTX: clk_hstx 157.5 = 630 / 4, 26.25 MHz = 157.5 / 6 (k 6), line 856 px
         ,
         .vga_v_total = 612,
@@ -1374,7 +1383,7 @@ static const struct video_mode_t video_mode[] = {
         .v_offset = 0,
         .pio_clk_div = PIO_DIV_630,
         .tmds_mhz = TMDS_630_MHZ
-#if VGA_HSTX
+#if VGA_HSTX || BOARD_UNIVERSAL   // universal: only VGA on HSTX reads these twins
         // VGA on HSTX: clk_hstx 157.5 = 630 / 4, 26.25 MHz = 157.5 / 6 (k 6), line 856 px
         ,
         .vga_v_total = 613,
@@ -1402,7 +1411,7 @@ static const struct video_mode_t video_mode[] = {
         .v_offset = 0,
         .pio_clk_div = PIO_DIV_630,
         .tmds_mhz = TMDS_630_MHZ
-#if VGA_HSTX
+#if VGA_HSTX || BOARD_UNIVERSAL   // universal: only VGA on HSTX reads these twins
         // VGA on HSTX: clk_hstx 157.5 = 630 / 4, 26.25 MHz = 157.5 / 6 (k 6), line 856 px
         ,
         .vga_v_total = 511,

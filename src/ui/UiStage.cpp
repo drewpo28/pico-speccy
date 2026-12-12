@@ -45,6 +45,7 @@ extern uint8_t audio_driver_running;   // pwm_audio.cpp: the wired driver init_s
 #include "speccy/devices/zifi/ZiFi.h"
 #include "net/ZiFiAT.h"
 #include "drivers/board/BoardPins.h"
+#include "drivers/board/BoardDesc.h"       // VGA_HSTX_RT
 #include "speccy/devices/sound/Midi.h"
 #include "speccy/devices/sound/MidiSynth.h"
 #include "app/FlashRoms.h"  // romsUsable() for the GMX / TS-Conf constraints
@@ -1446,7 +1447,7 @@ static void resolveConstraints(CommitReport& rep) {
                              Config::baseVideoMode((uint8_t)staged(SET_VIDEO_MODE)), rep,
                              "90/75 Hz needs an HDMI or VGA output");
 #else
-#if VGA_HSTX && defined(VGA_HDMI)
+#if (VGA_HSTX || BOARD_UNIVERSAL) && defined(VGA_HDMI)
             // The VGA half of an HSTX build cannot make a 37.8 MHz pixel:
             // vga_hstx_clock() pins clk_hstx at 126 MHz and 126/37.8 is not a whole
             // number of cycles.  This row edits the VGA mode while VGA is live;
@@ -1457,7 +1458,7 @@ static void resolveConstraints(CommitReport& rep) {
             // vmFastOffered() and Config::load() left the menu offering the row and
             // this line forcing it straight back to the 50 Hz twin (hw 2026-09-23:
             // "picking 720x576@75 turns on 720x576@50").
-            if (SELECT_VGA) {
+            if (SELECT_VGA && VGA_HSTX_RT) {
                 changed |= force(SET_VIDEO_MODE,
                                  Config::baseVideoMode((uint8_t)staged(SET_VIDEO_MODE)), rep,
                                  "90/75 Hz: the VGA serializer has no 37.8 MHz");
@@ -1500,6 +1501,8 @@ static void resolveConstraints(CommitReport& rep) {
             bool ok = false;
 #if defined(HDMI_HSTX) && HDMI_HSTX == 2
             ok = !SELECT_VGA;
+#elif BOARD_UNIVERSAL
+            ok = HDMI_HSTX_RT == 2 && !SELECT_VGA;
 #endif
             if (!ok) changed |= force(SET_VIDEO_MODE, Config::VM_720x576_50, rep, "16:9 needs HDMI on HSTX");
         }
@@ -1519,8 +1522,8 @@ static void resolveConstraints(CommitReport& rep) {
                 // bigModeClockOk); the RAW back-end none.
                 if (!vga && HDMI_HSTX != 2) refuse = true;
 #endif
-#if defined(VGA_HSTX) && VGA_HSTX
-                if (vga) refuse = true;
+#if (defined(VGA_HSTX) && VGA_HSTX) || BOARD_UNIVERSAL
+                if (vga && VGA_HSTX_RT) refuse = true;
 #endif
                 if (vga && Config::isHdmiOnlyVideoMode(vm)) refuse = true;   // HDMI only
                 if (refuse)

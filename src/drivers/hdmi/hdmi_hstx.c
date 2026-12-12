@@ -14,7 +14,13 @@
 // This board's pin/lane map, from hdmi.h's macros — the same one hdmi.c packs
 // words against, and the same one tools/hdmi_hstx_test.c proves equivalent to the
 // PIO path pin by pin.
+#if BOARD_UNIVERSAL
+// Universal image: the macros read g_board, so the map is built at start (the board
+// is known by then: board_select() runs first thing in main()).
+static hdmi_pinmap_t hstx_pins;
+#else
 static const hdmi_pinmap_t hstx_pins = HDMI_PINMAP_INIT;
+#endif
 
 #if HDMI_HSTX_TRACE
 uint32_t hdmi_hstx_fifo_stat(void) {
@@ -122,6 +128,9 @@ bool hdmi_hstx_start(unsigned tmds_mhz, bool expander) {
     // Per-pin lane map. Built by the shipped helper rather than written out here,
     // so the table the host test checks IS the table the hardware gets.
     hdmi_hstx_bit_t bits[8];
+#if BOARD_UNIVERSAL
+    { const hdmi_pinmap_t m = HDMI_PINMAP_INIT; hstx_pins = m; }
+#endif
     hdmi_hstx_bits(&hstx_pins, bits);
     for (int i = 0; i < 8; i++) {
         uint32_t v = 0;

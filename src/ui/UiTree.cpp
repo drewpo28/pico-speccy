@@ -48,14 +48,14 @@ extern "C" int   graphics_big_mode(int vm, unsigned mhz, int klass);
 extern "C" int   vga_sm_px_bytes(void);   // 1 narrow, 4 with VGA PWM live
 #endif
 extern "C" float graphics_clk_div_at(int mode, unsigned sys_mhz, int vga);
-#if HDMI_HSTX || VGA_HSTX
+#if HDMI_HSTX || VGA_HSTX || BOARD_UNIVERSAL
 // ...and on an HSTX build the row quotes the SERIALIZER's divider instead, so it
 // needs the two clock fields behind it.
 extern "C" unsigned graphics_mode_tmds_mhz(int mode);
 extern "C" uint32_t graphics_mode_vga_pixel_hz(int mode);
 extern "C" uint32_t hdmi_hstx_div_at(unsigned tmds_mhz, uint32_t sys_hz);
 #endif
-#if VGA_HSTX
+#if VGA_HSTX || BOARD_UNIVERSAL
 #include "drivers/vga-nextgen/vga_pwm.h"          // vga_hstx_cycles() — header-only, <stdint.h> alone
 #endif
 #ifdef VGA_HDMI
@@ -264,6 +264,8 @@ static int vmGraphicsIndex(int32_t vm, unsigned mhz, int vga) {
     if (Config::isFastVideoMode((uint8_t)vm)) return graphics_fast_mode(idx);
 #if defined(VGA_HSTX) && VGA_HSTX
     const bool twin = true;           // VGA on HSTX takes the 540 / 630 twins as well
+#elif BOARD_UNIVERSAL
+    const bool twin = !vga || VGA_HSTX_RT;
 #else
     const bool twin = !vga;
 #endif
@@ -312,6 +314,8 @@ static bool vmFastOffered() {
     // these modes.  The row edits hdmi_video_mode or vga_video_mode depending on
     // the live output — see put_videoMode.
     if (SELECT_VGA) return false;
+#elif defined(VGA_HDMI) && BOARD_UNIVERSAL
+    if (SELECT_VGA && VGA_HSTX_RT) return false;   // as above, on the serializer boards
 #endif
     // NOTE the HDMI half used to be refused here too, for "clk_hstx 189 MHz is past
     // the datasheet's 150".  That was wrong: debug/HSTX runs its 720p modes at a
@@ -332,7 +336,9 @@ static bool vmBigVga() {
 }
 static bool vmBigOffered() {
     if (vmBigVga()) {
-#if defined(VGA_HDMI) && !VGA_HSTX
+#if defined(VGA_HDMI) && BOARD_UNIVERSAL
+        return !VGA_HSTX_RT;   // PIO VGA runs them, the serializer does not
+#elif defined(VGA_HDMI) && !VGA_HSTX
         return true;
 #else
         return false;
@@ -349,6 +355,8 @@ static bool vmRowVisible(int32_t vm, bool fastOk, bool bigOk, int32_t staged) {
     if (vm == Config::VM_720x576_169) {   // HDMI on HSTX (TMDS expander) only
 #if defined(HDMI_HSTX) && HDMI_HSTX == 2
         return !vmBigVga();
+#elif BOARD_UNIVERSAL
+        return HDMI_HSTX_RT == 2 && !vmBigVga();
 #else
         return false;
 #endif
@@ -408,7 +416,25 @@ static const Option* video_modeOpts(uint8_t& cnt) {
             lm = Config::bigModePrefClock((uint8_t)vm);
         const int gi = vmGraphicsIndex(vm, lm, vga);
         char dv[20];
-  #if HDMI_HSTX || VGA_HSTX
+  #if BOARD_UNIVERSAL
+        // Universal image: HSTX quotes the serializer's divider (HDMI) or k (VGA), as
+        // an HSTX build does; the PIO outputs the PIO divider.
+        if (vga && VGA_HSTX_RT) {
+            const int k = vga_hstx_cycles_at(vga_hstx_clk_for(lm * 1000000u), graphics_mode_vga_pixel_hz(gi));
+            if (k > 0) snprintf(dv, sizeof(dv), "K%d", k);
+            else       snprintf(dv, sizeof(dv), "K-");
+        } else if (!vga && HDMI_HSTX_RT == 2) {
+            const uint32_t d = hdmi_hstx_div_at(graphics_mode_tmds_mhz(gi), lm * 1000000u);
+            if (d >= 1 && d <= 4) snprintf(dv, sizeof(dv), "H/%u", (unsigned)d);
+            else                  snprintf(dv, sizeof(dv), "H/-");
+        } else {
+            float d = graphics_clk_div_at(gi, lm, vga);
+            if (vga && d > 0.0f) d /= (float)vga_sm_px_bytes();
+            char ds[16];
+            divStr(ds, sizeof(ds), d);
+            snprintf(dv, sizeof(dv), d > 0.0f ? "D%s" : "D-", ds);
+        }
+  #elif HDMI_HSTX || VGA_HSTX
         // On an HSTX build there is no PIO divider: the serializer is fed by
         // clk_hstx = clk_sys / 1..4. HDMI quotes that divider (its parity is what
         // decides a clean clock); VGA, whose clk_hstx is pinned at 126 MHz, quotes
@@ -1525,9 +1551,6 @@ static const Node kBoard[] = {
 };
 #endif
 static const Node kHardware[] = {
-#if BOARD_UNIVERSAL
-    NM_SUBV    ("Board",           kBoard,    vl_board, nullptr),
-#endif
     NM_SUB     (TXT_TAPE,          kTape,     nullptr),
     NM_SUBV    (TXT_BETA,          kDiskBeta, vl_beta, p_diskBeta),
     NM_SUB     (TXT_P3_DRIVES,     kDiskP3,   p_plus3On),
@@ -1583,6 +1606,8 @@ static const Option opt_hdmi_clkdrv[] = {
 static bool p_hdmiSnapRow() {
 #if HDMI_HSTX >= 2
     return false;
+#elif BOARD_UNIVERSAL
+    return HDMI_HSTX_RT < 2;
 #else
     return true;
 #endif
@@ -2083,6 +2108,9 @@ static const Option opt_profile_foot[] = {
 };
 
 static const Node kOptions[] = {
+#if BOARD_UNIVERSAL   // which board this universal image drives (saved in the board block)
+    NM_SUBV  ("Board",              kBoard,         vl_board,      nullptr),
+#endif
 #if !HOST_BUILD   // the host has no RP2350 clock, voltage or flash/PSRAM timing to set
     NM_SUB   (TXT_HW_OVERCLOCK,     kOverclock,     nullptr),
 #endif

@@ -169,6 +169,30 @@ const char* board_cfg_dir_board_anyver(void);
 const char* board_cfg_dir_profiles(void);
 #endif
 
+// The HDMI back-end this boot runs, as the HDMI_HSTX values: 0 PIO, 2 the HSTX TMDS
+// command expander (1, HSTX raw, is never picked at runtime). A per-board image has
+// it fixed (-DHDMI_HSTX); the universal one picks per board at boot and runs that
+// copy of hdmi.c (src/drivers/hdmi/hdmi_uni.c). For cold code: the universal getter
+// loads the copy on first use. Code outside hdmi.c that lays out palette slots keeps
+// the PIO layout in the universal image (it is valid on both back-ends).
+#if defined(BOARD_UNIVERSAL) && BOARD_UNIVERSAL
+uint8_t hdmi_backend_get(void);
+#define HDMI_HSTX_RT ((int)hdmi_backend_get())
+#elif defined(HDMI_HSTX)
+#define HDMI_HSTX_RT (HDMI_HSTX)
+#else
+#define HDMI_HSTX_RT 0
+#endif
+// ...and the VGA one: 1 = the HSTX serializer drives VGA (GPIO 12-19, MURM2 and
+// PICO_PC, the boards the universal image also runs HDMI on HSTX for), 0 = the PIO.
+#if defined(BOARD_UNIVERSAL) && BOARD_UNIVERSAL
+#define VGA_HSTX_RT (BOARD_IS(MURM2) || BOARD_IS(PICO_PC))
+#elif defined(VGA_HSTX)
+#define VGA_HSTX_RT (VGA_HSTX)
+#else
+#define VGA_HSTX_RT 0
+#endif
+
 #ifdef __cplusplus
 }
 #endif

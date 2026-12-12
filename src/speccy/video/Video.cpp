@@ -117,7 +117,9 @@ extern "C" uint32_t graphics_frame_count(void);
 extern "C" int  graphics_fast_mode(int mode);
 extern "C" int  graphics_540_mode(int mode);
 extern "C" int  graphics_630_mode(int mode);
-#if defined(VGA_HSTX) && VGA_HSTX
+#if defined(BOARD_UNIVERSAL) && BOARD_UNIVERSAL
+#define VGA_HSTX_TWINS (VGA_HSTX_RT)            // universal: per board (BoardDesc.h)
+#elif defined(VGA_HSTX) && VGA_HSTX
 static constexpr bool VGA_HSTX_TWINS = true;    // VGA on HSTX uses the 540 / 630 twins
 #else
 static constexpr bool VGA_HSTX_TWINS = false;
@@ -3140,7 +3142,9 @@ static const uint8_t ts_pwm[32] = {
 // but "Alone" NN=0xA0 and the Mars/Ocean matrices all cross a level boundary).
 static inline uint32_t vgaGridSnapChan(uint32_t v) { return ((v * 3 + 127) / 255) * 85; }
 static inline uint32_t vgaGridSnap(uint32_t rgb) {
-#if VGA_HSTX
+#if BOARD_UNIVERSAL
+    if (VGA_HSTX_RT) return rgb;   // as below, on the boards whose VGA is the serializer
+#elif VGA_HSTX
     // Nothing to snap to: on the serializer a "solid" entry is four PWM
     // sub-samples, not a 2-bit DAC code, so pre-quantising to {0,85,170,255}
     // only throws away precision the ladder could have carried (162 -> 170 is
@@ -5872,11 +5876,11 @@ void VIDEO::pickMachineVideoMode() {
     const uint8_t vmSel   = SELECT_VGA ? Config::vga_video_mode : Config::hdmi_video_mode;
     bool          useFast = Config::isFastVideoMode(vmSel) &&
                             Config::cpu_mhz == Config::VM_FAST_CPU_MHZ;
-#if VGA_HSTX
+#if VGA_HSTX || BOARD_UNIVERSAL
     // The serializer has no 37.8 MHz: 126 MHz / 3.333 is not a whole number of
     // clk_hstx cycles per pixel. The menu hides the set (vmFastOffered), this is
     // the backstop for a mode persisted by a PIO build or another board.
-    if (SELECT_VGA) useFast = false;
+    if (SELECT_VGA && VGA_HSTX_TWINS) useFast = false;
 #endif
     if (SELECT_VGA)
     {

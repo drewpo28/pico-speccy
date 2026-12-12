@@ -151,7 +151,26 @@ struct video_mode_t {
 #define VMODE_HD3_540    33   // ...54 MHz
 #define VMODE_SD3_504    34   // 1440x576 x3 16:9 (360x288 fb), 50.4 MHz (HSTX: also at 252)
 #define VMODE_SD3_540    35   // ...54 MHz = CEA 1440x576p50
-#if defined(HDMI_HSTX) && HDMI_HSTX == 2
+#if defined(BOARD_UNIVERSAL) && BOARD_UNIVERSAL
+// Universal image: both back-ends' blocks (video_mode_table.h), HSTX's first, then
+// PIO's, then the shared 60 Hz pair and the 630 twins; graphics_big_mode() picks by
+// the back-end running (HDMI_HSTX_RT).
+#define VMODE_XGA4_378   36
+#define VMODE_XGA3_378   37
+#define VMODE_SVGA3_H504 38
+#define VMODE_SVGA2_H504 39
+#define VMODE_SVGA3_H540 40
+#define VMODE_SVGA2_H540 41
+#define VMODE_HD3_378    42
+#define VMODE_HD60_378   43
+#define VMODE_SVGA3_504  44
+#define VMODE_SVGA2_504  45
+#define VMODE_SVGA3_540  46
+#define VMODE_SVGA2_540  47
+#define VMODE_SD60_504   48
+#define VMODE_SD60_540   49
+#define VMODE_630_BASE   50
+#elif defined(HDMI_HSTX) && HDMI_HSTX == 2
 #define VMODE_XGA4_378   36   // 1024x768 x4 / x3, 75.6 MHz (clk_hstx 378 /1)
 #define VMODE_XGA3_378   37
 #define VMODE_SVGA3_H504 38   // 800x600 x3 / x2, 50.4 MHz (clk_hstx 252: 252 /1, 504 /2)

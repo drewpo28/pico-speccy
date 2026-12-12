@@ -154,7 +154,7 @@ the same board it was. 234 uses of 45 pin macros in 20 files now read `g_board.*
   session); host build links and runs 8 s headless. Owed on hw: a boot per board family,
   HDMI audio `HDMIAU dur/gap`, AY-595 (TS/TSFM via 595 boards), MIDI out, PS/2, SD.
 
-## Steps 2-4 done: the universal image v1 (2026-12-12, NOT hw-tested)
+## Steps 2-4 done: the universal image v1 (2026-12-12; hw-confirmed on m1p2, m2p2, DVp2 2026-12-12, PCp2/z0p2 NOT hw-tested)
 
 `-DUNIVERSAL=ON` (cmake/options.cmake; `build_all.sh UNIVERSAL`, not part of "all" yet)
 builds `uni-speccy-VGA-HDMI-{4,16}MB-<ver>.uf2`: ONE image for **MURM1, MURM2, PICO_PC,
@@ -231,6 +231,53 @@ Owed on hardware, per board, with an unstamped image and an SD card: boot log li
 PS/2, NES pad, audio (PWM/I2S/595), PSRAM (MURM1 SPI chip, butter), WAV-in, the
 Hardware > Board menu (pick, reboot, "Autodetect"), and a stamped image without SD.
 
+## Step 5: HSTX HDMI + VGA in the universal image (2026-12-12)
+
+MURM2 and PICO_PC now run HDMI on the HSTX TMDS command expander in the universal image,
+as their own images do by default; the other boards keep PIO HDMI. HDMI on HSTX:
+**hw-confirmed 2026-12-12 on m2p2** (owner, debug/uni-hstx-1.1.5). VGA on HSTX (step 5b
+below): NOT hw-tested (the owner has no m2p2/PCp2 VGA setup).
+
+- **hdmi.c is compiled twice**: `hdmi.c` = the PIO copy, `hdmi_hx.c` = `#define HDMI_HSTX 2`
+  + `#include "hdmi.c"`. `hdmi_uni.h` (included first by hdmi.c) suffixes every external
+  name of a copy with `_P` / `_X`; `hdmi_uni.c` defines the plain names as wrappers that
+  call the copy loaded (`hdmi_backend`), plus the 9 variables code outside hdmi.c reads
+  (`hdmi_current_line`, `hdmi_irq_*`, `hdmi_au_skip_*`, `hdmi_vsync_line`), which must
+  live outside the window. A new external name in hdmi.c = a line in hdmi_uni.h and a
+  wrapper (a missing one is a duplicate-definition link error).
+- **One address range per RAM part** (cmake/memory-layout.cmake, `UNIVERSAL`; ld
+  `OVERLAY ... NOCROSSREFS`): `.hdmi_lut_p/_x` at ORIGIN(RAM), `.dispovl_p/_x` (time_critical
+  + .data, loaded from flash) and `.dispbss_p/_x` (zeroed) between .data and the AY slot,
+  `.sxovl_p/_x` (line ISR + pointers) in SCRATCH_X after `.scratch_x`. crt0 touches none
+  of them; `hdmi_lut_clear()` (main, before VIDEO::Init's first palette write) loads the
+  copy, and every cold wrapper loads it if nothing has yet. The HSTX copy's palette pages
+  (`conv_color_b`, 4 KB) are in SCRATCH_Y as on m2p2/PCp2, loaded by crt0 (SCRATCH_Y was
+  empty in the universal image).
+- **Hot path**: the only call into hdmi.c from RAM code outside it is
+  `hdmi_audio_write_sample` (pwm_audio's alarm ISR); its wrapper is RAM (`b.w` to the copy).
+- **Outside hdmi.c**: `HDMI_HSTX_RT` (BoardDesc.h) = the live back-end, constant in a
+  per-board image, `hdmi_backend_get()` in the universal one. Runtime there: the big-mode
+  clock table (`Config::bigModeClockOk/bigModePrefClock`), `graphics_big_mode` /
+  `graphics_630_mode`, 720x576 16:9, the HDMI snap row, the menu's divider label. The
+  video mode table carries BOTH back-ends' blocks (video_modes.h numbers them: HSTX
+  36..43, PIO 800x600 44..47, 60 Hz pair 48..49, 630 twins 50..58; host-checked index by
+  index). Palette-slot layouts outside hdmi.c (TS256 pool, Profi pairs, ElmHgfx PAL_K,
+  snapTransform) keep the PIO layout: it is valid on HSTX too, only a few slots smaller.
+
+Numbers (4 MB): static SRAM end +188 B over v1 (both copies' windows are max(PIO, HSTX):
+lut 9472/7168, code+data 3812/3848, bss 6000/3828, SCRATCH_X ISR 1832/1652); SCRATCH_Y
+4096 (the HSTX pages). Flash: 8 KB free (v1: 32 KB): the HSTX copy, hdmi_hstx.c and the
+union mode table.
+
+Per-board images checked against the pre-change build (DVp2, m2p2 HSTX / ILI9341 /
+SOFTTV, 4 MB): `end`, `__bss_start__`, `__flash_binary_end` unmoved; the only differences
+are GCC's CSWTCH numbering and the out-of-line `Config::bigModeClockOk*` symbol name.
+Host build OK. No new RAM->flash call from the display windows (veneer scan vs m2p2 HSTX
+and DVp2).
+
+Owed on hardware: m2p2/PCp2 HDMI picture + audio on the universal image, the HSTX-only
+modes (720x576 16:9, 1024x768 @378, 630 MHz), PIO HDMI unchanged on DVp2/m1p2/z0p2.
+
 ## Suggested order
 
 1. `BoardDesc g_board` in SRAM filled from today's `-D`s, macros → `g_board.x`; per-board
@@ -239,3 +286,27 @@ Hardware > Board menu (pick, reboot, "Autodetect"), and a stamped image without 
 2. `.dispovl` for PIO-HDMI/HSTX RAM code, back-end buffers and WiFi/BT .bss to the heap.
 3. Merge the four PIO VGA_HDMI boards (cheapest: pins only), then the HSTX pair, then W/WS.
 4. Board block + release script; autodetect last.
+
+### Step 5b: VGA on HSTX (2026-12-12, NOT hw-tested)
+
+The same two boards also drive VGA through HSTX (`VGA_HSTX_RT` in BoardDesc.h =
+`BOARD_IS(MURM2) || BOARD_IS(PICO_PC)`); the rest keep PIO VGA. vga_hstx.c is compiled with
+`VGA_HSTX=1` in the universal image; vga.c asks the runtime `VGA_HX` (pwm_k, flags,
+big-mode narrowing, template pixel clock, wide-template fallback, init: HSTX start vs PIO
+program, DMA sink). The mode table's HSTX VGA timings for [1]..[7] are the macros
+`VGA_HX_STD_1..7` (video_mode_table.h); per-board VGA_HSTX images use them in the table,
+the universal one keeps the PIO values there and `vga_hx_patch()` (graphics.c, `vm_fill`)
+copies the 9 vga_* fields from the flash copy `vga_hx_std[]` when VGA_HSTX_RT. The
+[17]..[24] and 630-twin VGA blocks are compiled in for `VGA_HSTX || BOARD_UNIVERSAL`
+(only VGA on HSTX reads them). Config (`vga_pwm` default, big VGA modes, baseVideoMode),
+Video.cpp (`VGA_HSTX_TWINS`, grid snap, useFast backstop), UiTree/UiStage (fast/big rows,
+divider K%d, 90/75 gate) ask VGA_HSTX_RT.
+
+Numbers: SRAM `end` +4 B over step 5, flash end unchanged (0x103fe030, ~8 KB free).
+dma_handler_VGA / vga_lpal_row call only RAM. Per-board images (DVp2, m2p2 HSTX
+(= VGA_HSTX) / ILI9341 / SOFTTV) are code-identical to the pre-step-5 build (normalized
+disassembly: only the `Config::bigModeClockOk*` rename). Host build OK.
+
+The "Board" menu row moved from Devices (kHardware) to Options (kOptions), first row.
+Hardware Info (Alt+F1) "Firmware" line: `<board tag> uni / HDMI|VGA (PIO|HSTX) [v...]`,
+e.g. `m2p2 uni / HDMI (HSTX)` (hw-ok m2p2 2026-12-12); `?` when no board is detected.

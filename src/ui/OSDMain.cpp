@@ -6417,11 +6417,18 @@ static void buildHWInfoText() {
         extern bool SELECT_VGA;   // vga.c
         pos += snprintf(hwtext + pos, OSD_INFO_BUF_SZ - pos,
 #if BOARD_UNIVERSAL
-            " Firmware       : %s %s / %s%s [v%s]\n", CONFIG_BOARD_TAG, board_name(g_board.id),
+            // The back-end is picked per board at boot too (MURM2/PICO_PC: HSTX), so it
+            // is named here as a per-board image's +HSTX variant tag would.
+            // The board's own tag (m2p2, DVp2...) as its per-board image prints it,
+            // then "uni" so the universal image is still told apart.
+            " Firmware       : %s %s / %s (%s)%s [v%s]\n", g_board.id == BOARD_ID_NONE ? "?" : board_tag(g_board.id), CONFIG_BOARD_TAG,
+            SELECT_VGA ? "VGA" : "HDMI",
+            (SELECT_VGA ? VGA_HSTX_RT : HDMI_HSTX_RT == 2) ? "HSTX" : "PIO",
+            PICO_BUILD_VARIANT_TAG, PORT_VERSION);
 #else
             " Firmware       : %s / %s%s [v%s]\n", CONFIG_BOARD_TAG,
-#endif
             SELECT_VGA ? "VGA" : "HDMI", PICO_BUILD_VARIANT_TAG, PORT_VERSION);
+#endif
     }
 #else
     pos += snprintf(hwtext + pos, OSD_INFO_BUF_SZ - pos,

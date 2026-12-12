@@ -157,11 +157,7 @@ SECTIONS
      * core1 ever reaches hdmi_init(). Zeroing matters because hdmi.c snapshots all
      * 1240 words on a pair-mode switch (conv_color_std_snapshot) and writes them
      * back, so a byte nobody initialised would survive as a live palette entry. */
-    .hdmi_lut (NOLOAD): {
-        . = ALIGN(4096);
-        *hdmi.c.o*(.bss.conv_color)
-        . = ALIGN(4);
-    } > RAM
+@HDMI_LUT_SECTION@
 
     /* VTOR alignment, and it is NOT optional: the table is 272 B, so the core
      * requires it aligned to the next power of two, 512. It used to sit at
@@ -196,7 +192,7 @@ SECTIONS
         *(EXCLUDE_FILE(@PSRAMROM_DATA_EXCLUDE@ *FtInflate.c.o* @PSRAMROM_CODE_EXCLUDE@) .rodata*)
         . = ALIGN(4);
 
-        *(.data*)
+        *(@DISP_EXCLUDE@ .data*)
         *(.sdata*)
 
         . = ALIGN(4);
@@ -220,6 +216,7 @@ SECTIONS
 
     __etext = LOADADDR(.data);
 
+@DISPOVL_SECTION@
 @AYOVL_SECTION@
 @ZXOVL_SECTION@
     .tbss (NOLOAD) : {
@@ -255,11 +252,12 @@ SECTIONS
 
     .scratch_x : {
         __scratch_x_start__ = .;
-        *(.scratch_x.*)
+        *(@DISP_EXCLUDE@ .scratch_x.*)
         . = ALIGN(4);
         __scratch_x_end__ = .;
     } > SCRATCH_X AT > FLASH
     __scratch_x_source__ = LOADADDR(.scratch_x);
+@SXOVL_SECTION@
 
     .scratch_y : {
         __scratch_y_start__ = .;

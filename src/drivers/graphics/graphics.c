@@ -5,6 +5,7 @@
 uint16_t graphics_max_tft_freq_mhz = 126;
 
 #include "video_mode_table.h"
+#include "BoardDesc.h"   // HDMI_HSTX_RT
 
 /**
 void draw_text(const char string[TEXTMODE_COLS + 1], uint32_t x, uint32_t y, uint8_t color, uint8_t bgcolor) {
@@ -55,8 +56,41 @@ static uint16_t s_vtot[VM_N];
 static struct video_mode_t s_live;
 static volatile int s_live_idx = -1;
 
+#if BOARD_UNIVERSAL
+// Universal image: the table holds the PIO VGA timings of [1]..[7]; a board whose VGA
+// runs on HSTX (VGA_HSTX_RT) takes these instead (video_mode_table.h VGA_HX_STD_n).
+// Only the vga_* fields are read from here.
+static const struct video_mode_t vga_hx_std[8] = {
+    [1] = { VGA_HX_STD_1 }, [2] = { VGA_HX_STD_2 }, [3] = { VGA_HX_STD_3 },
+    [4] = { VGA_HX_STD_4 }, [5] = { VGA_HX_STD_5 }, [6] = { VGA_HX_STD_6 },
+    [7] = { VGA_HX_STD_7 },
+};
+static void vga_hx_patch(struct video_mode_t *d, int mode) {
+    if (!VGA_HSTX_RT || mode < 1 || mode > 7) return;
+    const struct video_mode_t *h = &vga_hx_std[mode];
+    d->vga_v_total      = h->vga_v_total;
+    d->vga_v_active     = h->vga_v_active;
+    d->vga_pixel_clk    = h->vga_pixel_clk;
+    d->vga_vsync_start  = h->vga_vsync_start;
+    d->vga_vsync_end    = h->vga_vsync_end;
+    d->vga_h_sync_bytes = h->vga_h_sync_bytes;
+    d->vga_h_bp_bytes   = h->vga_h_bp_bytes;
+    d->vga_h_fp_bytes   = h->vga_h_fp_bytes;
+    d->vga_screen_width = h->vga_screen_width;
+}
+static int vm_vga_pixel_clk(int mode) {
+    if (VGA_HSTX_RT && mode >= 1 && mode <= 7) return vga_hx_std[mode].vga_pixel_clk;
+    return video_mode[mode].vga_pixel_clk;
+}
+#else
+#define vm_vga_pixel_clk(mode) (video_mode[(mode)].vga_pixel_clk)
+#endif
+
 static void vm_fill(struct video_mode_t* d, int mode) {
     *d = video_mode[mode];
+#if BOARD_UNIVERSAL
+    vga_hx_patch(d, mode);
+#endif
     if (s_div[mode] != 0.0f) d->pio_clk_div = s_div[mode];
     if (s_vtot[mode]) d->v_total = s_vtot[mode];
 }
@@ -102,7 +136,8 @@ int graphics_540_mode(int mode)
 // the PIO back-end runs the 25.2 MHz modes at divider 2.5 and needs no twin.
 int graphics_630_mode(int mode)
 {
-#if defined(HDMI_HSTX) && HDMI_HSTX
+#if (defined(HDMI_HSTX) && HDMI_HSTX) || BOARD_UNIVERSAL
+    if (!HDMI_HSTX_RT) return mode;   // universal image on a PIO board
     const int n = (int)(sizeof(video_mode)/sizeof(video_mode[0]));
     const int t = mode + VMODE_630_BASE;
     if (mode < 0 || mode >= VMODE_FAST_OFFSET || t >= n) return mode;
@@ -127,9 +162,11 @@ int graphics_big_mode(int vm, unsigned mhz, int klass)
             const int x3 = (vm == 9);
             if (mhz == 540) return x3 ? VMODE_XGA3 : VMODE_XGA;
             if (mhz == 504) return x3 ? VMODE_XGA3_504 : VMODE_XGA4_504;
-#if defined(HDMI_HSTX) && HDMI_HSTX == 2
-            if (mhz == 252) return x3 ? VMODE_XGA3_504 : VMODE_XGA4_504;   // clk_hstx 252 /1
-            if (mhz == 378) return x3 ? VMODE_XGA3_378 : VMODE_XGA4_378;
+#if (defined(HDMI_HSTX) && HDMI_HSTX == 2) || BOARD_UNIVERSAL
+            if (HDMI_HSTX_RT == 2) {
+                if (mhz == 252) return x3 ? VMODE_XGA3_504 : VMODE_XGA4_504;   // clk_hstx 252 /1
+                if (mhz == 378) return x3 ? VMODE_XGA3_378 : VMODE_XGA4_378;
+            }
 #endif
             return -1;
         }
@@ -137,10 +174,14 @@ int graphics_big_mode(int vm, unsigned mhz, int klass)
         case 11: {
             const int x2 = (vm == 11);
             if (mhz == 378) return x2 ? VMODE_SVGA2_378 : VMODE_SVGA3_378;
-#if defined(HDMI_HSTX) && HDMI_HSTX == 2
-            if (mhz == 252 || mhz == 504) return x2 ? VMODE_SVGA2_H504 : VMODE_SVGA3_H504;
-            if (mhz == 540) return x2 ? VMODE_SVGA2_H540 : VMODE_SVGA3_H540;
-#else
+#if (defined(HDMI_HSTX) && HDMI_HSTX == 2) || BOARD_UNIVERSAL
+            if (HDMI_HSTX_RT == 2) {
+                if (mhz == 252 || mhz == 504) return x2 ? VMODE_SVGA2_H504 : VMODE_SVGA3_H504;
+                if (mhz == 540) return x2 ? VMODE_SVGA2_H540 : VMODE_SVGA3_H540;
+                return -1;
+            }
+#endif
+#if !(defined(HDMI_HSTX) && HDMI_HSTX == 2) || BOARD_UNIVERSAL
             if (mhz == 504) return x2 ? VMODE_SVGA2_504 : VMODE_SVGA3_504;
             if (mhz == 540) return x2 ? VMODE_SVGA2_540 : VMODE_SVGA3_540;
 #endif
@@ -149,29 +190,31 @@ int graphics_big_mode(int vm, unsigned mhz, int klass)
         case 13:
             if (mhz == 504) return VMODE_HD3_504;
             if (mhz == 540) return VMODE_HD3_540;
-#if defined(HDMI_HSTX) && HDMI_HSTX == 2
-            if (mhz == 252) return VMODE_HD3_504;   // clk_hstx 252 /1
-            if (mhz == 378) return VMODE_HD3_378;
+#if (defined(HDMI_HSTX) && HDMI_HSTX == 2) || BOARD_UNIVERSAL
+            if (HDMI_HSTX_RT == 2) {
+                if (mhz == 252) return VMODE_HD3_504;   // clk_hstx 252 /1
+                if (mhz == 378) return VMODE_HD3_378;
+            }
 #endif
             return -1;
         case 14:
             if (mhz == 504) return VMODE_SD3_504;
             if (mhz == 540) return VMODE_SD3_540;
-#if defined(HDMI_HSTX) && HDMI_HSTX == 2
-            if (mhz == 252) return VMODE_SD3_504;
+#if (defined(HDMI_HSTX) && HDMI_HSTX == 2) || BOARD_UNIVERSAL
+            if (HDMI_HSTX_RT == 2 && mhz == 252) return VMODE_SD3_504;
 #endif
             return -1;
         case 15:
-#if defined(HDMI_HSTX) && HDMI_HSTX == 2
-            return mhz == 378 ? VMODE_HD60_378 : -1;
+#if (defined(HDMI_HSTX) && HDMI_HSTX == 2) || BOARD_UNIVERSAL
+            return (HDMI_HSTX_RT == 2 && mhz == 378) ? VMODE_HD60_378 : -1;
 #else
             return -1;
 #endif
         case 16:
             if (mhz == 504) return VMODE_SD60_504;
             if (mhz == 540) return VMODE_SD60_540;
-#if defined(HDMI_HSTX) && HDMI_HSTX == 2
-            if (mhz == 252) return VMODE_SD60_504;
+#if (defined(HDMI_HSTX) && HDMI_HSTX == 2) || BOARD_UNIVERSAL
+            if (HDMI_HSTX_RT == 2 && mhz == 252) return VMODE_SD60_504;
 #endif
             return -1;
         default: return -1;
@@ -209,8 +252,8 @@ float graphics_clk_div_at(int mode, unsigned sys_mhz, int vga)
     if (vga) {
         // vga_reinit(): clk_sys / pixel_clk, written to CLKDIV as 16.8 with the low
         // 12 bits masked off — i.e. the programmed divider is quantised to 1/16.
-        const int pix = video_mode[mode].vga_pixel_clk ? video_mode[mode].vga_pixel_clk
-                                                       : video_mode[mode].pixel_clk;
+        const int pix = vm_vga_pixel_clk(mode) ? vm_vga_pixel_clk(mode)
+                                               : video_mode[mode].pixel_clk;
         if (pix <= 0) return 0.0f;
         const double fdiv = (double)sys_mhz * 1000000.0 / (double)pix;
         const uint32_t d32 = (uint32_t)(fdiv * 65536.0) & 0xfffff000u;
@@ -237,8 +280,8 @@ uint32_t graphics_mode_vga_pixel_hz(int mode)
 {
     if (mode < 0 || mode >= (int)(sizeof(video_mode)/sizeof(video_mode[0]))) return 0;
     // A zero vga_* field INHERITS the HDMI one — the same rule vga_reinit() follows.
-    return video_mode[mode].vga_pixel_clk ? (uint32_t)video_mode[mode].vga_pixel_clk
-                                          : (uint32_t)video_mode[mode].pixel_clk;
+    return vm_vga_pixel_clk(mode) ? (uint32_t)vm_vga_pixel_clk(mode)
+                                  : (uint32_t)video_mode[mode].pixel_clk;
 }
 
 void graphics_set_sys_clk_mhz(unsigned mhz)

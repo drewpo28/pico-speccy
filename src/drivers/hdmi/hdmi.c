@@ -1,3 +1,7 @@
+// Universal image: this file is built twice, the PIO copy (hdmi.c) and the HSTX one
+// (hdmi_hx.c includes it with HDMI_HSTX 2); hdmi_uni.h gives each copy its own names
+// and hdmi_uni.c dispatches the public ones to the copy this board runs.
+#include "hdmi_uni.h"
 #include "graphics.h"
 #include "BoardDesc.h"
 #include <stdio.h>
@@ -892,7 +896,9 @@ static void __attribute__((noinline)) __not_in_flash_func(hdmi_wide_px)(
 static volatile bool hdmi_wide169 = false;
 
 // Current HDMI scanline counter (exposed for Profi palette refresh sync).
+#if !HDMI_UNI_COPY
 volatile uint hdmi_current_line = 0;
+#endif
 
 // Framebuffer row the scanout beam is on (two display lines per row), or -1
 // while it is in vertical blanking. Read from core0 by VIDEO::tsPalettePoll,
@@ -907,7 +913,9 @@ volatile uint hdmi_current_line = 0;
 // beam is still ~100 lines above the bottom hands the renderer that time; no
 // renderer reaches the bottom rows within it, so the previous frame's tail is
 // displayed intact.
+#if !HDMI_UNI_COPY
 volatile uint hdmi_vsync_line = 0;
+#endif
 void hdmi_set_vsync_line(uint line) { hdmi_vsync_line = line; }
 
 int hdmi_beam_row(void) {
@@ -934,32 +942,42 @@ int hdmi_blank_lines_total(void) {
 // IRQ-latency diagnostic: largest gap between consecutive HDMI line IRQs (µs).
 // If the IRQ is serviced late (line not ready in time), this spikes well above
 // the nominal per-IRQ interval. Read+reset from core0 (Video PERF log).
+#if !HDMI_UNI_COPY
 volatile uint32_t hdmi_irq_max_gap_us = 0;
+#endif
 
 // Companion diagnostic: longest time SPENT inside the ISR (µs). The gap counter
 // above cannot show this — it only spikes once the margin is already gone, so it
 // tells you the ISR was late, never how close to late it is. Nominal budget: the
 // render lands two line periods (2 × 31.78 µs) ahead of the DMA that reads it,
 // and with HDMI audio the Data Island loads are skipped once a gap passes 45 µs.
+#if !HDMI_UNI_COPY
 volatile uint32_t hdmi_irq_max_dur_us = 0;
+#endif
 
 // Split by LINE TYPE and the refusal's read-pointer offset. Two diagnostics that
 // each answered a question in one capture where reasoning had failed repeatedly
 // (2026-09-23); ~32 B of RAM and a compare per ISR.
+#if !HDMI_UNI_COPY
 volatile uint32_t hdmi_irq_dur_blank_us = 0;
 volatile uint32_t hdmi_irq_dur_active_us = 0;
+#endif
 // Cumulative time inside the line ISR (us, wraps). Differenced by consumers that
 // need core1's real availability — the [FT812] render meter: everything core1
 // measures on the wall clock includes the ISR's share, ~30% at 480p.
+#if !HDMI_UNI_COPY
 volatile uint32_t hdmi_irq_dur_total_us = 0;
+#endif
 #if HDMI_LIVE_AUDIO_DIAG
 // Refills that finished after DMA left the current first play: the ordinary
 // skip counter only tests the pointer BEFORE writing the 32 characters.
 volatile uint32_t hdmi_au_late_write_ct = 0;
 #endif
 static volatile uint8_t hdmi_isr_was_blank = 0;
+#if !HDMI_UNI_COPY
 volatile int32_t  hdmi_au_skip_off_w = 0;
 volatile uint32_t hdmi_au_skip_which = 0;
+#endif
 
 // The vertical-map decision for ISR line `line` (see the body): bit 0 = render
 // line+1 (a new fb row), bit 1 = reload the island of the buffer playing now. It

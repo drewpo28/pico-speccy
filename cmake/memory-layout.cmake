@@ -449,6 +449,63 @@ endif()
 if (NEXT_CODE_OVERLAY)
     set(OVL_EXCLUDE_OBJECTS "${OVL_EXCLUDE_OBJECTS} *NextVideo.cpp.o* *NextInt.cpp.o* *NextPorts.cpp.o*")
 endif()
+# Universal image (docs/one-firmware-plan.md): hdmi.c is built twice, the PIO copy
+# (hdmi.c.o) and the HSTX one (hdmi_hx.c.o, src/drivers/hdmi/hdmi_uni.h), and every
+# RAM part of the two shares one address range, sized max(PIO, HSTX): the .hdmi_lut
+# buffer, the time_critical code + .data (.dispovl_*, loaded from flash), the .bss
+# (.dispbss_*, zeroed) and the line ISR in SCRATCH_X (.sxovl_*). hdmi_uni.c fills them
+# for the copy the board runs, from hdmi_lut_clear() in main() before any HDMI call;
+# crt0 copies and zeroes none of them. NOCROSSREFS: a copy may not reach the other.
+if (UNIVERSAL)
+    set(OVL_EXCLUDE_OBJECTS "${OVL_EXCLUDE_OBJECTS} *hdmi.c.o* *hdmi_hx.c.o*")
+    set(DISP_EXCLUDE "EXCLUDE_FILE(*hdmi.c.o* *hdmi_hx.c.o*)")
+    set(HDMI_LUT_SECTION "\
+    /* .hdmi_lut of both hdmi.c copies at ORIGIN(RAM) (4 KB-aligned, see below). */\n\
+    OVERLAY : NOCROSSREFS {\n\
+        .hdmi_lut_p { . = ALIGN(4096); *hdmi.c.o*(.bss.conv_color) . = ALIGN(4); }\n\
+        .hdmi_lut_x { . = ALIGN(4096); *hdmi_hx.c.o*(.bss.conv_color) . = ALIGN(4); }\n\
+    } > RAM\n")
+    set(DISPOVL_SECTION "\
+    /* The two hdmi.c copies' RAM code + .data, one VMA (hdmi_uni.c loads one). */\n\
+    OVERLAY : NOCROSSREFS {\n\
+        .dispovl_p { *hdmi.c.o*(.time_critical* .data .data.*) . = ALIGN(4); }\n\
+        .dispovl_x { *hdmi_hx.c.o*(.time_critical* .data .data.*) . = ALIGN(4); }\n\
+    } > RAM AT > FLASH\n\
+    __dispovl_slot  = ADDR(.dispovl_p);\n\
+    __dispovl_p_lma = LOADADDR(.dispovl_p);\n\
+    __dispovl_p_len = SIZEOF(.dispovl_p);\n\
+    __dispovl_x_lma = LOADADDR(.dispovl_x);\n\
+    __dispovl_x_len = SIZEOF(.dispovl_x);\n\
+    /* ...and their .bss, zeroed by hdmi_uni.c for the copy loaded. */\n\
+    OVERLAY : NOCROSSREFS {\n\
+        .dispbss_p { *hdmi.c.o*(.bss .bss.* COMMON) . = ALIGN(4); }\n\
+        .dispbss_x { *hdmi_hx.c.o*(.bss .bss.* COMMON) . = ALIGN(4); }\n\
+    } > RAM\n\
+    __dispbss_slot  = ADDR(.dispbss_p);\n\
+    __dispbss_p_len = SIZEOF(.dispbss_p);\n\
+    __dispbss_x_len = SIZEOF(.dispbss_x);\n")
+    set(SXOVL_SECTION "\
+    /* The two copies' line ISR (+ its pointers) in SCRATCH_X, one VMA. */\n\
+    OVERLAY : NOCROSSREFS {\n\
+        .sxovl_p { *hdmi.c.o*(.scratch_x.*) . = ALIGN(4); }\n\
+        .sxovl_x { *hdmi_hx.c.o*(.scratch_x.*) . = ALIGN(4); }\n\
+    } > SCRATCH_X AT > FLASH\n\
+    __sxovl_slot  = ADDR(.sxovl_p);\n\
+    __sxovl_p_lma = LOADADDR(.sxovl_p);\n\
+    __sxovl_p_len = SIZEOF(.sxovl_p);\n\
+    __sxovl_x_lma = LOADADDR(.sxovl_x);\n\
+    __sxovl_x_len = SIZEOF(.sxovl_x);\n")
+else()
+    set(DISP_EXCLUDE "")
+    set(HDMI_LUT_SECTION "\
+    .hdmi_lut (NOLOAD): {\n\
+        . = ALIGN(4096);\n\
+        *hdmi.c.o*(.bss.conv_color)\n\
+        . = ALIGN(4);\n\
+    } > RAM\n")
+    set(DISPOVL_SECTION "")
+    set(SXOVL_SECTION "")
+endif()
 string(STRIP "${OVL_EXCLUDE_OBJECTS}" OVL_EXCLUDE_OBJECTS)
 
 if (TSCONF_CODE_OVERLAY)
