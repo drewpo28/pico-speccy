@@ -375,8 +375,7 @@ void init_sound() {
     // followed by one. With the VGA output active, Data Islands can't be
     // emitted at all — don't waste the SRAM on a stale audio_driver=4 config.
     extern bool SELECT_VGA;
-    // Auto on an HDMI display feeds HDMI too, beside the analog output picked below
-    // (Config::hdmiAudio); only the HDMI driver itself skips the analog setup.
+    // HDMI audio only with the HDMI driver (Config::hdmiAudio); Auto stays analog.
     s_hdmi_au = Config::hdmiAudio();
     HdmiAudioSubsys::request(s_hdmi_au && !SELECT_VGA);
     if (Config::audio_driver == 4) {
@@ -755,7 +754,7 @@ mixed:
 #if defined(VGA_HDMI)
     if (s_hdmi_au) {
         hdmi_audio_write_sample((int16_t)sL, (int16_t)sR);
-        if (Config::audio_driver == 4) return;   // HDMI only; Auto plays the analog output too
+        if (Config::audio_driver == 4) return;   // HDMI only
     }
 #endif
     if (Config::audio_driver == 3) {

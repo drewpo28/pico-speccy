@@ -1837,3 +1837,13 @@ writes 0..63 only). Why: the ISR ORed 0x40 into EVERY index, not only ULA+ 0..63
 (eLeMeNt HGFX, Gigascreen blends) showed them as a checkerboard with slots 80..127; ULA+ also overwrote 64..127
 under those owners. An old NVS key is ignored. DVp2w: SRAM -128 B (EndFrame -136, dma_handler_HDMI -64 in
 SCRATCH_X), every `bl` from the ISR still targets RAM. VGA's own dither (`vga_dither`, Colour depth) is untouched.
+
+## Auto + HDMI audio rolled back (2026-12-09, owner)
+
+A DVI monitor shows no picture once the data islands are on, and the boards cannot
+tell DVI from HDMI: that needs the EDID HDMI VSDB (OUI 03 0C 00) over DDC, wired only
+on PiZero (GP44-46) and Olimex PC2 (GP32/33). So Auto went back to analog only:
+`Config::hdmiAudio()` = `audio_driver == 4`, menu label "Auto" again, the info pages
+lost "+ HDMI". The predicate and the rest of 7b5252d1 stay (the tick still writes
+HDMI then the analog output only when both are on, which no driver does now).
+HDMI audio = Audio > Driver = HDMI. NOT hw-tested.

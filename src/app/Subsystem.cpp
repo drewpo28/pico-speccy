@@ -571,7 +571,7 @@ void DivMmcSubsys::syncFromState() {
 
 // ----------------------------------------------------------------------------
 // HdmiAudioSubsys — HDMI audio packet queue + sample rings (3 KB: 128 x 16 B + 2 x 256 x 2 B), used
-// only when Config::hdmiAudio() (driver HDMI, or Auto on an HDMI display). The driver choice itself changes only
+// only when Config::hdmiAudio() (Audio > Driver = HDMI). The driver choice itself changes only
 // via reboot today, so apply() effectively runs once at setup; the disable
 // path keeps the contract complete for a future hot toggle.
 // ----------------------------------------------------------------------------

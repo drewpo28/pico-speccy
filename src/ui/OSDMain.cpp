@@ -6495,7 +6495,7 @@ static void buildHWInfoText() {
     else
         pos += snprintf(hwtext + pos, OSD_INFO_BUF_SZ - pos, " Audio mode     : %s [%02Xh] %s\n",
             (is_i2s_enabled ? "i2s" : "PWM"), link_i2s_code,
-            (Config::audio_driver == 0 ? (Config::hdmiAudio() ? " (auto) + HDMI" : " (auto)") : "(overriden)"));
+            (Config::audio_driver == 0 ? " (auto)" : "(overriden)"));
 
 #ifdef VGA_HDMI
     pos += snprintf(hwtext + pos, OSD_INFO_BUF_SZ - pos, " VGA/HDMI detect: %02Xh\n", linkVGA01);
@@ -6744,7 +6744,7 @@ void OSD::BoardInfo() {
     else
         pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos, " Audio          : %s [%02Xh]%s\n",
             (is_i2s_enabled ? "i2s" : "PWM"), link_i2s_code,
-            (Config::audio_driver == 0 ? (Config::hdmiAudio() ? " auto + HDMI" : " auto") : ""));
+            (Config::audio_driver == 0 ? " auto" : ""));
 
 #ifdef VGA_HDMI
     pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos, " VGA/HDMI detect: %02Xh\n", linkVGA01);
@@ -7366,7 +7366,7 @@ static void buildEmulatorInfoText() {
         else
             pos += infoAppend(buf, pos, bufsz, " Audio driver   : %s%s\n",
                 (is_i2s_enabled ? "i2s" : "PWM"),
-                (Config::audio_driver == 0 ? (Config::hdmiAudio() ? " (auto) + HDMI" : " (auto)") : ""));
+                (Config::audio_driver == 0 ? " (auto)" : ""));
 
         if (Config::audio_boost)
             pos += infoAppend(buf, pos, bufsz,

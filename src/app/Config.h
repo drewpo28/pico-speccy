@@ -948,15 +948,12 @@ public:
     // Palette: 0=Default, 1=Grayscale
     static uint8_t palette;
     static uint8_t audio_driver;
-    // Does the sound go out over HDMI? Driver HDMI (4) always (HDMI only, no analog
-    // output); Auto (0) on an HDMI display as well, BESIDE the analog output it picks
-    // (PCM5122 / I2S DAC / PWM) — as pico-amiga's Audio > Output Auto. The analog
-    // half stays gated on audio_driver != 4 alone.
+    // Does the sound go out over HDMI? Only with Driver HDMI (4). Auto stays analog
+    // only (PCM5122 / I2S DAC / PWM): data islands blank some DVI monitors, and the
+    // board cannot tell DVI from HDMI without DDC (2026-12-09, owner; Auto + HDMI of
+    // 7b5252d1 rolled back).
 #if defined(VGA_HDMI)
-    static bool hdmiAudio() {
-        extern bool SELECT_VGA;
-        return audio_driver == 4 || (audio_driver == 0 && !SELECT_VGA);
-    }
+    static bool hdmiAudio() { return audio_driver == 4; }
 #else
     static bool hdmiAudio() { return false; }
 #endif
