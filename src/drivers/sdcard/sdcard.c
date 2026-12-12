@@ -5,9 +5,27 @@
 #include "pico.h"
 #include "pico/stdlib.h"
 #include "hardware/clocks.h"
-#ifndef SDCARD_PIO
-#include "hardware/spi.h"
+/* Which SD back-end this image has: the hardware SPI block, the PIO SPI driver
+ * (SDCARD_PIO, PICO_DV), or both with the board's flag picking one at runtime (the
+ * universal image). In a per-board image SD_PIO_ON is a constant and the other
+ * branch folds away, so the code is what the old #ifdef SDCARD_PIO gave. */
+#if BOARD_UNIVERSAL
+#define SD_HAS_SPI 1
+#define SD_HAS_PIO 1
+#define SD_PIO_ON  (g_board.flags & BOARD_F_SD_PIO)
+#elif defined(SDCARD_PIO)
+#define SD_HAS_SPI 0
+#define SD_HAS_PIO 1
+#define SD_PIO_ON  1
 #else
+#define SD_HAS_SPI 1
+#define SD_HAS_PIO 0
+#define SD_PIO_ON  0
+#endif
+#if SD_HAS_SPI
+#include "hardware/spi.h"
+#endif
+#if SD_HAS_PIO
 #include "pio_spi.h"
 #endif
 #include "hardware/gpio.h"
@@ -18,7 +36,7 @@
 #include <stdlib.h>	/* free(): the self-test buffer */
 
 void sd_async_quiesce(void);   /* below, with disk_read */
-#ifdef SDCARD_PIO
+#if SD_HAS_PIO
 static void sd_pick_hs_program(void);   /* below, with CMD6 */
 #endif
 
@@ -116,7 +134,7 @@ static void io_done(int ok)
 	}
 }
 
-#ifdef SDCARD_PIO
+#if SD_HAS_PIO
 pio_spi_inst_t pio_spi = {
 		.pio = SDCARD_PIO,
 		.sm = SDCARD_PIO_SM
@@ -178,7 +196,7 @@ volatile uint8_t  g_sd_hs_mode = 0;
 volatile uint32_t g_sd_sck_hz = 0;
 static int s_hs_enabled = 1;
 
-#ifdef SDCARD_PIO
+#if SD_HAS_PIO
 /* Three programs, one state machine. spi_cpha0 clocks one bit per 4 SM cycles
  * and samples MISO on cycle 2; the hs4/hs5 programs sample on the LAST cycle of
  * the bit (3 of 4, 4 of 5), which is what a 14 ns t_ODLY needs above 25 MHz —
@@ -278,20 +296,30 @@ static void pio_apply_mode(uint8_t mode)
  * which is exactly how this survives until the one card that does not. */
 static void FCLK_SLOW(void)
 {
-#ifndef SDCARD_PIO
+#if SD_HAS_SPI
+	if (!SD_PIO_ON) {
     spi_set_baudrate(SDCARD_SPI_BUS, CLK_SLOW);
-#else
+	}
+#endif
+#if SD_HAS_PIO
+	if (SD_PIO_ON) {
     pio_set_sck(CLK_SLOW);   /* the same 100 kHz the hardware-SPI path uses */
+	}
 #endif
 }
 
 static void FCLK_FAST(void)
 {
-#ifndef SDCARD_PIO
+#if SD_HAS_SPI
+	if (!SD_PIO_ON) {
     spi_set_baudrate(SDCARD_SPI_BUS, CLK_FAST);
-#else
+	}
+#endif
+#if SD_HAS_PIO
+	if (SD_PIO_ON) {
     pio_sm_set_clkdiv(pio_spi.pio, pio_spi.sm, pio_div_fast);
     pio_sm_clkdiv_restart(pio_spi.pio, pio_spi.sm);
+	}
 #endif
 }
 
@@ -335,7 +363,8 @@ void init_spi(void)
 	/* chip _select invalid*/
 	CS_HIGH();
 
-#ifndef SDCARD_PIO
+#if SD_HAS_SPI
+	if (!SD_PIO_ON) {
 	gpio_set_function(g_board.sd_sck, GPIO_FUNC_SPI);
 	gpio_set_function(g_board.sd_miso, GPIO_FUNC_SPI);
 	gpio_set_function(g_board.sd_mosi, GPIO_FUNC_SPI);
@@ -349,7 +378,10 @@ void init_spi(void)
 		SPI_CPHA_0, /* cpha */
 		SPI_MSB_FIRST /* order */
 	);
-#else
+	}
+#endif
+#if SD_HAS_PIO
+	if (SD_PIO_ON) {
     gpio_set_dir(g_board.sd_sck, GPIO_OUT);
     gpio_set_dir(g_board.sd_miso, GPIO_OUT);
     gpio_set_dir(g_board.sd_mosi, GPIO_OUT);
@@ -391,6 +423,7 @@ void init_spi(void)
 	// raises the average rate (+18 % at 378, the bus bounds every sector read)
 	// without shortening any edge the card has not already seen.
 	pio_apply_mode(0);
+	}
 #endif
 }
 
@@ -401,9 +434,11 @@ void sdcard_reclock(void)
 {
 	if (Stat & STA_NOINIT) return;
 	sd_async_quiesce();
-#ifdef SDCARD_PIO
+#if SD_HAS_PIO
+	if (SD_PIO_ON) {
 	if (s_pio_mode) { sd_pick_hs_program(); return; }	/* HS: the new rate must pass the self-test too */
 	pio_div_fast = pio_fast_div(s_pio_mode);
+	}
 #endif
 	FCLK_FAST();
 }
@@ -415,10 +450,15 @@ BYTE xchg_spi (
 )
 {
 	uint8_t *buff = (uint8_t *) &dat;
-#ifndef SDCARD_PIO
+#if SD_HAS_SPI
+	if (!SD_PIO_ON) {
 	spi_write_read_blocking(SDCARD_SPI_BUS, buff, buff, 1);
-#else
+	}
+#endif
+#if SD_HAS_PIO
+	if (SD_PIO_ON) {
 	pio_spi_write8_read8_blocking(&pio_spi, buff, buff, 1);
+	}
 #endif
 	return (BYTE) *buff;
 }
@@ -432,11 +472,16 @@ void rcvr_spi_multi (
 )
 {
 	uint8_t *b = (uint8_t *) buff;
-#ifndef SDCARD_PIO
+#if SD_HAS_SPI
+	if (!SD_PIO_ON) {
 	spi_read_blocking(SDCARD_SPI_BUS, 0xff, b, btr);
-#else
+	}
+#endif
+#if SD_HAS_PIO
+	if (SD_PIO_ON) {
 	if (s_rx_limit) pio_spi_repeat8_read8_limited(&pio_spi, 0xff, b, btr, s_rx_limit);
 	else            pio_spi_repeat8_read8_blocking(&pio_spi, 0xff, b, btr);
+	}
 #endif
 }
 
@@ -604,7 +649,7 @@ BYTE send_cmd (		/* Return value: R1 resp (bit7==1:Failed to send) */
 /*-----------------------------------------------------------------------*/
 /* High-speed mode (CMD6) — PIO path                                     */
 /*-----------------------------------------------------------------------*/
-#ifdef SDCARD_PIO
+#if SD_HAS_PIO
 /* CRC-16/XMODEM (poly 0x1021, init 0): the CRC the card appends to every data
  * block, which every data path discards. Bitwise: it runs once per mount over
  * 32 KB (~4 ms at 378 MHz), not worth a table in flash. */
@@ -791,7 +836,8 @@ static void sd_try_high_speed(void)
 void sdcard_set_high_speed(int enable)
 {
 	s_hs_enabled = enable ? 1 : 0;
-#ifdef SDCARD_PIO
+#if SD_HAS_PIO
+	if (SD_PIO_ON) {
 	if ((Stat & STA_NOINIT) || get_core_num() != 0) return;
 	sd_async_quiesce();
 	if (!enable && s_pio_mode) {
@@ -800,6 +846,7 @@ void sdcard_set_high_speed(int enable)
 		g_sd_hs_mode = 0;
 	} else if (enable && !s_pio_mode) {
 		sd_try_high_speed();
+	}
 	}
 #endif
 }
@@ -885,8 +932,10 @@ DSTATUS disk_initialize (
 	if (ty) {			/* OK */
 		FCLK_FAST();			/* Set fast clock */
 		Stat &= ~STA_NOINIT;	/* Clear STA_NOINIT flag */
-#ifdef SDCARD_PIO
+#if SD_HAS_PIO
+	if (SD_PIO_ON) {
 		sd_try_high_speed();	/* CMD6 + the hs4/hs5 program, behind the CRC self-test */
+	}
 #endif
 	} else {			/* Failed */
 		Stat = STA_NOINIT;
@@ -1027,7 +1076,7 @@ static volatile int sd_led_blink_enabled = 0;
 void sdcard_set_led_blink(int enable)
 {
 	sd_led_blink_enabled = enable ? 1 : 0;
-	if (!enable) gpio_put(g_board.led, 0);
+	if (!enable) board_led_put(0);
 }
 
 static int sd_led_active_is_tagged(void)
@@ -1041,7 +1090,7 @@ static int sd_led_active_is_tagged(void)
 static inline void sd_led(int on)
 {
 	if (sd_led_blink_enabled && !sd_led_active_is_tagged())
-		gpio_put(g_board.led, on);
+		board_led_put(on);
 }
 #else
 void sdcard_set_led_blink(int enable) { (void)enable; }
@@ -1228,10 +1277,15 @@ void xmit_spi_multi (
 )
 {
 	const uint8_t *b = (const uint8_t *) buff;
-#ifndef SDCARD_PIO
+#if SD_HAS_SPI
+	if (!SD_PIO_ON) {
 	spi_write_blocking(SDCARD_SPI_BUS, b, btx);
-#else
+	}
+#endif
+#if SD_HAS_PIO
+	if (SD_PIO_ON) {
 	pio_spi_write8_blocking(&pio_spi, b, btx);
+	}
 #endif
 }
 

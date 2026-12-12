@@ -47,8 +47,22 @@ if(MURM_W OR MURM2_W OR PICO_DV_W OR PICO_PC_W OR PICOSPECCY_WIFI_WS)
     endif()
 endif()
 
+if(UNIVERSAL)
+    if(MURM OR MURM2 OR PICO_PC OR PICO_DV OR ZERO2 OR PICO_PC2 OR PICOSPECCY_WIFI)
+        message(FATAL_ERROR "UNIVERSAL is a board of its own: drop the other board options.")
+    endif()
+    if(TFT OR ILI9341 OR TV OR SOFTTV)
+        message(FATAL_ERROR "UNIVERSAL is built VGA_HDMI only.")
+    endif()
+    if(ZERO2_PIO_USB)
+        message(FATAL_ERROR "UNIVERSAL: ZERO2_PIO_USB stays a z0p2 image of its own.")
+    endif()
+    # PIO TMDS on every board of the set: HSTX needs the display on GPIO 12-19.
+    set(HDMI_HSTX OFF CACHE STRING "HDMI back-end: AUTO / OFF / RAW / TMDS (ON = RAW)" FORCE)
+endif()
+
 # Target board (default: MURM2; override with -D flags, e.g. cmake -DPICO_DV=ON)
-if(NOT MURM AND NOT MURM2 AND NOT PICO_PC AND NOT PICO_DV AND NOT ZERO2 AND NOT PICO_PC2)
+if(NOT UNIVERSAL AND NOT MURM AND NOT MURM2 AND NOT PICO_PC AND NOT PICO_DV AND NOT ZERO2 AND NOT PICO_PC2)
     set(MURM2 ON)
 endif()
 
@@ -205,6 +219,13 @@ ELSEIF(PICO_DV)
 ELSEIF(ZERO2)
     set(BOARD_TAG "z0p2")
     set (BUTTER_PSRAM_PINS 47 0)
+ELSEIF(UNIVERSAL)
+    # The image's name. Settings stay in the BOARD's own dir (m2p2, DVp2, ...): the
+    # sources use board_config_tag() (BoardDesc.h), not CONFIG_BOARD_TAG, for paths.
+    # BUTTER_PSRAM_PINS here only switches BUTTER_PSRAM on; the probe list itself
+    # comes from the board table (BoardDesc.c).
+    set(BOARD_TAG "uni")
+    set (BUTTER_PSRAM_PINS 47)
 ELSE()
     set(BOARD_TAG "m1p2")
     set (BUTTER_PSRAM_PINS 47 19)

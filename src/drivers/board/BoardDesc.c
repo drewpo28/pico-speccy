@@ -4,6 +4,26 @@
 
 #include "BoardDesc.h"
 #include "pico.h"           // __scratch_x (host: host/include/pico_host.h)
+#include <string.h>
+
+static const char* const s_board_names[BOARD_ID_COUNT] = {
+    "?", "MURM1", "MURM2", "PICO_PC", "PICO_DV", "ZERO2", "PICO_PC2"
+};
+// The per-board config dir tag (CONFIG_BOARD_TAG of the per-board image).
+static const char* const s_board_tags[BOARD_ID_COUNT] = {
+    "m2p2", "m1p2", "m2p2", "PCp2", "DVp2", "z0p2", "PC2p2"
+};
+
+const char* board_name(unsigned id) { return id < BOARD_ID_COUNT ? s_board_names[id] : "?"; }
+const char* board_tag(unsigned id)  { return id < BOARD_ID_COUNT ? s_board_tags[id] : s_board_tags[0]; }
+
+#if defined(BOARD_UNIVERSAL) && BOARD_UNIVERSAL
+const char* board_config_tag(void) { return board_tag(g_board.id); }
+#else
+const char* board_config_tag(void) { return CONFIG_BOARD_TAG; }
+#endif
+
+#if !(defined(BOARD_UNIVERSAL) && BOARD_UNIVERSAL)
 
 board_desc_t __scratch_x("board_desc") g_board = {
 #ifdef PICO_DEFAULT_LED_PIN
@@ -256,7 +276,141 @@ board_desc_t __scratch_x("board_desc") g_board = {
 #else
     .tft_clk = BOARD_PIN_NONE,
 #endif
+    .id = BOARD_ID_BUILD,
+    .flags = 0
+#if defined(PICO_DV) || defined(ZERO2) || defined(PICO_PC2)
+           | BOARD_F_SD_SPI1        /* SDCARD_SPI_BUS=spi1 */
+#endif
+#ifdef SDCARD_PIO
+           | BOARD_F_SD_PIO
+#endif
+#ifdef USE_NESPAD
+           | BOARD_F_NESPAD
+#endif
+           ,
 };
+
+
+#else  // BOARD_UNIVERSAL
+
+// The universal image: every board it can run on, as the per-board images fill
+// g_board from cmake/board-pins.cmake (the plain carrier arms, no W module).
+// tools/board_table_check.py compares each row with a per-board ELF's g_board.
+#define N BOARD_PIN_NONE
+static const board_desc_t s_boards[] = {
+    {   // MURM1: Murmulator 1.x + Pi Pico 2
+        .led = 25, .kbd_clock = 0, .kbd_data = 1, .kbd_alt_clock = N, .kbd_alt_data = N,
+        .dbg_uart_tx = 0, .dbg_uart_rx = N, .dbg_uart_kbd_clock = 16,
+        .sd_miso = 4, .sd_sck = 2, .sd_mosi = 3, .sd_cs = 5,
+        .psram_cs = 18, .psram_sck = 19, .psram_mosi = 20, .psram_miso = 21,
+        .butter_psram_pins = { 47, 19, N, N },
+        .vga_base = 6, .hdmi_base = 6,
+        .nes_clk = 14, .nes_lat = 15, .nes_data = 16, .nes_data2 = N,
+        .pwm0 = 26, .pwm1 = 27, .beeper = 28,
+        .i2s_data = 26, .i2s_bck = 27, .i2s_lck = 28,
+        .latch_595 = 26, .clk_595 = 27, .data_595 = 28, .clk_ay1 = 21, .clk_ay2 = 29,
+        .pcm5122_i2s_data = N, .pcm5122_i2s_bck = N, .pcm5122_i2s_lck = N,
+        .pcm5122_i2c_sda = N, .pcm5122_i2c_scl = N,
+        .codec_pwr = N, .amp_shdn = N, .amp_vol = N,
+        .midi_tx = 22, .load_wav = 22,
+        .tft_cs = 6, .tft_rst = 8, .tft_led = 9, .tft_dc = 10, .tft_data = 12, .tft_clk = 13,
+        .id = BOARD_ID_MURM1, .flags = BOARD_F_NESPAD,
+    },
+    {   // MURM2: Murmulator 2.0 + Pi Pico 2
+        .led = 25, .kbd_clock = 2, .kbd_data = 3, .kbd_alt_clock = N, .kbd_alt_data = N,
+        .dbg_uart_tx = 0, .dbg_uart_rx = N, .dbg_uart_kbd_clock = N,
+        .sd_miso = 4, .sd_sck = 6, .sd_mosi = 7, .sd_cs = 5,
+        .psram_cs = N, .psram_sck = N, .psram_mosi = N, .psram_miso = N,
+        .butter_psram_pins = { 47, 8, 0, N },
+        .vga_base = 12, .hdmi_base = 12,
+        .nes_clk = 20, .nes_lat = 21, .nes_data = 26, .nes_data2 = N,
+        .pwm0 = 10, .pwm1 = 11, .beeper = 9,
+        .i2s_data = 9, .i2s_bck = 10, .i2s_lck = 11,
+        .latch_595 = 9, .clk_595 = 10, .data_595 = 11, .clk_ay1 = 21, .clk_ay2 = 29,
+        .pcm5122_i2s_data = N, .pcm5122_i2s_bck = N, .pcm5122_i2s_lck = N,
+        .pcm5122_i2c_sda = N, .pcm5122_i2c_scl = N,
+        .codec_pwr = N, .amp_shdn = N, .amp_vol = N,
+        .midi_tx = 22, .load_wav = 22,
+        .tft_cs = 12, .tft_rst = 14, .tft_led = 15, .tft_dc = 16, .tft_data = 18, .tft_clk = 19,
+        .id = BOARD_ID_MURM2, .flags = BOARD_F_NESPAD,
+    },
+    {   // PICO_PC: Olimex RP2040-PICO-PC + Pi Pico 2
+        .led = 25, .kbd_clock = 0, .kbd_data = 1, .kbd_alt_clock = N, .kbd_alt_data = N,
+        .dbg_uart_tx = 0, .dbg_uart_rx = N, .dbg_uart_kbd_clock = 10,
+        .sd_miso = 4, .sd_sck = 6, .sd_mosi = 7, .sd_cs = 22,
+        .psram_cs = N, .psram_sck = N, .psram_mosi = N, .psram_miso = N,
+        .butter_psram_pins = { 47, 8, 0, N },
+        .vga_base = 12, .hdmi_base = 12,
+        .nes_clk = 5, .nes_lat = 9, .nes_data = 20, .nes_data2 = 21,
+        .pwm0 = 27, .pwm1 = 28, .beeper = 26,
+        .i2s_data = 26, .i2s_bck = 26, .i2s_lck = 26,
+        .latch_595 = 26, .clk_595 = 27, .data_595 = 28, .clk_ay1 = 21, .clk_ay2 = 29,
+        .pcm5122_i2s_data = N, .pcm5122_i2s_bck = N, .pcm5122_i2s_lck = N,
+        .pcm5122_i2c_sda = N, .pcm5122_i2c_scl = N,
+        .codec_pwr = N, .amp_shdn = N, .amp_vol = N,
+        .midi_tx = 26, .load_wav = 5,
+        .tft_cs = N, .tft_rst = N, .tft_led = N, .tft_dc = N, .tft_data = N, .tft_clk = N,
+        .id = BOARD_ID_PICO_PC, .flags = BOARD_F_NESPAD,
+    },
+    {   // PICO_DV: Pimoroni Pico DV Demo Base + Pi Pico 2
+        .led = 25, .kbd_clock = 14, .kbd_data = 15, .kbd_alt_clock = N, .kbd_alt_data = N,
+        .dbg_uart_tx = 20, .dbg_uart_rx = N, .dbg_uart_kbd_clock = N,
+        .sd_miso = 19, .sd_sck = 5, .sd_mosi = 18, .sd_cs = 22,
+        .psram_cs = N, .psram_sck = N, .psram_mosi = N, .psram_miso = N,
+        .butter_psram_pins = { 47, 0, N, N },
+        .vga_base = 6, .hdmi_base = 6,
+        .nes_clk = 8, .nes_lat = 9, .nes_data = 20, .nes_data2 = 21,
+        .pwm0 = 26, .pwm1 = 27, .beeper = 28,
+        .i2s_data = 26, .i2s_bck = 27, .i2s_lck = 28,
+        .latch_595 = 26, .clk_595 = 27, .data_595 = 28, .clk_ay1 = 21, .clk_ay2 = 29,
+        .pcm5122_i2s_data = N, .pcm5122_i2s_bck = N, .pcm5122_i2s_lck = N,
+        .pcm5122_i2c_sda = N, .pcm5122_i2c_scl = N,
+        .codec_pwr = N, .amp_shdn = N, .amp_vol = N,
+        .midi_tx = 20, .load_wav = 20,
+        .tft_cs = N, .tft_rst = N, .tft_led = N, .tft_dc = N, .tft_data = N, .tft_clk = N,
+        .id = BOARD_ID_PICO_DV, .flags = BOARD_F_SD_SPI1 | BOARD_F_SD_PIO,
+    },
+    {   // ZERO2: Waveshare RP2350-PiZero
+        .led = N, .kbd_clock = 2, .kbd_data = 3, .kbd_alt_clock = 14, .kbd_alt_data = 15,
+        .dbg_uart_tx = 20, .dbg_uart_rx = 21, .dbg_uart_kbd_clock = N,
+        .sd_miso = 40, .sd_sck = 30, .sd_mosi = 31, .sd_cs = 43,
+        .psram_cs = N, .psram_sck = N, .psram_mosi = N, .psram_miso = N,
+        .butter_psram_pins = { 47, 0, N, N },
+        .vga_base = 32, .hdmi_base = 32,
+        .nes_clk = 4, .nes_lat = 5, .nes_data = 7, .nes_data2 = 8,
+        .pwm0 = 10, .pwm1 = 11, .beeper = 12,
+        .i2s_data = 10, .i2s_bck = 11, .i2s_lck = 12,
+        .latch_595 = 10, .clk_595 = 11, .data_595 = 12, .clk_ay1 = 8, .clk_ay2 = 7,
+        .pcm5122_i2s_data = 21, .pcm5122_i2s_bck = 18, .pcm5122_i2s_lck = 19,
+        .pcm5122_i2c_sda = 2, .pcm5122_i2c_scl = 3,
+        .codec_pwr = N, .amp_shdn = N, .amp_vol = N,
+        .midi_tx = 22, .load_wav = 17,
+        .tft_cs = N, .tft_rst = N, .tft_led = N, .tft_dc = N, .tft_data = N, .tft_clk = N,
+        .id = BOARD_ID_ZERO2, .flags = BOARD_F_SD_SPI1 | BOARD_F_NESPAD,
+    },
+};
+#undef N
+
+// Until board_select(): the MURM2 row is copied in at the top of main() anyway, this
+// only keeps a pre-main reader off GPIO 0 (every pin "none", like a board without).
+board_desc_t __scratch_x("board_desc") g_board = {
+    .led = BOARD_PIN_NONE, .kbd_clock = BOARD_PIN_NONE, .kbd_data = BOARD_PIN_NONE,
+    .id = BOARD_ID_NONE,
+};
+
+const board_desc_t* board_table_row(unsigned id) {
+    for (unsigned i = 0; i < sizeof(s_boards) / sizeof(s_boards[0]); i++)
+        if (s_boards[i].id == id) return &s_boards[i];
+    return 0;
+}
+
+void board_apply(unsigned id) {
+    const board_desc_t* row = board_table_row(id);
+    if (!row) row = board_table_row(BOARD_ID_MURM2);
+    memcpy(&g_board, row, sizeof g_board);
+}
+
+#endif // BOARD_UNIVERSAL
 
 // Every value must fit the uint8_t field; the defines are small integers or 255.
 #ifdef BUTTER_PSRAM_PINS

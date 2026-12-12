@@ -176,7 +176,11 @@ static uint kbd_want_pin(void) {
 #if defined(DBG_UART_KBD_CLOCK_PIN)
     // The butter PSRAM's CS1 on the clock pin (PICO_PC GP0, butter_psram_autodetect)
     // sends the pair to the same spare as the console does.
-    if (BoardPins::dbgUartOwnsPin(g_board.kbd_clock) || BoardPins::butterOwnsPin(g_board.kbd_clock))
+    if (
+#if BOARD_UNIVERSAL
+        g_board.dbg_uart_kbd_clock != BOARD_PIN_NONE &&
+#endif
+        (BoardPins::dbgUartOwnsPin(g_board.kbd_clock) || BoardPins::butterOwnsPin(g_board.kbd_clock)))
         return g_board.dbg_uart_kbd_clock;
 #endif
     return g_board.kbd_clock;
@@ -1429,6 +1433,11 @@ extern "C" void picospeccy_usb_fifo_free(void* p) { Buffer::pfree(p); }
 
 int main() {
     uptime_init();   // capture pre-reboot uptime from watchdog scratch (see uptime_seconds)
+#if BOARD_UNIVERSAL
+    // Which carrier this is, before anything reads g_board (the UART console just
+    // below already does): the board block, a menu choice, or the SD probe.
+    board_select(board_warm_boot());
+#endif
     // Early console at the boot clock, on WARM reboots only: the previous session
     // left the "console on" tag in a watchdog scratch register (Debug::uartSetWanted),
     // so an F12 / crash reboot logs from here — reset reason, flash timing, PSRAM,
@@ -1446,6 +1455,10 @@ int main() {
 #endif
         Debug::uartStart((unsigned)BoardPins::dbgUartInstance(), BoardPins::dbgUartTxPin());
     Debug::log("main: entry, wd_reboot=%d warm=%d", (int)watchdog_caused_reboot(), (int)board_warm_boot());
+#if BOARD_UNIVERSAL
+    Debug::log("main: board %s (%s)", board_name(g_board.id),
+               (const char*[]){ "fallback", "stamped", "menu", "autodetected" }[board_source() & 3]);
+#endif
     const bool warm = board_warm_boot();
 #ifdef BUTTER_PSRAM
     // The kept CS1 pin, before anything that asks butterOwnsPin(): the PS/2 init below
@@ -1538,7 +1551,8 @@ int main() {
         // is cached, so init_sound()'s Auto branch never re-probes on these pins.
         // Config isn't loaded yet — an explicit Audio > Driver = PCM5122 is
         // honoured later by board_kbd_set_alt_pins() from init_sound().
-        s_kbd_alt = pcm5122_present(g_board.pcm5122_i2c_sda, g_board.pcm5122_i2c_scl);
+        if (BOARD_IS(ZERO2))   // the per-board image: a constant (only ZERO2 gets here)
+            s_kbd_alt = pcm5122_present(g_board.pcm5122_i2c_sda, g_board.pcm5122_i2c_scl);
         Debug::log("main: pcm5122 %s, kbd CLK=GP%u", s_kbd_alt ? "present" : "absent",
                    kbd_want_pin());
     #endif
@@ -1551,13 +1565,15 @@ int main() {
 #endif
 
     #if defined(PICO_DEFAULT_LED_PIN) && PICO_DEFAULT_LED_PIN != 255
-    gpio_init(g_board.led);
-    gpio_set_dir(g_board.led, GPIO_OUT);
+    if (BOARD_LED_OK()) {
+        gpio_init(g_board.led);
+        gpio_set_dir(g_board.led, GPIO_OUT);
+    }
     for (int i = 0; i < (warm ? 0 : 6); i++) {
         sleep_ms(33);
-        gpio_put(g_board.led, true);
+        board_led_put(true);
         sleep_ms(33);
-        gpio_put(g_board.led, false);
+        board_led_put(false);
     }
     #endif
 
@@ -1640,6 +1656,11 @@ int main() {
                                 BoardPins::dbgUartOwnsPin(g_board.nes_data) ||
                                 BoardPins::dbgUartOwnsPin(g_board.nes_lat) ||
                                 BoardPins::dbgUartOwnsPin(g_board.nes_data + 1);
+#if BOARD_UNIVERSAL
+        if (!(g_board.flags & BOARD_F_NESPAD)) {
+            // PICO_DV: no pad port (its per-board image builds without USE_NESPAD)
+        } else
+#endif
         if (!zifi_yield && !dbg_yield) {
             NesPadSrc::active = nespad_begin(clock_get_hz(clk_sys) / 1000, g_board.nes_clk, g_board.nes_data, g_board.nes_lat);
             if (!NesPadSrc::active) Debug::log("NESPAD: init failed, pad disabled for this session");
@@ -1654,9 +1675,9 @@ int main() {
     #if defined(PICO_DEFAULT_LED_PIN) && PICO_DEFAULT_LED_PIN != 255
     for (int i = 0; i < (warm ? 0 : 6); i++) {
         sleep_ms(33);
-        gpio_put(g_board.led, true);
+        board_led_put(true);
         sleep_ms(33);
-        gpio_put(g_board.led, false);
+        board_led_put(false);
     }
     #endif
     #ifdef VGA_HDMI

@@ -363,7 +363,7 @@ void (*Tape::GetBlock)() = &Tape::TAP_GetBlock;
 
 void StopRealPlayer(void) {
     Config::real_player = false;
-#if LOAD_WAV_PIO
+#ifdef LOAD_WAV_PIO
     pcm_audio_in_stop();
 #endif
 }
@@ -1673,7 +1673,7 @@ IRAM_ATTR void Tape::Read() {
 #if PICOSPECCY_WIFI
     if (btLive) { tapeEarBit = BT_Level(tapeClock()); return; }   // Tape_BT.cpp
 #endif
-#if LOAD_WAV_PIO
+#ifdef LOAD_WAV_PIO
     if ( tapeFileType == TAPE_FTYPE_EMPTY && Config::real_player ) {
         tapeEarBit = pcm_data_in();
         return;

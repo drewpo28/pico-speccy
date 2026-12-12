@@ -239,8 +239,18 @@ private:
 #define CONFIG_DIR_ROOT "/.config"
 #define CONFIG_DIR      CONFIG_DIR_ROOT "/pico-speccy"
 #define CONFIG_DIR_VER  CONFIG_DIR "/" PORT_VERSION
+#if defined(BOARD_UNIVERSAL) && BOARD_UNIVERSAL
+// The universal image keeps each board's settings where that board's own image does
+// (m2p2, DVp2, ...): the tag is the board's, picked at boot (BoardDesc.h). The paths
+// are built once by board_select(); every use takes them as const char*.
+#define CONFIG_DIR_BOARD        (board_cfg_dir_board())
+#define STORAGE_NVS             (board_cfg_storage_nvs())
+#define CONFIG_DIR_BOARD_ANYVER (board_cfg_dir_board_anyver())
+#define CONFIG_DIR_PROFILES     (board_cfg_dir_profiles())
+#else
 #define CONFIG_DIR_BOARD CONFIG_DIR_VER "/" CONFIG_BOARD_TAG
 #define STORAGE_NVS     CONFIG_DIR_BOARD "/storage.nvs"
+#endif
 // Named config profiles: unversioned but still per-board (deliberately NOT a
 // single cross-board folder — a profile can carry a forced video_driver, or a
 // feature combination that fits this board's RAM/PSRAM budget but not a
@@ -256,8 +266,10 @@ private:
 // this was a single default.nvs that WAS such a fallback, plus a Hold-M boot
 // rescue that reverted to it; both are gone. A stale default.nvs on an old
 // card is simply dead weight — nothing reads it and nothing deletes it.)
+#if !(defined(BOARD_UNIVERSAL) && BOARD_UNIVERSAL)
 #define CONFIG_DIR_BOARD_ANYVER CONFIG_DIR "/" CONFIG_BOARD_TAG
 #define CONFIG_DIR_PROFILES     CONFIG_DIR_BOARD_ANYVER "/profiles"
+#endif
 #define CONFIG_PROFILE_SLOTS    40
 #define PALETTE_NVS     CONFIG_DIR "/palette.nvs"
 #define DEBUG_LOG_PATH  CONFIG_DIR "/debug.log"

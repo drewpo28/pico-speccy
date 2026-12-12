@@ -1,9 +1,9 @@
-# One firmware for all boards — inventory (2026-12-11, NOT hw-tested)
+# One firmware for all boards — inventory and the universal image (2026-12-11/12, NOT hw-tested)
 
 Question: can the per-board image matrix (14 targets x 4/16 MB x display/PIOUSB/HSTX
 variants) collapse into a few images that pick the board at runtime? This file is the
 inventory: what is compile-time per board today, and what the merge costs in SRAM/flash.
-Nothing here is implemented.
+Step 1 (`g_board`) and the universal image v1 are implemented, see the "done" sections.
 
 ## How it was measured
 
@@ -153,6 +153,79 @@ the same board it was. 234 uses of 45 pin macros in 20 files now read `g_board.*
   `-D` values of that build (27–39 checked fields per board, 0 mismatches, script in the
   session); host build links and runs 8 s headless. Owed on hw: a boot per board family,
   HDMI audio `HDMIAU dur/gap`, AY-595 (TS/TSFM via 595 boards), MIDI out, PS/2, SD.
+
+## Steps 2-4 done: the universal image v1 (2026-12-12, NOT hw-tested)
+
+`-DUNIVERSAL=ON` (cmake/options.cmake; `build_all.sh UNIVERSAL`, not part of "all" yet)
+builds `uni-speccy-VGA-HDMI-{4,16}MB-<ver>.uf2`: ONE image for **MURM1, MURM2, PICO_PC,
+PICO_DV and ZERO2**, PIO HDMI/VGA on all five. Out of v1, still their own images: PICO_PC2
+(HSTX-mandatory lane order), the W/WS radio boards, TFT/SOFTTV, z0p2 PIOUSB, and the HSTX
+back-end (m2p2/PCp2 keep their HSTX images; on the universal image they run PIO HDMI, as
+they did before HSTX). The `.dispovl` step of the plan was not needed for this set: no
+HSTX and no radio means no union cost (see the numbers below).
+
+How it is built:
+- **Per-board images are unchanged in behaviour.** Every site that differs per board asks
+  `BOARD_IS(ZERO2)` / `g_board.flags` / `SD_PIO_ON`, which is a compile-time constant in a
+  per-board image (`BOARD_ID_BUILD`, BoardDesc.h), so the dead branch folds away and the
+  code is what the old `#if` gave. The universal image has `BOARD_UNIVERSAL=1` and reads
+  `g_board.id`.
+- **Pin macros**: in the universal image every board define is a `g_board` read
+  (`src/drivers/board/BoardUniversal.h`, force-included into every C/C++ file: CMake drops
+  a `-D` value with parentheses). A missed use still gets the runtime value; a pin macro in
+  an `#if` expression fails to compile, which is how the remaining ones were found.
+- **Board table**: `s_boards[]` in BoardDesc.c, one row per board, the plain-carrier
+  values of cmake/board-pins.cmake. `tools/board_table_check.py <uni.elf> <per-board
+  elfs...>` compares each row with the per-board image's `g_board`, field by field.
+- **Runtime sites** (universal only, constant in per-board images):
+  - SD: hardware SPI0/SPI1 or the PIO SPI driver (PICO_DV) by `BOARD_F_SD_PIO`/`_SD_SPI1`
+    (sdcard.c `SD_HAS_SPI/SD_HAS_PIO/SD_PIO_ON`);
+  - MURM1's PIO SPI PSRAM: compiled in, `init_psram()` returns 0 where `psram_cs` is 255;
+  - HDMI: ZERO2 = pio0 at gpio_base 16, BGR, no pair inversion, clock at base+6; the
+    others pio2; PICO_PC's R/G pair swap (`hdmi_pins` is filled by `hdmi_lut_clear()`);
+    VGA/HDMI autodetect rule of ZERO2/PICO_DV (vga.c, ESPectrum.cpp);
+  - NES pad off on PICO_DV; PCM5122 probe and the PS/2 ALT pair on ZERO2 only; the ZERO2
+    ADC DDC/CEC grounding; LED absent on ZERO2 (`board_led_put`, `BOARD_LED_OK()`);
+  - ZiFi pair tables and the UART-console note per board (BoardPins.cpp);
+  - WAV-in shares MIDI's pin (M1/M2/DV) — the menu note and the init_sound rule;
+  - `i2s_config` pins assigned in `init_sound()` (its static initializer ran before main);
+  - config dirs: the BOARD's own tag (`m2p2`, `DVp2`, ...), so the universal image and the
+    per-board image share settings and profiles (FileUtils.h → `board_cfg_*()`).
+- TinyUSB CDC buffers stay at MURM1's 2 KB (tusb_config.h's else arm).
+
+Board choice (`src/drivers/board/BoardSelect.cpp`, first thing in `main()`):
+1. a menu choice from the previous session (Hardware > Board; parked in uninitialised
+   SRAM across the reboot, written to the board block on the next cold boot, where a flash
+   write is safe: boot clock, boot2 timing, no video, core1 not started);
+2. the **board block**, a whole 4 KB flash sector of the image (`.flashdata`, magic
+   "PSBB"+"lock"), when it was stamped or picked in the menu: trusted, no probing;
+   `tools/board_stamp.py image.uf2 MURM2 -o m2.uf2` stamps a UF2/BIN (`--show`, `auto`);
+3. **autodetect** on every cold boot otherwise: SD CMD0 on each board's SD pins, the
+   saved board first; a hit different from the block is written back;
+4. the last autodetected board when no card answers; 5. MURM2, not saved.
+A warm restart never probes or writes: it takes the block (or MURM2).
+
+Probe safety: all candidate SD pins of all boards are parked as inputs with pull-ups
+first (no card is left selected by a floating CS: the RP2350's reset pad state is a
+pull-DOWN), then one set at a time is driven open-drain (low, or released to the pull-up)
+at ~50 kHz, so a pin that is something else on the real carrier (PS/2, PCM5122 I2C, HDMI
+lanes) is never fought. A card answers only to clocks on its own SCK while its own CS is
+low; no two sets share both. ZERO2's set (GPIO 30-43) is probed on an RP2350B only.
+Without an SD card and without a stamp the image boots as MURM2 (the picture may be on
+the wrong pins): stamp the UF2 for such a board.
+
+Numbers (4 MB, xPack GCC 14.2.1, MinSizeRel):
+- static SRAM 171 600 B vs DVp2 170 444 (+1 156: SPI *and* PIO SD code, `hdmi_pins`,
+  NES/PCM statics, PSRAM SPI state, config path buffers 256, `vl_board`/`s_note`); the
+  board block write buffers are on the stack. SCRATCH_X 1 888 (+20).
+- flash 4 161 584 B, 32 KB free (DVp2: 49 KB); 4 KB of it is the board block sector.
+- No new C++ constructor reads `g_board` except `ps2kbd` (pin re-set by `init_gpio` in
+  main) and `i2s_config` (re-set in `init_sound`): checked by scanning `.init_array`.
+
+Owed on hardware, per board, with an unstamped image and an SD card: boot log line
+`main: board <X> (autodetected)`, picture on HDMI and VGA, SD speed (PIO HS modes on DV),
+PS/2, NES pad, audio (PWM/I2S/595), PSRAM (MURM1 SPI chip, butter), WAV-in, the
+Hardware > Board menu (pick, reboot, "Autodetect"), and a stamped image without SD.
 
 ## Suggested order
 

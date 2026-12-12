@@ -6359,7 +6359,8 @@ int chipTempX10() {
         busy_wait_us(500);                  // first-time bias settle
         adc_up = true;
     }
-#ifdef ZERO2
+#if defined(ZERO2) || BOARD_UNIVERSAL
+    if (BOARD_IS(ZERO2)) {
     // The PiZero routes HDMI DDC/CEC (external 2.2K pull-ups to 3V3) onto
     // ADC-capable GPIO44-46, and a high level on those PINS leaks into the
     // ADC's internal temp-sensor node: +120..160 mV on the diode, i.e. the
@@ -6376,12 +6377,14 @@ int chipTempX10() {
         gpio_set_dir(p, GPIO_OUT);          // drive low
     }
     busy_wait_us(15);                       // let the sensor node recover
+    }
 #endif
     adc_select_input(chip_is_rp2350a() ? 4 : 8);
     (void)adc_read();                       // discard the first conversion
     int raw = 0;
     for (int i = 0; i < 4; i++) raw += adc_read();
-#ifdef ZERO2
+#if defined(ZERO2) || BOARD_UNIVERSAL
+    if (BOARD_IS(ZERO2))
     for (uint8_t p = 44; p <= 46; p++)
         gpio_deinit(p);                     // release to the external pull-ups
 #endif
@@ -6413,7 +6416,11 @@ static void buildHWInfoText() {
     {
         extern bool SELECT_VGA;   // vga.c
         pos += snprintf(hwtext + pos, OSD_INFO_BUF_SZ - pos,
+#if BOARD_UNIVERSAL
+            " Firmware       : %s %s / %s%s [v%s]\n", CONFIG_BOARD_TAG, board_name(g_board.id),
+#else
             " Firmware       : %s / %s%s [v%s]\n", CONFIG_BOARD_TAG,
+#endif
             SELECT_VGA ? "VGA" : "HDMI", PICO_BUILD_VARIANT_TAG, PORT_VERSION);
     }
 #else
@@ -7734,7 +7741,7 @@ static void __not_in_flash_func(flash_block)(const uint8_t* buffer, size_t flash
     return;
 flash_it:
     #if defined(PICO_DEFAULT_LED_PIN) && PICO_DEFAULT_LED_PIN != 255
-    gpio_put(g_board.led, flash_target_offset % (FLASH_SECTOR_SIZE << 2) == 0);
+    board_led_put(flash_target_offset % (FLASH_SECTOR_SIZE << 2) == 0);
     #endif
     multicore_lockout_start_blocking();
     const uint32_t ints = save_and_disable_interrupts();
@@ -7752,7 +7759,7 @@ flash_it:
     restore_interrupts(ints);
     multicore_lockout_end_blocking();
     #if defined(PICO_DEFAULT_LED_PIN) && PICO_DEFAULT_LED_PIN != 255
-    gpio_put(g_board.led, false);
+    board_led_put(false);
     #endif
 }
 

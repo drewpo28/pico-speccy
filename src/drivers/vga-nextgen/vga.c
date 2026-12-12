@@ -1559,7 +1559,10 @@ void graphics_init() {
     SELECT_VGA = false;
 #else
     if (video_driver == 0) {
-        #if defined(ZERO2) || defined(PICO_DV)
+        #if BOARD_UNIVERSAL
+            SELECT_VGA = (BOARD_IS(ZERO2) || BOARD_IS(PICO_DV)) ? linkVGA01 == 0x1F
+                       : (linkVGA01 == 0) || (linkVGA01 == 0x1F);
+        #elif defined(ZERO2) || defined(PICO_DV)
             SELECT_VGA = linkVGA01 == 0x1F;
         #else
             SELECT_VGA = (linkVGA01 == 0) || (linkVGA01 == 0x1F);

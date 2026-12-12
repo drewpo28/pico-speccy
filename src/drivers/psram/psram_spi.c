@@ -140,6 +140,10 @@ void __not_in_flash_func(psram_update_clkdiv)(void) {
 
 uint32_t init_psram() {
 #ifdef PSRAM
+#if BOARD_UNIVERSAL
+    // Only MURM1 carries the PIO SPI chip; elsewhere its pins are other things.
+    if (g_board.psram_cs == BOARD_PIN_NONE) { __psram_sz = 0; return 0; }
+#endif
 #ifdef SOFTTV
     // SOFTTV uses pio0 for composite video output, so PSRAM must use pio1
     PIO psram_pio = pio1;

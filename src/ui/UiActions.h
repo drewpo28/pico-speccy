@@ -142,6 +142,9 @@ void playerStandalone(const std::string& path); // F5: play a file, own gfx sess
 void act_resetSoft();
 void act_resetHard();
 void act_resetBoard();
+#if BOARD_UNIVERSAL
+void act_board(int32_t id);           // Hardware > Board: pick the carrier, reboot
+#endif
 void act_resetMOS();
 void act_resetFactory();
 // Config profiles (Options > My settings): a K_PICK row — the slot list lives in

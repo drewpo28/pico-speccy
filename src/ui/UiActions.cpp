@@ -1707,6 +1707,20 @@ void act_resetBoard() {
     OSD::esp_hard_reset();        // never returns
 }
 
+#if BOARD_UNIVERSAL
+// The universal image's carrier (BoardSelect.cpp): the choice is written to the board
+// block on the next boot, where a flash write is safe; BOARD_ID_NONE = autodetect.
+// The settings that follow are the new board's own (its config dir).
+void act_board(int32_t id) {
+    if ((unsigned)id == g_board.id && board_source() == BOARD_SRC_MENU) { requestClose(); return; }
+    if (!confirm(TXT_DLG_REBOOT)) return;
+    if (!board_choose((unsigned)id)) return;
+    Config::ram_file = NO_RAM_FILE;
+    Config::save();
+    OSD::esp_hard_reset();        // never returns
+}
+#endif
+
 void act_resetMOS() {
     if (!confirm(TXT_DLG_MOS)) return;
     f_unlink(MOS_FILE);

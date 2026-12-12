@@ -932,7 +932,10 @@ static void resolveVideoOutput() {
   // use — pio0 on HDMI, pio2 on VGA — is where the radio, I2S and NESPAD go at
   // gpio_base 16 (BoardPins::auxPio). Everything below therefore also runs there.
   if (video_driver == 0) {
-      #if defined(ZERO2) || defined(PICO_DV)
+      #if BOARD_UNIVERSAL
+          SELECT_VGA = (BOARD_IS(ZERO2) || BOARD_IS(PICO_DV)) ? linkVGA01 == 0x1F
+                     : (linkVGA01 == 0) || (linkVGA01 == 0x1F);
+      #elif defined(ZERO2) || defined(PICO_DV)
           SELECT_VGA = linkVGA01 == 0x1F;
       #else
           SELECT_VGA = (linkVGA01 == 0) || (linkVGA01 == 0x1F);
@@ -5417,7 +5420,7 @@ void ESPectrum::loop() {
     if (Z80Ops::isEnt) Ep::hostPssPoll();
 #endif
     if (!CPU::paused) {
-#if LOAD_WAV_PIO
+#ifdef LOAD_WAV_PIO
       if (Config::real_player) {
         if (Tape::tapeStatus != TAPE_LOADING) { // W/A
           Tape::tapeStatus = TAPE_LOADING;

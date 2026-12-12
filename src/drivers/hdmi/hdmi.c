@@ -19,7 +19,13 @@
 #include "hdmi_tmds_line.h"
 
 // Expands hdmi.h's macros; the pinout has exactly one definition and this is it.
+#if BOARD_UNIVERSAL
+// The board's map, set by hdmi_lut_clear() (main(), before any palette slot is
+// written) once board_select() has picked the board.
+static hdmi_pinmap_t hdmi_pins;
+#else
 static const hdmi_pinmap_t hdmi_pins = HDMI_PINMAP_INIT;
+#endif
 
 //PIO параметры
 static uint offs_prg0 __attribute__((unused)) = 0;
@@ -130,7 +136,13 @@ static alignas(4096) uint32_t conv_color[HDMI_CONV_WORDS];
 // rp2350-memmap.ld) so its 4 KB alignment costs nothing. That puts it outside the
 // range crt0 zeroes, so main() clears it explicitly before anything writes a
 // palette slot — same starting state as .bss gave, without .bss's padding.
-void hdmi_lut_clear(void) { memset(conv_color, 0, sizeof conv_color); }
+void hdmi_lut_clear(void) {
+#if BOARD_UNIVERSAL
+    const hdmi_pinmap_t m = HDMI_PINMAP_INIT;
+    hdmi_pins = m;
+#endif
+    memset(conv_color, 0, sizeof conv_color);
+}
 // Palette page B — odd source pixels (see pio_program_instructions_conv_HDMI).
 // Only 1024 words: the two line buffers live in page A's tail, outside the 4 KB
 // window the PIO can address. With the CRT filter off this is an exact copy of
@@ -1631,9 +1643,11 @@ static inline bool hdmi_init() {
 
     //выключение SM основной и конвертора
 
-#if ZERO2
-    pio_set_gpio_base(PIO_VIDEO, 16);
-    pio_set_gpio_base(PIO_VIDEO_ADDR, 16);
+#if ZERO2 || BOARD_UNIVERSAL
+    if (BOARD_IS(ZERO2)) {      // HDMI on GPIO32-39
+        pio_set_gpio_base(PIO_VIDEO, 16);
+        pio_set_gpio_base(PIO_VIDEO_ADDR, 16);
+    }
 #endif
 
 #if HDMI_HSTX
@@ -1819,7 +1833,8 @@ static inline bool hdmi_init() {
     sm_config_set_sideset(&c_c, 2,false,false);
     for (int i = 0; i < 2; i++) pio_gpio_init(PIO_VIDEO, beginHDMI_PIN_clk + i);
 
-#if ZERO2
+#if ZERO2 || BOARD_UNIVERSAL
+    if (BOARD_IS(ZERO2)) {
     // Настройка направлений пинов для state machines
     pio_sm_set_consecutive_pindirs(PIO_VIDEO, SM_video, g_board.hdmi_base, 8, true);
     pio_sm_set_consecutive_pindirs(PIO_VIDEO_ADDR, SM_conv, g_board.hdmi_base, 8, true);
@@ -1829,10 +1844,14 @@ static inline bool hdmi_init() {
     pio_sm_set_pins_with_mask64(PIO_VIDEO, SM_video, mask64, mask64);
     pio_sm_set_pindirs_with_mask64(PIO_VIDEO, SM_video, mask64, mask64);
     // пины
-#else
+    }
+#endif
+#if !ZERO2
+    if (!BOARD_IS(ZERO2)) {
     pio_sm_set_pins_with_mask(PIO_VIDEO, SM_video, 3u << beginHDMI_PIN_clk, 3u << beginHDMI_PIN_clk);
     pio_sm_set_pindirs_with_mask(PIO_VIDEO, SM_video, 3u << beginHDMI_PIN_clk, 3u << beginHDMI_PIN_clk);
     // пины
+    }
 #endif
 
     for (int i = 0; i < 6; i++) {

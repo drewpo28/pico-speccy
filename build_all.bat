@@ -263,6 +263,7 @@ echo Usage: %~nx0 [--clean] [-j JOBS_PER_BUILD] [-p MAX_PARALLEL] [TARGETS...]
 echo.
 echo Env vars: BUILD_TYPE, MAX_PARALLEL, JOBS_PER_BUILD, CMAKE_GENERATOR
 echo Targets:  MURM MURM2 PICO_PC PICO_DV ZERO2 PICO_PC2 MURM_W MURM2_W PICO_DV_W PICO_PC_W MURM_WS MURM2_WS PICO_DV_WS PICO_PC_WS (default: all)
+echo           UNIVERSAL = one image for MURM/MURM2/PICO_PC/PICO_DV/ZERO2 (not part of "all")
 exit /b 0
 
 :::::::::::::::::::::::::::::::::::::::::::::::::::::

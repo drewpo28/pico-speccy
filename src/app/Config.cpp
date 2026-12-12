@@ -1679,7 +1679,7 @@ void Config::load() {
         nvs_get_b("next_ext_keys", next_ext_keys, sts);
         { int nb = 0; nvs_get_i("next_board", nb, sts); next_board = (nb >= 0 && nb <= 2) ? (uint8_t)nb : 0; }
         bool b; nvs_get_b("real_player", b, sts);
-#if LOAD_WAV_PIO
+#ifdef LOAD_WAV_PIO
         if (real_player && !b) {
             pcm_audio_in_stop();
         }

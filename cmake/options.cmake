@@ -32,6 +32,12 @@ option(PICO_PC "Olimex RP2040-PICO-PC + Pi Pico 2" OFF)
 option(PICO_PC2 "Olimex RP2350pc (RP2350B, HDMI-only HSTX, PSRAM on QMI CS1/GP8)" OFF)
 option(PICO_DV "Pimoroni Pico DV Demo Base + Pi Pico 2" OFF)
 option(ZERO2 "Waveshare RP2350-PiZero" OFF)
+# One image for several carriers (docs/one-firmware-plan.md): MURM1, MURM2, PICO_PC,
+# PICO_DV and ZERO2. The board is NOT a build option there: g_board is filled at boot
+# from the board block stamped into the image (tools/board_stamp.py), the saved
+# choice, or autodetection (src/drivers/board/BoardSelect.cpp). PIO HDMI/VGA only (no
+# HSTX: MURM1/DV/ZERO2 cannot reach GPIO 12-19), no radio. Tag "uni".
+option(UNIVERSAL "One firmware for MURM1/MURM2/PICO_PC/PICO_DV/ZERO2, board picked at boot" OFF)
 # W modules: the SAME carriers with a WiFi module plugged in. Each option turns its
 # carrier on and then overrides the handful of pins the module moves
 # (cmake/board-pins.cmake). There are two module layouts, and they need separate images:
