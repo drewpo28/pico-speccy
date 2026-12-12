@@ -215,12 +215,16 @@ Without an SD card and without a stamp the image boots as MURM2 (the picture may
 the wrong pins): stamp the UF2 for such a board.
 
 Numbers (4 MB, xPack GCC 14.2.1, MinSizeRel):
-- static SRAM 171 600 B vs DVp2 170 444 (+1 156: SPI *and* PIO SD code, `hdmi_pins`,
+- static SRAM 171 328 B vs DVp2 170 444 (+884: SPI *and* PIO SD code, `hdmi_pins`,
   NES/PCM statics, PSRAM SPI state, config path buffers 256, `vl_board`/`s_note`); the
-  board block write buffers are on the stack. SCRATCH_X 1 888 (+20).
+  board block write buffers are on the stack. SCRATCH_X 1 888 (+20). 16 MB: 171 324.
 - flash 4 161 584 B, 32 KB free (DVp2: 49 KB); 4 KB of it is the board block sector.
 - No new C++ constructor reads `g_board` except `ps2kbd` (pin re-set by `init_gpio` in
   main) and `i2s_config` (re-set in `init_sound`): checked by scanning `.init_array`.
+
+Per-board images after this change, all 21 configs vs step 1: every symbol the same size
+except `g_board` +2 (id, flags), normalized disassembly identical, `__bss_start__` and
+`end` unmoved. `board_table_check.py` vs m1p2/m2p2/PCp2/DVp2/z0p2: 55/55 fields equal.
 
 Owed on hardware, per board, with an unstamped image and an SD card: boot log line
 `main: board <X> (autodetected)`, picture on HDMI and VGA, SD speed (PIO HS modes on DV),
