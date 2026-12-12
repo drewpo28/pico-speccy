@@ -1575,7 +1575,9 @@ void graphics_init() {
     // rule as resolveVideoOutput() on core0. No autodetect, no Config override.
     SELECT_VGA = false;
 #else
-    if (video_driver == 0) {
+    if (BOARD_IS(PICO_PC2)) {   // the universal image on the RP2350pc: HDMI only, as above
+        SELECT_VGA = false;
+    } else if (video_driver == 0) {
         #if BOARD_UNIVERSAL
             SELECT_VGA = (BOARD_IS(ZERO2) || BOARD_IS(PICO_DV)) ? linkVGA01 == 0x1F
                        : (linkVGA01 == 0) || (linkVGA01 == 0x1F);

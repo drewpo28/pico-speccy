@@ -84,14 +84,16 @@ static bool p_player() { return FileUtils::fsMount && pp::available(); }
 // Tape > Real sound input exists only where the board defines the pin; a build that
 // hands it a placeholder (PICO_DV with the debug UART sets 255) has no input at all.
 #if BOARD_UNIVERSAL
-#define NM_HAS_WAV_IN 1          // every board of the universal set has the pin
+#define NM_HAS_WAV_IN 1          // every board of the universal set but PICO_PC2 has the pin
 #elif defined(LOAD_WAV_PIO) && (LOAD_WAV_PIO < 48)
 #define NM_HAS_WAV_IN 1
 #endif
 #ifdef NM_HAS_WAV_IN
 // ZiFi gets the pin when the user routes the ESP link over it (the WAV sampler
 // then skips its own init at boot) — the row is greyed rather than lying.
-static bool p_wavPinFree() { return !BoardPins::zifiOwnsPin(g_board.load_wav); }
+static bool p_wavPinFree() {
+    return g_board.load_wav < 48 && !BoardPins::zifiOwnsPin(g_board.load_wav);   // 255: no pin (PICO_PC2)
+}
 #endif
 
 // ── option tables ──────────────────────────────────────────────────────────────
@@ -1549,6 +1551,7 @@ static const Node kBoard[] = {
     NM_ACTION_ARG("Pimoroni Pico DV",      act_board, BOARD_ID_PICO_DV, nullptr),
 #if !(defined(BOARD_UNIVERSAL_W) && BOARD_UNIVERSAL_W)   // UVp2w: ZERO2 takes no W module
     NM_ACTION_ARG("Waveshare RP2350-PiZero", act_board, BOARD_ID_ZERO2, nullptr),
+    NM_ACTION_ARG("Olimex RP2350pc",       act_board, BOARD_ID_PICO_PC2, nullptr),
 #else
     // the W module: the radio probe's pick, overridable
     NM_ACTION_ARG("Module: autodetect (radio)", act_boardModule, 0xFF,             nullptr),

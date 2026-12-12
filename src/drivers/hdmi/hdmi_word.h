@@ -109,7 +109,12 @@ typedef struct {
 #else
 #define HDMI_PINMAP_SWAP_RG 0
 #endif
-#ifdef PICO_PC2
+#if BOARD_UNIVERSAL
+// PICO_PC2's explicit lanes (below), the derived layout on every other board
+#define HDMI_PINMAP_LANE0 (BOARD_IS(PICO_PC2) ? 0 : -1)
+#define HDMI_PINMAP_LANE1 (BOARD_IS(PICO_PC2) ? 6 : -1)
+#define HDMI_PINMAP_LANE2 (BOARD_IS(PICO_PC2) ? 4 : -1)
+#elif defined(PICO_PC2)
 // Olimex RP2350pc: D0 (ch0 blue) on base+0, D1 (ch1 green) on base+6,
 // D2 (ch2 red) on base+4 — the clock pair at base+2/3 owns the middle.
 #define HDMI_PINMAP_LANE0 0

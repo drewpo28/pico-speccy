@@ -71,6 +71,10 @@ static const UartPair ZIFI_PAIRS_ZERO2[] = {
     {20, 21, "off: PCM DAC"},   // UART1
     {22, 23, "off: MIDI"},      // UART1
 };
+static const UartPair ZIFI_PAIRS_PICO_PC2[] = {
+    {0, 1, ""},                 // UART0 (UEXT1)
+    {38, 39, ""},               // UART1 (UEXT2)
+};
 #if defined(BOARD_UNIVERSAL_W) && BOARD_UNIVERSAL_W
 // UVp2w on the Waveshare module: as MURM1_WS / MURM2_WS below (GPIO38/39 = the radio,
 // the GP26/27 header positions = GPIO40/41). PICO_PC and PICO_DV keep their lists.
@@ -103,7 +107,7 @@ static const UartPair* zifi_pairs(int* n) {
     switch (g_board.id) {
     ZP_PICK(MURM1) ZP_PICK(PICO_PC) ZP_PICK(PICO_DV)
 #if !(defined(BOARD_UNIVERSAL_W) && BOARD_UNIVERSAL_W)
-    ZP_PICK(ZERO2)
+    ZP_PICK(ZERO2) ZP_PICK(PICO_PC2)
 #endif
     default: ZP_PICK(MURM2)
     }
@@ -351,6 +355,7 @@ const char* dbgUartNote() {
     case BOARD_ID_PICO_DV: return "off: WAV input";
     case BOARD_ID_PICO_PC: return "KBD -> GP10/11";
     case BOARD_ID_ZERO2:   return "off: PCM DAC";
+    case BOARD_ID_PICO_PC2: return "off: ZiFi (UEXT1)";
     case BOARD_ID_MURM2:   return "";
     default:               return "KBD -> GP16/17, NESPAD off";
     }

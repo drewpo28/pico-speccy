@@ -939,7 +939,9 @@ static void resolveVideoOutput() {
   // W boards (RP2350B-Plus-W) take either output: the block the display does not
   // use — pio0 on HDMI, pio2 on VGA — is where the radio, I2S and NESPAD go at
   // gpio_base 16 (BoardPins::auxPio). Everything below therefore also runs there.
-  if (video_driver == 0) {
+  if (BOARD_IS(PICO_PC2)) {   // the universal image on the RP2350pc: HDMI only, as above
+      SELECT_VGA = false;
+  } else if (video_driver == 0) {
       #if BOARD_UNIVERSAL
           SELECT_VGA = (BOARD_IS(ZERO2) || BOARD_IS(PICO_DV)) ? linkVGA01 == 0x1F
                      : (linkVGA01 == 0) || (linkVGA01 == 0x1F);

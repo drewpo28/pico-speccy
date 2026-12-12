@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stamp the board into a universal pico-speccy image (UVp2-speccy-*.uf2 / .bin).
 
-The universal image runs on MURM1, MURM2, PICO_PC, PICO_DV and ZERO2 and picks the
+The universal image runs on MURM1, MURM2, PICO_PC, PICO_DV, ZERO2 and PICO_PC2 and picks the
 board at boot (src/drivers/board/BoardSelect.cpp). A stamped board is used as is:
 nothing is probed, no SD card is needed. Without a stamp the firmware autodetects
 the board from the SD card and remembers it.
@@ -29,8 +29,9 @@ BOARDS = {           # BOARD_ID_* (src/drivers/board/BoardDesc.h)
     'PICO_PC': 3, 'PC': 3,
     'PICO_DV': 4, 'DV': 4,
     'ZERO2': 5, 'Z2': 5,
+    'PICO_PC2': 6, 'PC2': 6,
 }
-NAMES = {1: 'MURM1', 2: 'MURM2', 3: 'PICO_PC', 4: 'PICO_DV', 5: 'ZERO2'}
+NAMES = {1: 'MURM1', 2: 'MURM2', 3: 'PICO_PC', 4: 'PICO_DV', 5: 'ZERO2', 6: 'PICO_PC2'}
 
 UF2_MAGIC0, UF2_MAGIC1, UF2_MAGIC_END = 0x0A324655, 0x9E5D5157, 0x0AB16F30
 
@@ -77,7 +78,7 @@ def find_block(data, is_uf2):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('image')
-    ap.add_argument('board', nargs='?', help='MURM1 MURM2 PICO_PC PICO_DV ZERO2, or "auto"')
+    ap.add_argument('board', nargs='?', help='MURM1 MURM2 PICO_PC PICO_DV ZERO2 PICO_PC2, or "auto"')
     ap.add_argument('-o', '--output', help='output file (default: rewrite the input)')
     ap.add_argument('--show', action='store_true', help='print the stamp and exit')
     a = ap.parse_args()

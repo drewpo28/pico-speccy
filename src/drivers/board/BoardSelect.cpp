@@ -24,7 +24,9 @@
 // that is something else on this carrier (a PS/2 line, the PCM5122's I2C, an HDMI
 // lane) is never fought. A card answers only to clocks on its own SCK while its own
 // CS is low: no two sets share both (MURM2 and PICO_PC share SCK, their CS differ).
-// The ZERO2 set (GPIO 30..43) is probed on an RP2350B only.
+// The ZERO2 set (GPIO 30..43) and the PICO_PC2 one (24/10/11/9: the RP2350pc's chip is
+// an RP2350B on the board, and GPIO24 is VBUS sense on a Pico) are probed on an
+// RP2350B only, PICO_PC2 last.
 //
 // UVp2w (BOARD_UNIVERSAL_W) first finds the W MODULE, before the board: the radio
 // answers its gSPI test register (0xFEEDBEAD) on the stock layout's pins (GP23/24/25/29:
@@ -186,6 +188,8 @@ static bool sd_cmd0(const sd_pins& p) {
 }
 
 static bool board_usable(const board_desc_t* b) {
+    // PICO_PC2 carries an RP2350B: never probe its set on an A chip
+    if (b->id == BOARD_ID_PICO_PC2 && chip_is_rp2350a()) return false;
     // GPIO 30..47 are not bonded out on an RP2350A
     const unsigned top = chip_is_rp2350a() ? 30 : 48;
     return b->sd_cs < top && b->sd_sck < top && b->sd_mosi < top && b->sd_miso < top;
@@ -193,7 +197,8 @@ static bool board_usable(const board_desc_t* b) {
 
 static unsigned board_detect(unsigned first) {
     static const uint8_t order[] = {
-        BOARD_ID_MURM2, BOARD_ID_PICO_PC, BOARD_ID_MURM1, BOARD_ID_PICO_DV, BOARD_ID_ZERO2
+        BOARD_ID_MURM2, BOARD_ID_PICO_PC, BOARD_ID_MURM1, BOARD_ID_PICO_DV, BOARD_ID_ZERO2,
+        BOARD_ID_PICO_PC2
     };
     uint64_t parked = 0;
     for (unsigned i = 0; i < sizeof order; i++) {

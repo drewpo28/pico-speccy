@@ -1618,9 +1618,13 @@ int main() {
     // board, so the value is never consulted.
     Debug::log("main: testPins skipped (HDMI-only board, lanes in use by HSTX)");
     #else
+    if (BOARD_IS(PICO_PC2)) {   // the universal image on that board: as above
+        Debug::log("main: testPins skipped (HDMI-only board, lanes in use by HSTX)");
+    } else {
     Debug::log("main: testPins begin");
     linkVGA01 = warm ? s_warm_state.link_vga : testPins(g_board.vga_base, g_board.vga_base + 1);
     { extern size_t getFreeHeap(void); Debug::log("main: testPins=%02X, freeHeap=%u largest=%u", linkVGA01, (unsigned)getFreeHeap(), (unsigned)getLargestAllocatable()); }
+    }
     #endif
     #endif
 

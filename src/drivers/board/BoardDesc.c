@@ -421,6 +421,26 @@ static const board_desc_t s_boards[] = {
         .tft_cs = N, .tft_rst = N, .tft_led = N, .tft_dc = N, .tft_data = N, .tft_clk = N,
         .id = BOARD_ID_ZERO2, .flags = BOARD_F_SD_SPI1 | BOARD_F_NESPAD,
     },
+    {   // PICO_PC2: Olimex RP2350pc (RP2350B on the board). HDMI on HSTX only (clock pair
+        // at base+2), ES8311 I2S codec + PWM on the jack, no PS/2 (USB hub), no NES pad,
+        // no WAV input, no 595 chain. kbd_data 1 / midi_tx 4 = the per-board fallbacks.
+        .led = 25, .kbd_clock = 40, .kbd_data = 1, .kbd_alt_clock = N, .kbd_alt_data = N,
+        .dbg_uart_tx = 0, .dbg_uart_rx = N, .dbg_uart_kbd_clock = N,
+        .sd_miso = 24, .sd_sck = 10, .sd_mosi = 11, .sd_cs = 9,
+        .psram_cs = N, .psram_sck = N, .psram_mosi = N, .psram_miso = N,
+        .butter_psram_pins = { 8, N },
+        .vga_base = 12, .hdmi_base = 12,
+        .nes_clk = N, .nes_lat = N, .nes_data = N, .nes_data2 = N,
+        .pwm0 = 27, .pwm1 = 26, .beeper = 26,
+        .i2s_data = 31, .i2s_bck = 30, .i2s_lck = 29,
+        .latch_595 = N, .clk_595 = N, .data_595 = N, .clk_ay1 = N, .clk_ay2 = N,
+        .pcm5122_i2s_data = N, .pcm5122_i2s_bck = N, .pcm5122_i2s_lck = N,
+        .pcm5122_i2c_sda = N, .pcm5122_i2c_scl = N,
+        .codec_pwr = 22, .amp_shdn = 35, .amp_vol = 34,
+        .midi_tx = 4, .load_wav = N,
+        .tft_cs = N, .tft_rst = N, .tft_led = N, .tft_dc = N, .tft_data = N, .tft_clk = N,
+        .id = BOARD_ID_PICO_PC2, .flags = BOARD_F_SD_SPI1,
+    },
 #endif
 };
 

@@ -21,7 +21,7 @@
 #ifdef PCM5122_I2S_DATA
 #include "drivers/audio/pcm5122_init.h"
 #endif
-#ifdef PICO_PC2
+#if BOARD_MAY(PICO_PC2)
 #include "drivers/audio/es8311_init.h"
 #endif
 
@@ -200,7 +200,7 @@ extern "C" int testPins(uint32_t pin0, uint32_t pin1) {
 
 #define VOLUME_0DB          (16)
 
-#ifdef PICO_PC2
+#if BOARD_MAY(PICO_PC2)
 // PICO_PC2 (Olimex RP2350pc) I2S: the loudest slider step maps to codec arg 4
 // (REG32 191, ~-32 dB) — 0 dB and -16 dB were both reported far too loud on
 // headphones by the port's author (hw 2026-11-22). Slider min still mutes.
@@ -220,10 +220,10 @@ esp_err_t pwm_audio_set_volume(int8_t volume) {
         volume = VOLUME_0DB;
     }
     vol = volume + VOLUME_0DB;
-#ifdef PICO_PC2
+#if BOARD_MAY(PICO_PC2)
     // The menu volume must reach the ES8311 too. Scales are inverted: firmware
     // vol 0 (silent)..16 (loudest), codec arg 16 (mute)..0 (0 dB).
-    if (is_i2s_enabled) {
+    if (BOARD_IS(PICO_PC2) && is_i2s_enabled) {
         int cv = 16 - vol;
         if (cv < I2S_CODEC_VOL_MIN_ARG) cv = I2S_CODEC_VOL_MIN_ARG;
         es8311_set_dac_volume((uint8_t)cv);
@@ -345,6 +345,7 @@ static void PWM_init_pin(uint8_t pinN, uint16_t max_lvl) {
 
 #ifdef LOAD_WAV_PIO
 void inInit(uint gpio) {
+    if (gpio >= 48) return;    // the universal image on a board without the pin (PICO_PC2)
     gpio_init(gpio);
     gpio_set_dir(gpio, GPIO_IN);
     gpio_pull_up(gpio);
@@ -442,10 +443,10 @@ void init_sound() {
     // pair. The GP29 PWM path (audio_driver==3) is unaffected (different pin).
     bool zifi_owns_audio = BoardPins::zifiOwnsPin(g_board.pwm0) ||
                            BoardPins::zifiOwnsPin(g_board.i2s_data);
-#ifdef PICO_PC2
+#if BOARD_MAY(PICO_PC2)
     // GP29/30/31 are hard-wired to the ES8311, not a DAC-detect header: the
     // testPins probe must never pull them around. Default driver = PWM.
-    if (link_i2s_code == 0xFF) link_i2s_code = 0;
+    if (BOARD_IS(PICO_PC2) && link_i2s_code == 0xFF) link_i2s_code = 0;
 #endif
     if (Config::audio_driver == 3) {
         Init_PWM_175(TSPIN_MODE_GP29);
@@ -493,7 +494,8 @@ void init_sound() {
         Debug::log("init_sound: audio_driver=%d, link_i2s=%02X, i2s_en=%d", Config::audio_driver, link_i2s_code, (int)is_i2s_enabled);
         if (is_i2s_enabled) {
             Debug::log("init_sound: I2S mode");
-#ifdef PICO_PC2
+#if BOARD_MAY(PICO_PC2)
+          if (BOARD_IS(PICO_PC2)) {
             // Power the ES8311 tree and configure the codec over I2C BEFORE
             // i2s_init() (pcm_setup) starts the bit clocks.
             gpio_init(g_board.codec_pwr);
@@ -519,9 +521,9 @@ void init_sound() {
                 if (cv < I2S_CODEC_VOL_MIN_ARG) cv = I2S_CODEC_VOL_MIN_ARG;
                 i2s_volume(&i2s_config, (uint8_t)cv);
             }
-#else
-            i2s_volume(&i2s_config, 0);
+          } else
 #endif
+            i2s_volume(&i2s_config, 0);
         } else {
             Debug::log("init_sound: PWM mode, pins %d/%d", g_board.pwm0, g_board.pwm1);
             PWM_init_pin(g_board.pwm0, (1 << 8) - 1);
@@ -856,12 +858,10 @@ void pcm_cleanup(void) {
         // TODO:
     }
     else if (is_i2s_enabled) {
-#ifndef PICO_PC2
         // Not on PICO_PC2: there i2s_volume() writes the ES8311 DAC register,
         // which survives i2s_deinit/i2s_init and pcm_setup never restores it,
         // so every pause would mute the codec for good.
-        i2s_volume(&i2s_config, 16);
-#endif
+        if (!BOARD_IS(PICO_PC2)) i2s_volume(&i2s_config, 16);
         i2s_deinit(&i2s_config);
     } else {
         uint16_t o = 0;

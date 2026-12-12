@@ -312,6 +312,9 @@ soft-knee gain on every board, MIDI soft-sat in the player, yrw801.rom out of gi
   hw picture); do not "fix" without a monitor test.
 - Open: in the default PWM driver GP34 stays Hi-Z, so the speakers (amp) are
   near-mute and only the headphones play. Driving GP34=1 in PWM mode is untested.
+- Also in the universal image UVp2 since 2026-12-12 (docs/one-firmware-plan.md step 8):
+  autodetected from the SD set 24/10/11/9 on an RP2350B, or `board_stamp.py ... PICO_PC2`.
+  NOT hw-tested.
 
 ### Summary
 

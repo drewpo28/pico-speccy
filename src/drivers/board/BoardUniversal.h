@@ -69,3 +69,10 @@
 
 #define VGA_BASE_PIN            (g_board.vga_base)
 #define HDMI_BASE_PIN           (g_board.hdmi_base)
+
+// PICO_PC2's ES8311 control bus (I2C0) and its 64-BCLK I2S frame. Only read on that
+// board: every use sits behind BOARD_IS(PICO_PC2) (pwm_audio.cpp, audio.c), and
+// es8311_init.c only runs there.
+#define CODEC_I2C_SDA           32
+#define CODEC_I2C_SCL           33
+#define PICO_PC2_I2S_64FS       1

@@ -58,11 +58,12 @@ extern "C" {
 #endif
 
 #if BOARD_UNIVERSAL
-	// ZERO2's connector, or the Murmulator / PICO_PC / PICO_DV one (the #else below)
+	// ZERO2's connector, PICO_PC2's (HSTX only, see its own arm below), or the
+	// Murmulator / PICO_PC / PICO_DV one (the #else below)
 	#define HDMI_PIN_RGB_notBGR (BOARD_IS(ZERO2) ? 0 : 1)
-	#define HDMI_PIN_invert_diffpairs (BOARD_IS(ZERO2) ? 0 : 1)
-	#define beginHDMI_PIN_data (HDMI_BASE_PIN + (BOARD_IS(ZERO2) ? 0 : 2))
-	#define beginHDMI_PIN_clk (HDMI_BASE_PIN + (BOARD_IS(ZERO2) ? 6 : 0))
+	#define HDMI_PIN_invert_diffpairs ((BOARD_IS(ZERO2) || BOARD_IS(PICO_PC2)) ? 0 : 1)
+	#define beginHDMI_PIN_data (HDMI_BASE_PIN + ((BOARD_IS(ZERO2) || BOARD_IS(PICO_PC2)) ? 0 : 2))
+	#define beginHDMI_PIN_clk (HDMI_BASE_PIN + (BOARD_IS(ZERO2) ? 6 : BOARD_IS(PICO_PC2) ? 2 : 0))
 #elif defined(ZERO2)
 	#define HDMI_PIN_RGB_notBGR (0)
 	#define HDMI_PIN_invert_diffpairs (0)

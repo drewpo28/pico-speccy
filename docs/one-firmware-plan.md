@@ -372,6 +372,31 @@ image runs on it too).
   rows (GP23 = WL_REG_ON there), whose LED stays the radio's WL_GPIO0. The boot blink in
   main.cpp now uses `board_led_put` too. SRAM `end` +84 B.
 
+## Step 8: PICO_PC2 (Olimex RP2350pc) in UVp2 (2026-12-12, NOT hw-tested)
+
+UVp2 (not UVp2w: the board takes no W module) also runs on the RP2350pc. Row in
+`s_boards` (BoardDesc.c) = the PC2p2 image's g_board, fallbacks included (kbd_data 1,
+midi_tx 4). Runtime sites, constant in every per-board image (`BOARD_MAY(PICO_PC2)` /
+`BOARD_IS(PICO_PC2)` fold to the old `#ifdef PICO_PC2`):
+- HDMI: HSTX copy (hdmi_uni.c: `VGA_HSTX_RT || BOARD_IS(PICO_PC2)`), the lane map of
+  hdmi.h / hdmi_word.h (data base+0, clock base+2, lanes 0/6/4, no pair inversion);
+  VGA_HSTX_RT stays MURM2/PICO_PC. SELECT_VGA forced false (ESPectrum resolveVideoOutput,
+  vga.c graphics_init), testPins skipped (main.cpp).
+- Audio: audio.c picks the I2S program at runtime (`I2S_LRCK_LOW_RT`, `I2S_64FS_RT`:
+  the LRCK-below-BCLK 64-BCLK program and clkdiv 63); pwm_audio.cpp's ES8311 power-up,
+  volume and pcm_cleanup rule; BoardUniversal.h gives CODEC_I2C_SDA/SCL 32/33 and
+  PICO_PC2_I2S_64FS (es8311_init.c).
+- No WAV input there (load_wav 255): the Tape row is greyed, `inInit` refuses pin >= 48.
+- ZiFi pairs {0,1} {38,39}, the console note, Options > Board row "Olimex RP2350pc",
+  `tools/board_stamp.py ... PICO_PC2`.
+- Autodetect: SD set 24/10/11/9 (CS 9, SCK 10: shared with no other set), RP2350B only,
+  probed last. GPIO 9/10/11 are audio on MURM2 and display pins on MURM1/PICO_DV: driven
+  open-drain at ~50 kHz before video init, as the other sets are.
+
+Owed on hardware (RP2350pc): boot log `main: board PICO_PC2 (autodetected)`, HDMI
+picture + audio, ES8311 (Audio > Driver = I2S) and PWM on the jack, USB keyboard, SD,
+butter PSRAM on GP8; on the other boards: autodetect still picks the right board.
+
 ## Step 7 (analysis, 2026-12-12): TFT / SOFTTV in UVp2 with autodetect
 
 Owner's direction: ship only UVp2 4 / 16 MB (plus UVp2w); the TFT (ILI9341, ST7789) and

@@ -9,7 +9,7 @@ field by field, so a pin changed in one place and not the other is caught:
     tools/board_table_check.py build-all/U/.../UVp2-speccy-*.elf \\
         build-all/MURM2/.../m2p2-speccy-*.elf build-all/PICO_DV/.../DVp2-speccy-*.elf ...
 
-For UVp2-speccy use the PLAIN carrier images (m1p2, m2p2, PCp2, DVp2, z0p2); for
+For UVp2-speccy use the PLAIN carrier images (m1p2, m2p2, PCp2, DVp2, z0p2, PC2p2); for
 UVp2w-speccy the *p2w and *p2ws ones (m1p2w..., m1p2ws...). Needs arm-none-eabi-nm/objdump.
 """
 import os

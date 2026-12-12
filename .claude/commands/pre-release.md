@@ -9,6 +9,13 @@ notes. Unlike /draft-release, the result is immediately visible to users
 archives are created right away, and an unpushed HEAD (e.g. the version-bump
 commit) is pushed by the script.
 
+**Firmware set:** a pre-release ships only the universal images plus the
+displays they do not cover — `build_all.sh UNI_TFT_TV`:
+`UVp2-speccy-VGA-HDMI-*` and `UVp2w-speccy-VGA-HDMI-*` (4 MB and 16 MB each) and
+the MURM/MURM2 TFT (`-ILI9341-`, `-ST7789-`) and `-TV-SOFT-` images (4 MB and
+16 MB). UVp2 covers the Olimex RP2350pc too. No per-board VGA/HDMI, HSTX,
+PIOUSB or PC2p2 images; /draft-release still builds the full per-board set.
+
 Last PUBLISHED release tag (changelog baseline): !`B=$(gh release list -R drewpo28/pico-speccy --json tagName,isDraft,isPrerelease --jq 'map(select(.isDraft==false and .isPrerelease==false)) | .[0].tagName' 2>/dev/null); [ -n "$B" ] || B=$(git tag --sort=-v:refname | grep '^v' | head -1); echo $B`
 Newest tag (may be this version's own pre-release): !`git tag --sort=-v:refname | grep '^v' | head -1`
 Current PORT_VERSION: !`grep -oP 'set \(PORT_VERSION "\K[0-9.]+' CMakeLists.txt`
@@ -51,17 +58,20 @@ Steps:
    ```
 
 3. **Confirm before going public**: use AskUserQuestion with a summary
-   (version, commit count, whether an existing draft will be promoted, and —
+   (version, commit count, the firmware set — universal + TFT + SOFTTV, whether an existing draft will be promoted, and —
    if HEAD is NOT pushed — that the script will push the branch first) and
    options "Publish pre-release v<VERSION>" / "Cancel". Do NOT run the
    script without an explicit yes: unlike a draft, this is visible to users
    the moment it is created.
 
 4. **Run the release script** (only after confirmation):
-   - With a version argument: `./draft-release.sh $1 --prerelease --notes build-all/logs/release-notes-draft.md`
+   - With a version argument: `./draft-release.sh $1 --prerelease --targets UNI_TFT_TV --notes build-all/logs/release-notes-draft.md`
      (this bumps PORT_VERSION, commits it, and the script pushes the branch
      so the tag can point at the bump commit).
-   - Without: `./draft-release.sh --prerelease --notes build-all/logs/release-notes-draft.md`.
+   - Without: `./draft-release.sh --prerelease --targets UNI_TFT_TV --notes build-all/logs/release-notes-draft.md`.
+   - Before confirming the result, check that the script's "Firmware files"
+     list holds only `UVp2*`, `-ILI9341-`, `-ST7789-` and `-TV-SOFT-` images
+     (16 files); anything else means the build ran the full set.
    - The full build takes several minutes — use a 15-minute timeout or run in
      background and wait for completion.
    - If the working tree is dirty and a version bump was requested, the script
