@@ -1,4 +1,5 @@
 #include "vga_hstx.h"
+#include "BoardDesc.h"
 
 #if VGA_HSTX
 
@@ -132,7 +133,7 @@ bool vga_hstx_start(const uint32_t pixel_hz) {
     vga_hstx_engine(k);
 
     for (int i = 0; i < 8; i++) {
-        const unsigned pin = (unsigned)(VGA_BASE_PIN + i);
+        const unsigned pin = (unsigned)(g_board.vga_base + i);
         gpio_set_function(pin, GPIO_FUNC_HSTX);
         gpio_set_drive_strength(pin, VGA_HSTX_DRIVE);
         gpio_set_slew_rate(pin, VGA_HSTX_SLEW);
@@ -146,7 +147,7 @@ bool vga_hstx_start(const uint32_t pixel_hz) {
            "levels 0..%d, pins %d-%d\n",
            (unsigned)pixel_hz, (unsigned)clock_get_hz(clk_hstx), k,
            w[0], w[1], w[2], w[3], 2 * k, vga_pwm_maxsum(k),
-           VGA_BASE_PIN, VGA_BASE_PIN + 7);
+           g_board.vga_base, g_board.vga_base + 7);
     return true;
 }
 
@@ -161,7 +162,7 @@ void vga_hstx_dump_config(void) {
            (unsigned)hstx_fifo_hw->stat);
     for (int i = 0; i < 8; i++) {
         const uint32_t b = hstx_ctrl_hw->bit[i];
-        const unsigned pin = (unsigned)(VGA_BASE_PIN + i);
+        const unsigned pin = (unsigned)(g_board.vga_base + i);
         const unsigned fn = (unsigned)gpio_get_function(pin);
         printf("vga_hstx:   GP%-2u bit[%d]=%08x P=%u N=%u func=%u%s\n", pin, i, (unsigned)b,
                (unsigned)((b & HSTX_CTRL_BIT0_SEL_P_BITS) >> HSTX_CTRL_BIT0_SEL_P_LSB),

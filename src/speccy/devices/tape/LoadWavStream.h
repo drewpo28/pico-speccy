@@ -4,6 +4,7 @@
 #ifdef LOAD_WAV_PIO
 
 #include <queue>
+#include "drivers/board/BoardDesc.h"
 #include <hardware/gpio.h>
 #include "speccy/z80/CPU.h"
 #include "Tape.h"
@@ -24,7 +25,7 @@ class LoadWavStream {
             if ( (buf_out_off >> 3) >= MAX_IN_SAMPLES ) {
                 return; /// ??
             }
-            uint8_t v = gpio_get(LOAD_WAV_PIO) ? 1 : 0;
+            uint8_t v = gpio_get(g_board.load_wav) ? 1 : 0;
             uint8_t max_wait = 20;
             while(lock_in && max_wait) --max_wait;
             uint8_t* pv = (a_in ? bufB : bufA ) + (buf_out_off >> 3);

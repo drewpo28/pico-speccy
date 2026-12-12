@@ -1,4 +1,5 @@
 #include "ps2.h"
+#include "BoardDesc.h"
 #include <pico/stdlib.h>
 #include <stdbool.h>
 #include "string.h"
@@ -23,35 +24,35 @@ volatile int16_t ps2_error = PS2_ERR_NONE;
 void ps2poll();
 
 static void clock_lo(void) {
-    gpio_set_dir(KBD_CLOCK_PIN, GPIO_OUT);
-    gpio_put(KBD_CLOCK_PIN, 0);
+    gpio_set_dir(g_board.kbd_clock, GPIO_OUT);
+    gpio_put(g_board.kbd_clock, 0);
 }
 
 static inline void clock_hi(void) {
-    gpio_set_dir(KBD_CLOCK_PIN, GPIO_OUT);
-    gpio_put(KBD_CLOCK_PIN, 1);
+    gpio_set_dir(g_board.kbd_clock, GPIO_OUT);
+    gpio_put(g_board.kbd_clock, 1);
 }
 
 static bool clock_in(void) {
-    gpio_set_dir(KBD_CLOCK_PIN, GPIO_IN);
+    gpio_set_dir(g_board.kbd_clock, GPIO_IN);
     asm("nop");
-    return gpio_get(KBD_CLOCK_PIN);
+    return gpio_get(g_board.kbd_clock);
 }
 
 static void data_lo(void) {
-    gpio_set_dir(KBD_DATA_PIN, GPIO_OUT);
-    gpio_put(KBD_DATA_PIN, 0);
+    gpio_set_dir(g_board.kbd_data, GPIO_OUT);
+    gpio_put(g_board.kbd_data, 0);
 }
 
 static void data_hi(void) {
-    gpio_set_dir(KBD_DATA_PIN, GPIO_OUT);
-    gpio_put(KBD_DATA_PIN, 1);
+    gpio_set_dir(g_board.kbd_data, GPIO_OUT);
+    gpio_put(g_board.kbd_data, 1);
 }
 
 static inline bool data_in(void) {
-    gpio_set_dir(KBD_DATA_PIN, GPIO_IN);
+    gpio_set_dir(g_board.kbd_data, GPIO_IN);
     asm("nop");
-    return gpio_get(KBD_DATA_PIN);
+    return gpio_get(g_board.kbd_data);
 }
 
 static void inhibit(void) {
@@ -111,13 +112,13 @@ static inline uint16_t wait_data_hi(uint16_t us) {
 } while (0)
 
 static void int_on(void) {
-    gpio_set_dir(KBD_CLOCK_PIN, GPIO_IN);
-    gpio_set_dir(KBD_DATA_PIN, GPIO_IN);
-    gpio_set_irq_enabled(KBD_CLOCK_PIN, GPIO_IRQ_EDGE_FALL, true);
+    gpio_set_dir(g_board.kbd_clock, GPIO_IN);
+    gpio_set_dir(g_board.kbd_data, GPIO_IN);
+    gpio_set_irq_enabled(g_board.kbd_clock, GPIO_IRQ_EDGE_FALL, true);
 }
 
 static void int_off(void) {
-    gpio_set_irq_enabled(KBD_CLOCK_PIN, GPIO_IRQ_EDGE_FALL, false);
+    gpio_set_irq_enabled(g_board.kbd_clock, GPIO_IRQ_EDGE_FALL, false);
 }
 
 static int16_t ps2_recv_response(void) {
@@ -280,7 +281,7 @@ void KeyboardHandler(void) {
     uint32_t now_ms;
     uint8_t n, val;
 
-    val = gpio_get(KBD_DATA_PIN);
+    val = gpio_get(g_board.kbd_data);
     now_ms = time_us_64();
     if (now_ms - prev_ms > 250) {
         bitcount = 0;
@@ -307,16 +308,16 @@ void keyboard_init(void) {
     bitcount = 0;
     memset(ps2buffer, 0, KBD_BUFFER_SIZE);
 
-    gpio_init(KBD_CLOCK_PIN);
-    gpio_init(KBD_DATA_PIN);
-    gpio_disable_pulls(KBD_CLOCK_PIN);
-    gpio_disable_pulls(KBD_DATA_PIN);
-    gpio_set_drive_strength(KBD_CLOCK_PIN, GPIO_DRIVE_STRENGTH_12MA);
-    gpio_set_drive_strength(KBD_DATA_PIN, GPIO_DRIVE_STRENGTH_12MA);
-    gpio_set_dir(KBD_CLOCK_PIN, GPIO_IN);
-    gpio_set_dir(KBD_DATA_PIN, GPIO_IN);
+    gpio_init(g_board.kbd_clock);
+    gpio_init(g_board.kbd_data);
+    gpio_disable_pulls(g_board.kbd_clock);
+    gpio_disable_pulls(g_board.kbd_data);
+    gpio_set_drive_strength(g_board.kbd_clock, GPIO_DRIVE_STRENGTH_12MA);
+    gpio_set_drive_strength(g_board.kbd_data, GPIO_DRIVE_STRENGTH_12MA);
+    gpio_set_dir(g_board.kbd_clock, GPIO_IN);
+    gpio_set_dir(g_board.kbd_data, GPIO_IN);
 
-    gpio_set_irq_enabled_with_callback(KBD_CLOCK_PIN, GPIO_IRQ_EDGE_FALL, true,
+    gpio_set_irq_enabled_with_callback(g_board.kbd_clock, GPIO_IRQ_EDGE_FALL, true,
                                        (gpio_irq_callback_t)&KeyboardHandler); //
 
     // Blink all 3 leds

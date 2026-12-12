@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include "drivers/board/BoardDesc.h"
 #include <pico.h>
 #include <pico/platform.h>
 #include <hardware/clocks.h>
@@ -46,43 +47,43 @@ void Init_PWM_175(uint8_t tspin_mode){
 		ts_595_enabled = true;
 		switch (tspin_mode) {
 			case TSPIN_MODE_GP21:
-				PWM_init_pin(CLK_AY_PIN1);
-				pwm_set_gpio_level(CLK_AY_PIN1, 2);
+				PWM_init_pin(g_board.clk_ay1);
+				pwm_set_gpio_level(g_board.clk_ay1, 2);
 				break;
 			case TSPIN_MODE_GP29:
-				if (ay_clk_usable(CLK_AY_PIN2))
+				if (ay_clk_usable(g_board.clk_ay2))
 				{
-					PWM_init_pin(CLK_AY_PIN2);
-					pwm_set_gpio_level(CLK_AY_PIN2, 2);
+					PWM_init_pin(g_board.clk_ay2);
+					pwm_set_gpio_level(g_board.clk_ay2, 2);
 				}
 				break;
 			case TSPIN_MODE_BOTH:
-				PWM_init_pin(CLK_AY_PIN1);
-				pwm_set_gpio_level(CLK_AY_PIN1, 2);
-				if (ay_clk_usable(CLK_AY_PIN2))
+				PWM_init_pin(g_board.clk_ay1);
+				pwm_set_gpio_level(g_board.clk_ay1, 2);
+				if (ay_clk_usable(g_board.clk_ay2))
 				{
-					PWM_init_pin(CLK_AY_PIN2);
-					pwm_set_gpio_level(CLK_AY_PIN2, 2);
+					PWM_init_pin(g_board.clk_ay2);
+					pwm_set_gpio_level(g_board.clk_ay2, 2);
 				}
 				break;
 		}
-		gpio_init(CLK_595_PIN);
-		gpio_set_dir(CLK_595_PIN,GPIO_OUT);
-		gpio_init(DATA_595_PIN);
-		gpio_set_dir(DATA_595_PIN,GPIO_OUT);
-		gpio_init(LATCH_595_PIN);
-		gpio_set_dir(LATCH_595_PIN,GPIO_OUT);
+		gpio_init(g_board.clk_595);
+		gpio_set_dir(g_board.clk_595,GPIO_OUT);
+		gpio_init(g_board.data_595);
+		gpio_set_dir(g_board.data_595,GPIO_OUT);
+		gpio_init(g_board.latch_595);
+		gpio_set_dir(g_board.latch_595,GPIO_OUT);
 	}
 }
 
 void Deinit_PWM_175() {
 	if (ts_595_enabled) {
 		//printf("DeInit 595\n");
-		PWM_deinit_pin(CLK_AY_PIN1);
-		if (CLK_AY_PIN2 != 255) PWM_deinit_pin(CLK_AY_PIN2);
-		gpio_deinit(CLK_595_PIN);
-		gpio_deinit(DATA_595_PIN);
-		gpio_deinit(LATCH_595_PIN);
+		PWM_deinit_pin(g_board.clk_ay1);
+		if (g_board.clk_ay2 != 255) PWM_deinit_pin(g_board.clk_ay2);
+		gpio_deinit(g_board.clk_595);
+		gpio_deinit(g_board.data_595);
+		gpio_deinit(g_board.latch_595);
 		ts_595_enabled = false;
 	}
 }
@@ -102,29 +103,34 @@ void ay595_reclock(void) {
 	wait_nops = 0;                       // send_to_595 recomputes on its next call
 	if (!ts_595_enabled) return;
 	const float div = clock_get_hz(clk_sys)/(4.0*1750000);
-	if (gpio_get_function(CLK_AY_PIN1) == GPIO_FUNC_PWM)
-		pwm_set_clkdiv(pwm_gpio_to_slice_num(CLK_AY_PIN1), div);
-	if (CLK_AY_PIN2 != 255 && gpio_get_function(CLK_AY_PIN2) == GPIO_FUNC_PWM)
-		pwm_set_clkdiv(pwm_gpio_to_slice_num(CLK_AY_PIN2), div);
+	if (gpio_get_function(g_board.clk_ay1) == GPIO_FUNC_PWM)
+		pwm_set_clkdiv(pwm_gpio_to_slice_num(g_board.clk_ay1), div);
+	if (g_board.clk_ay2 != 255 && gpio_get_function(g_board.clk_ay2) == GPIO_FUNC_PWM)
+		pwm_set_clkdiv(pwm_gpio_to_slice_num(g_board.clk_ay2), div);
 }
 
 void __not_in_flash_func(send_to_595)(uint16_t data) {
 	if (wait_nops == 0) {
      	wait_nops = clock_get_hz(clk_sys) / (_30MHZ * 5);
 	}
-	gpio_put(CLK_595_PIN, 0);
+	// The pins are g_board data now: read them once, outside the 16-bit loop.
+	// gpio_put is the RP2350 GPIO-coprocessor op (mcrr), which takes the pin in a
+	// register either way, so the loop body is what it was with compile-time pins.
+	// (Not sio_hw->gpio_set masks: the *_WS boards put the 595 on GPIO40-42.)
+	const uint clk = g_board.clk_595, dat = g_board.data_595, lat = g_board.latch_595;
+	gpio_put(clk, 0);
 	wait_to_adjust(wait_nops);
 	for(int i = 0; i < 16; ++i) { 
-		gpio_put(DATA_595_PIN, (0x8000 & data));
+		gpio_put(dat, (0x8000 & data));
 		data <<= 1;
-	    gpio_put(CLK_595_PIN, 1);
+	    gpio_put(clk, 1);
 		wait_to_adjust(wait_nops);
-	    gpio_put(CLK_595_PIN, 0);
+	    gpio_put(clk, 0);
 		wait_to_adjust(wait_nops);
 	}
-    gpio_put(LATCH_595_PIN, 1);
+    gpio_put(lat, 1);
 	wait_to_adjust(wait_nops);
-	gpio_put(LATCH_595_PIN, 0);
+	gpio_put(lat, 0);
 }
 
 uint16_t control_bits = 0;

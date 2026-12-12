@@ -1,4 +1,5 @@
 #include "graphics.h"
+#include "BoardDesc.h"
 #include <stdio.h>
 #include <string.h>
 #include "malloc.h"
@@ -1820,8 +1821,8 @@ static inline bool hdmi_init() {
 
 #if ZERO2
     // Настройка направлений пинов для state machines
-    pio_sm_set_consecutive_pindirs(PIO_VIDEO, SM_video, HDMI_BASE_PIN, 8, true);
-    pio_sm_set_consecutive_pindirs(PIO_VIDEO_ADDR, SM_conv, HDMI_BASE_PIN, 8, true);
+    pio_sm_set_consecutive_pindirs(PIO_VIDEO, SM_video, g_board.hdmi_base, 8, true);
+    pio_sm_set_consecutive_pindirs(PIO_VIDEO_ADDR, SM_conv, g_board.hdmi_base, 8, true);
 
     // clk pins are 38/39 on ZERO2 — shift in 64-bit (3u << 38 would be UB on a 32-bit int)
     uint64_t mask64 = ((uint64_t)3u << beginHDMI_PIN_clk);

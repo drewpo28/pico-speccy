@@ -1,4 +1,5 @@
 #include "hardware/sync.h"
+#include "BoardDesc.h"
 #include "sdcard.h"
 
 #include "pico.h"
@@ -255,7 +256,7 @@ static void pio_apply_mode(uint8_t mode)
                      8,                 /* 8 bits per SPI frame */
                      pio_div_fast,
                      0,                 /* cpol */
-                     SDCARD_PIN_SPI0_SCK, SDCARD_PIN_SPI0_MOSI, SDCARD_PIN_SPI0_MISO);
+                     g_board.sd_sck, g_board.sd_mosi, g_board.sd_miso);
     /* The output pads. At 42 MHz the slow-slew 4 mA default (what the default
      * program keeps) gave one bad byte in ~22 blocks on hs4 AND hs6 (two sample
      * points, 17.9 and 19.8 ns) and command CRC errors on hs5 (hw 2026-11-24,
@@ -263,10 +264,10 @@ static void pio_apply_mode(uint8_t mode)
      * sample point. A slow SCK edge reaches the card late, so its data comes out
      * late against our sample; a slow MOSI edge eats the card's 6 ns setup. */
     const int hs = mode != 0;
-    gpio_set_slew_rate(SDCARD_PIN_SPI0_SCK,  hs ? GPIO_SLEW_RATE_FAST : GPIO_SLEW_RATE_SLOW);
-    gpio_set_slew_rate(SDCARD_PIN_SPI0_MOSI, hs ? GPIO_SLEW_RATE_FAST : GPIO_SLEW_RATE_SLOW);
-    gpio_set_drive_strength(SDCARD_PIN_SPI0_SCK,  hs ? GPIO_DRIVE_STRENGTH_8MA : GPIO_DRIVE_STRENGTH_4MA);
-    gpio_set_drive_strength(SDCARD_PIN_SPI0_MOSI, hs ? GPIO_DRIVE_STRENGTH_8MA : GPIO_DRIVE_STRENGTH_4MA);
+    gpio_set_slew_rate(g_board.sd_sck,  hs ? GPIO_SLEW_RATE_FAST : GPIO_SLEW_RATE_SLOW);
+    gpio_set_slew_rate(g_board.sd_mosi, hs ? GPIO_SLEW_RATE_FAST : GPIO_SLEW_RATE_SLOW);
+    gpio_set_drive_strength(g_board.sd_sck,  hs ? GPIO_DRIVE_STRENGTH_8MA : GPIO_DRIVE_STRENGTH_4MA);
+    gpio_set_drive_strength(g_board.sd_mosi, hs ? GPIO_DRIVE_STRENGTH_8MA : GPIO_DRIVE_STRENGTH_4MA);
 }
 #endif
 
@@ -296,12 +297,12 @@ static void FCLK_FAST(void)
 
 static void CS_HIGH(void)
 {
-    cs_deselect(SDCARD_PIN_SPI0_CS);
+    cs_deselect(g_board.sd_cs);
 }
 
 static void CS_LOW(void)
 {
-    cs_select(SDCARD_PIN_SPI0_CS);
+    cs_select(g_board.sd_cs);
 }
 
 /* Initialize MMC interface */
@@ -311,33 +312,33 @@ void init_spi(void)
 	/* GPIO pin configuration */
 	/* pull up of MISO is MUST (10Kohm external pull up is recommended) */
 	/* Set drive strength and slew rate if needed to meet wire condition */
-	gpio_init(SDCARD_PIN_SPI0_SCK);
+	gpio_init(g_board.sd_sck);
 	//gpio_pull_up(SDCARD_PIN_SPI0_SCK);
 	//gpio_set_drive_strength(SDCARD_PIN_SPI0_SCK, PADS_BANK0_GPIO0_DRIVE_VALUE_4MA); // 2mA, 4mA (default), 8mA, 12mA
 	//gpio_set_slew_rate(SDCARD_PIN_SPI0_SCK, 0); // 0: SLOW (default), 1: FAST
 
-	gpio_init(SDCARD_PIN_SPI0_MISO);
-	gpio_pull_up(SDCARD_PIN_SPI0_MISO);
+	gpio_init(g_board.sd_miso);
+	gpio_pull_up(g_board.sd_miso);
 	//gpio_set_schmitt(SDCARD_PIN_SPI0_MISO, 1); // 0: Off, 1: On (default)
 
-	gpio_init(SDCARD_PIN_SPI0_MOSI);
-	gpio_pull_up(SDCARD_PIN_SPI0_MOSI);
+	gpio_init(g_board.sd_mosi);
+	gpio_pull_up(g_board.sd_mosi);
 	//gpio_set_drive_strength(SDCARD_PIN_SPI0_MOSI, PADS_BANK0_GPIO0_DRIVE_VALUE_4MA); // 2mA, 4mA (default), 8mA, 12mA
 	//gpio_set_slew_rate(SDCARD_PIN_SPI0_MOSI, 0); // 0: SLOW (default), 1: FAST
 
-	gpio_init(SDCARD_PIN_SPI0_CS);
+	gpio_init(g_board.sd_cs);
 	//gpio_pull_up(SDCARD_PIN_SPI0_CS);
 	//gpio_set_drive_strength(SDCARD_PIN_SPI0_CS, PADS_BANK0_GPIO0_DRIVE_VALUE_4MA); // 2mA, 4mA (default), 8mA, 12mA
 	//gpio_set_slew_rate(SDCARD_PIN_SPI0_CS, 0); // 0: SLOW (default), 1: FAST
-	gpio_set_dir(SDCARD_PIN_SPI0_CS, GPIO_OUT);
+	gpio_set_dir(g_board.sd_cs, GPIO_OUT);
 
 	/* chip _select invalid*/
 	CS_HIGH();
 
 #ifndef SDCARD_PIO
-	gpio_set_function(SDCARD_PIN_SPI0_SCK, GPIO_FUNC_SPI);
-	gpio_set_function(SDCARD_PIN_SPI0_MISO, GPIO_FUNC_SPI);
-	gpio_set_function(SDCARD_PIN_SPI0_MOSI, GPIO_FUNC_SPI);
+	gpio_set_function(g_board.sd_sck, GPIO_FUNC_SPI);
+	gpio_set_function(g_board.sd_miso, GPIO_FUNC_SPI);
+	gpio_set_function(g_board.sd_mosi, GPIO_FUNC_SPI);
 
 	spi_init(SDCARD_SPI_BUS, CLK_SLOW);
 
@@ -349,9 +350,9 @@ void init_spi(void)
 		SPI_MSB_FIRST /* order */
 	);
 #else
-    gpio_set_dir(SDCARD_PIN_SPI0_SCK, GPIO_OUT);
-    gpio_set_dir(SDCARD_PIN_SPI0_MISO, GPIO_OUT);
-    gpio_set_dir(SDCARD_PIN_SPI0_MOSI, GPIO_OUT);
+    gpio_set_dir(g_board.sd_sck, GPIO_OUT);
+    gpio_set_dir(g_board.sd_miso, GPIO_OUT);
+    gpio_set_dir(g_board.sd_mosi, GPIO_OUT);
 
 	// The PIO program and the state machine are claimed ONCE and kept: init_spi()
 	// runs again on every disk_initialize(), i.e. on every automount probe (~2 s
@@ -1026,7 +1027,7 @@ static volatile int sd_led_blink_enabled = 0;
 void sdcard_set_led_blink(int enable)
 {
 	sd_led_blink_enabled = enable ? 1 : 0;
-	if (!enable) gpio_put(PICO_DEFAULT_LED_PIN, 0);
+	if (!enable) gpio_put(g_board.led, 0);
 }
 
 static int sd_led_active_is_tagged(void)
@@ -1040,7 +1041,7 @@ static int sd_led_active_is_tagged(void)
 static inline void sd_led(int on)
 {
 	if (sd_led_blink_enabled && !sd_led_active_is_tagged())
-		gpio_put(PICO_DEFAULT_LED_PIN, on);
+		gpio_put(g_board.led, on);
 }
 #else
 void sdcard_set_led_blink(int enable) { (void)enable; }

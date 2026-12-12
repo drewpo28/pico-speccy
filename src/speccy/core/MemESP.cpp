@@ -34,6 +34,7 @@ visit https://zxespectrum.speccy.org/contacto
 */
 
 #include "speccy/machines/Next/NextReg.h"
+#include "drivers/board/BoardDesc.h"
 #include "MemESP.h"
 #include "app/Debug.h"
 #include "speccy/z80/z80.h"
@@ -298,14 +299,14 @@ uint8_t* mem_desc_t::to_vram(void) {
         _int->mem_type = PSRAM_SPI;
     } else {
         #if defined(PICO_DEFAULT_LED_PIN) && PICO_DEFAULT_LED_PIN != 255
-        gpio_put(PICO_DEFAULT_LED_PIN, true);
+        gpio_put(g_board.led, true);
         #endif
         UINT bw;
         FSIZE_t lba = ba;
         f_lseek(swapF(), lba);
         f_write(swapF(), res, MEM_PG_SZ, &bw);
         #if defined(PICO_DEFAULT_LED_PIN) && PICO_DEFAULT_LED_PIN != 255
-        gpio_put(PICO_DEFAULT_LED_PIN, false);
+        gpio_put(g_board.led, false);
         #endif
         _int->mem_type = SWAP;
     }
@@ -374,14 +375,14 @@ void mem_desc_t::_write(uint16_t addr, uint8_t v) {
         return;
     }
     #if defined(PICO_DEFAULT_LED_PIN) && PICO_DEFAULT_LED_PIN != 255
-    gpio_put(PICO_DEFAULT_LED_PIN, true);
+    gpio_put(g_board.led, true);
     #endif
     UINT br;
     FSIZE_t lba = ba;
     f_lseek(swapF(), lba + addr);
     f_write(swapF(), &v, 1, &br);
     #if defined(PICO_DEFAULT_LED_PIN) && PICO_DEFAULT_LED_PIN != 255
-    gpio_put(PICO_DEFAULT_LED_PIN, false);
+    gpio_put(g_board.led, false);
     #endif
 }
 void mem_desc_t::_sync(uint8_t bank) {
@@ -488,7 +489,7 @@ void mem_desc_t::from_file(FIL* f_in, size_t sz) {
     bool spi = !btr && psram_size() >= ba + MEM_PG_SZ;
     if (!spi && !btr) {
         #if defined(PICO_DEFAULT_LED_PIN) && PICO_DEFAULT_LED_PIN != 255
-        gpio_put(PICO_DEFAULT_LED_PIN, true);
+        gpio_put(g_board.led, true);
         #endif
         f_lseek(swapF(), ba);
     }
@@ -524,18 +525,18 @@ void mem_desc_t::from_file(FIL* f_in, size_t sz) {
     }
     vram_pg_set_valid(ba);
     #if defined(PICO_DEFAULT_LED_PIN) && PICO_DEFAULT_LED_PIN != 255
-    if (!spi && !btr) gpio_put(PICO_DEFAULT_LED_PIN, false);
+    if (!spi && !btr) gpio_put(g_board.led, false);
     #endif
 }
 void mem_desc_t::to_file(FIL* f_out, size_t sz) {
     #if defined(PICO_DEFAULT_LED_PIN) && PICO_DEFAULT_LED_PIN != 255
-    gpio_put(PICO_DEFAULT_LED_PIN, true);
+    gpio_put(g_board.led, true);
     #endif
     UINT br;
     if (_int->mem_type == POINTER) {
         f_write(f_out, direct(), sz, &br);
         #if defined(PICO_DEFAULT_LED_PIN) && PICO_DEFAULT_LED_PIN != 255
-        gpio_put(PICO_DEFAULT_LED_PIN, false);
+        gpio_put(g_board.led, false);
         #endif
         return;
     }
@@ -568,7 +569,7 @@ void mem_desc_t::to_file(FIL* f_out, size_t sz) {
         }
     }
     #if defined(PICO_DEFAULT_LED_PIN) && PICO_DEFAULT_LED_PIN != 255
-    gpio_put(PICO_DEFAULT_LED_PIN, false);
+    gpio_put(g_board.led, false);
     #endif
 }
 void mem_desc_t::read_chunk(uint32_t off, uint8_t* buf, uint32_t n) {

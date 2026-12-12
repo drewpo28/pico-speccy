@@ -8,6 +8,7 @@
 // Leaves reach the existing modal dialogs through UiActions.cpp.
 
 #include "speccy/devices/disk/PlusD.h"
+#include "drivers/board/BoardDesc.h"
 #include "speccy/devices/disk/Opus.h"
 #include "OSDNewMenu.h"
 
@@ -86,7 +87,7 @@ static bool p_player() { return FileUtils::fsMount && pp::available(); }
 #define NM_HAS_WAV_IN 1
 // ZiFi gets the pin when the user routes the ESP link over it (the WAV sampler
 // then skips its own init at boot) — the row is greyed rather than lying.
-static bool p_wavPinFree() { return !BoardPins::zifiOwnsPin(LOAD_WAV_PIO); }
+static bool p_wavPinFree() { return !BoardPins::zifiOwnsPin(g_board.load_wav); }
 #endif
 
 // ── option tables ──────────────────────────────────────────────────────────────

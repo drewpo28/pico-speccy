@@ -32,6 +32,7 @@ visit https://zxespectrum.speccy.org/contacto
 */
 
 #include "speccy/machines/Profi/Profi.h"
+#include "drivers/board/BoardDesc.h"
 #include "speccy/machines/Quorum.h"
 #include "speccy/machines/Hobbit.h"
 #include "speccy/machines/Sam/Sam.h"
@@ -1912,7 +1913,7 @@ void ESPectrum::setup() {
     Midi::enabled = Config::midi;
 #if defined(MIDI_TX_PIN)
     // Yield the MIDI TX pin to ZiFi when it owns it (boot-time, after Config).
-    if (BoardPins::zifiOwnsPin(MIDI_TX_PIN) || BoardPins::dbgUartOwnsPin(MIDI_TX_PIN)) Midi::enabled = 0;
+    if (BoardPins::zifiOwnsPin(g_board.midi_tx) || BoardPins::dbgUartOwnsPin(g_board.midi_tx)) Midi::enabled = 0;
 #endif
     if (Midi::enabled) {
         Debug::log2SD("setup: Midi::init mode=%d", (int)Midi::enabled);

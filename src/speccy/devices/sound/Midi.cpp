@@ -1,4 +1,5 @@
 #include "Midi.h"
+#include "drivers/board/BoardDesc.h"
 
 
 #include "app/Config.h"
@@ -9,20 +10,19 @@
 #include <hardware/uart.h>
 #include <hardware/gpio.h>
 
-#ifndef MIDI_TX_PIN
-#define MIDI_TX_PIN 4
-#endif
+// The pin is g_board.midi_tx (BoardDesc.h; 4 where the board defines no MIDI_TX_PIN,
+// the fallback this file used to carry).
 
 // Auto-select UART instance based on TX pin (funcsel 2)
 // UART0 TX: GPIO 0, 8, 16, 24, 32, 40
 // UART1 TX: GPIO 4, 12, 20, 28, 36, 44
 // Pattern: (pin / 4) % 2 → 0=UART0, 1=UART1
 // Note: only even GPIO can be TX; odd GPIO = RX
-#if ((MIDI_TX_PIN / 4) % 2 == 0)
-#define MIDI_UART uart0
-#else
-#define MIDI_UART uart1
-#endif
+// Forced inline: Midi::send/busy are RAM-resident and must not call into flash.
+static __force_inline uart_inst_t* midi_uart(void) {
+    return ((g_board.midi_tx / 4) % 2 == 0) ? uart0 : uart1;
+}
+#define MIDI_UART (midi_uart())
 
 #define MIDI_BAUD 31250
 
@@ -46,7 +46,7 @@ void Midi::init() {
     }
 
     uart_init(MIDI_UART, MIDI_BAUD);
-    gpio_set_function(MIDI_TX_PIN, UART_FUNCSEL_NUM(MIDI_UART, MIDI_TX_PIN));
+    gpio_set_function(g_board.midi_tx, UART_FUNCSEL_NUM(MIDI_UART, g_board.midi_tx));
     uart_set_format(MIDI_UART, 8, 1, UART_PARITY_NONE);
     uart_set_fifo_enabled(MIDI_UART, true);
 
@@ -58,7 +58,7 @@ void Midi::deinit() {
 
     if (!hw_initialized) return;
     uart_deinit(MIDI_UART);
-    gpio_deinit(MIDI_TX_PIN);
+    gpio_deinit(g_board.midi_tx);
     hw_initialized = false;
 }
 
