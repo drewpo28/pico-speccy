@@ -366,5 +366,8 @@ image runs on it too).
   (`board_choose_module`, parked across the reboot like `board_choose`); Hardware Info
   shows "W module" (which, and how: default / saved / radio probe / menu) and "Radio
   probe W/WS" (raw lo/hi reply words and the number of reads).
-- **Known gap**: the WS LED (GPIO23) is not driven: UVp2w compiles the LED code for the
-  radio's WL_GPIO0 (PICO_DEFAULT_LED_PIN=255), as the stock W needs.
+- **LED** (added the same day, hw-confirmed on WS 2026-12-12, owner): UVp2w is built with PICO_DEFAULT_LED_PIN=23,
+  which only compiles the LED code in; every use goes through `board_led_put()` /
+  `BOARD_LED_OK()` on `g_board.led`: GPIO23 on the Waveshare rows, none on the stock-W
+  rows (GP23 = WL_REG_ON there), whose LED stays the radio's WL_GPIO0. The boot blink in
+  main.cpp now uses `board_led_put` too. SRAM `end` +84 B.

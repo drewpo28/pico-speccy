@@ -81,9 +81,11 @@ IF(UNIVERSAL)
         BOARD_UNIVERSAL=1
     )
     if(UNIVERSAL_W)
-        # UVp2w: GP23/24/25/29 are the radio's; the LED is its WL_GPIO0 (W_LED_PIN).
+        # UVp2w: the LED code is compiled in (any value but 255 does that); the pin is
+        # g_board.led at runtime: GPIO23 (LED2) on the Waveshare module, none on the
+        # stock W, whose only LED is the radio's WL_GPIO0 (board_led_put skips it).
         target_compile_definitions(${PROJECT_NAME} PRIVATE
-            BOARD_UNIVERSAL_W=1 PICO_DEFAULT_LED_PIN=255
+            BOARD_UNIVERSAL_W=1 PICO_DEFAULT_LED_PIN=23
             # the radio pins are the module's: stock (board header) or Waveshare,
             # set at boot (WifiNet.cpp, cyw43_set_pins_wl)
             CYW43_PIN_WL_DYNAMIC=1)

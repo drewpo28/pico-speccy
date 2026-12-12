@@ -1873,7 +1873,7 @@ int main() {
     // Pimoroni Pico Plus 2 W (*_W, PICO_DEFAULT_LED_PIN=255) it is the board's
     // ONLY user LED, so this is the one time that LED ever lights.
     #if defined(PICO_DEFAULT_LED_PIN) && PICO_DEFAULT_LED_PIN != 255
-    #define W_BOOT_GPIO_LED(on) gpio_put(PICO_DEFAULT_LED_PIN, (on))
+    #define W_BOOT_GPIO_LED(on) board_led_put(on)   // g_board.led; none = skipped (UVp2w stock W)
     #else
     #define W_BOOT_GPIO_LED(on) ((void)0)
     #endif

@@ -121,7 +121,7 @@ difference the universal image must make at runtime. Details: docs/one-firmware-
 Rows = the *p2w pins (`BOARD_UNIVERSAL_W`: no LED/GP29 AY clock, no ZERO2), config dirs
 *p2w. Waveshare module (step 6b, same day; detection hw-confirmed on m2p2ws + DVp2ws 2026-12-12, WiFi/audio on UVp2w NOT hw-tested): found by a bit-banged CYW43 gSPI
 probe (0xFEEDBEAD on GP23-25/29, then GPIO36-39), kept in the board block rsvd[0]; rows
-`s_boards_ws`, dirs *p2ws, radio pins via CYW43_PIN_WL_DYNAMIC. WS LED (GPIO23) not driven. The universal tag is `UVp2` since the same day (was `uni`).
+`s_boards_ws`, dirs *p2ws, radio pins via CYW43_PIN_WL_DYNAMIC. WS LED (GPIO23) driven via g_board.led (PICO_DEFAULT_LED_PIN=23 only enables the code), hw-confirmed on WS 2026-12-12. The universal tag is `UVp2` since the same day (was `uni`).
 
 ## GPIO Map (all boards)
 
