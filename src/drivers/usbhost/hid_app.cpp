@@ -778,6 +778,39 @@ extern "C" void usb_kbd_resync_stats(unsigned *inst, unsigned *flags,
   if (demoted)  *demoted  = kbd_resync_demoted;
 }
 
+// ── Boot-key snapshot (the factory-reset / boot-game probe in ESPectrum::setup) ──
+// A boot keyboard reports only CHANGES, and its "last sent" state starts empty at
+// enumeration — but many keyboards still send nothing for a key that was already
+// held while they enumerated, so a key held from power-on never reached the probe
+// (owner report 2026-12-12). GET_REPORT returns the current state instead. Asked once,
+// on the first mounted boot-protocol keyboard interface; the reply only feeds the
+// probe (never prev_report: a device whose GET_REPORT is not a boot report must not
+// press keys, see the Rapoo note above), and the caller only believes a reply that
+// looks like a person holding exactly one key.
+static uint8_t kbd_boot_q_state = 0;   // 0 not asked, 1 in flight, 2 reply, 3 failed
+static uint8_t kbd_boot_q_daddr = 0, kbd_boot_q_inst = 0xFF;
+static uint8_t kbd_boot_q_buf[8];
+
+extern "C" int usb_kbd_boot_snapshot(uint8_t out[8]) {
+  if (kbd_boot_q_state == 2) { memcpy(out, kbd_boot_q_buf, 8); return 1; }
+  if (kbd_boot_q_state == 3) return -1;
+  if (kbd_boot_q_state == 1) return 0;
+  if (kbd_resync_busy) return 0;          // the one control-transfer buffer is in use
+  for (uint8_t i = 0; i < CFG_TUH_HID; i++) {
+    if (!hid_snap[i].mounted || hid_snap[i].itf_protocol != HID_ITF_PROTOCOL_KEYBOARD) continue;
+    memset(kbd_boot_q_buf, 0, sizeof(kbd_boot_q_buf));
+    if (!tuh_hid_get_report(hid_snap[i].dev_addr, i, 0, HID_REPORT_TYPE_INPUT,
+                            kbd_boot_q_buf, sizeof(kbd_boot_q_buf)))
+      return 0;                           // control pipe busy (enumeration): ask again
+    kbd_boot_q_daddr = hid_snap[i].dev_addr;
+    kbd_boot_q_inst  = i;
+    kbd_boot_q_state = 1;
+    kbd_resync_busy  = true;              // keeps kbd_resync_tick off the pipe meanwhile
+    return 0;
+  }
+  return 0;                               // no boot keyboard mounted (yet)
+}
+
 static void kbd_resync_tick(void) {
   kbd_health_log();
   if (kbd_resync_off || kbd_resync_busy) return;
@@ -825,6 +858,14 @@ void tuh_hid_get_report_complete_cb(uint8_t dev_addr, uint8_t idx, uint8_t repor
 {
   (void) report_id; (void) report_type;
   kbd_resync_busy = false;
+  if (kbd_boot_q_state == 1 && dev_addr == kbd_boot_q_daddr && idx == kbd_boot_q_inst) {
+    kbd_boot_q_state = (len >= sizeof(hid_keyboard_report_t)) ? 2 : 3;
+    Debug::log("HID kbd: boot snapshot len=%u %02X %02X %02X %02X %02X %02X %02X %02X",
+               (unsigned)len, kbd_boot_q_buf[0], kbd_boot_q_buf[1], kbd_boot_q_buf[2],
+               kbd_boot_q_buf[3], kbd_boot_q_buf[4], kbd_boot_q_buf[5], kbd_boot_q_buf[6],
+               kbd_boot_q_buf[7]);
+    return;
+  }
   const bool probing = kbd_resync_probing;
   kbd_resync_probing = false;
   // Only a reply from the interface we are currently asking may be interpreted: after

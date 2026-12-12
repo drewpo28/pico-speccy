@@ -200,7 +200,7 @@ a chip found on GPIO0 takes that pin from ZiFi and the UART console.
 - Non-blocking notifications: hotkey messages (Gigascreen, max speed, turbo, LEDs, Scroll Lock cursor-as-joystick, tape flashload, write-protect) appear as a short toast in the top border while the machine keeps running.
 - On-screen LED indicators: real-time overlay showing FDD activity, SD card, IDE/HDD, MIDI TX, tape, network (ZiFi TX/RX), and other port-driven hardware states, drawn as colour icons (Interface → LED indicators → Icons switches back to the classic glyphs) and lit only when a sector really moves; SD card and HDD / CD icons in the top-right corner (Interface → SD / HDD / CD icon, blue read / red write); an optional solid-background panel keeps them readable in modes with a thin or absent border (DS80, GMX 640x200, TS-Conf).
 - Volume boost: configurable audio amplification (0–64) in the Audio menu.
-- Factory reset: hold R at boot to wipe all settings and restore defaults — an on-screen prompt guides the hold window, works with PS/2 and USB keyboards (with confirmation prompt).
+- Factory reset: hold R or Del at boot to wipe all settings and restore defaults — an on-screen prompt guides the hold window, works with PS/2 and USB keyboards (also a key held before the keyboard came up); no confirmation, since the screen may be what is broken.
 - BMP screen capture to SD Card (thanks David Crespo 😉).
 
 ## Byte Emulation Details (https://zxbyte.org/)

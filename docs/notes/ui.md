@@ -805,6 +805,20 @@ settings.
   to `default.nvs` and had nothing left to point at. There is NO migration — a
   stale `default.nvs` on an old card is dead weight nothing reads and nothing
   deletes.
+- **Boot factory reset: R or Del, no confirmation (2026-12-12, hw-confirmed 2026-12-12 DVp2w).**
+  Del added as murm386 does; the Yes/No dialog dropped (owner: it is for the case
+  where the screen does not work, so a dialog nobody sees only makes it fail). A
+  1 s "settings cleared" notice, then `watchdog scratch[0] = 'FRST'` and the hard
+  reset; that boot skips the probe, so a key still held does not wipe + reboot in
+  a loop. The probe reads the PHYSICAL key state (`InputLogic::held(DEV_KBD,
+  usage)`), not `isVKDown` (game mode made S Joy Down). "Key held BEFORE the probe
+  does nothing" (owner report): a boot USB keyboard reports changes only, and a
+  key held while it enumerates often never produces an interrupt report. Once a
+  boot keyboard is mounted the probe now asks GET_REPORT once
+  (`usb_kbd_boot_snapshot`, hid_app.cpp) and accepts only a reply that looks like
+  one held key (modifier 0, keycode in slot 0, slots 1-5 empty) — junk GET_REPORT
+  replies (the Rapoo) must not wipe settings. The reply never enters prev_report.
+  UART: `HID kbd: boot snapshot len=..` shows what the device answered.
 - **`Config::save(path, profileName)`** derives its mkdir target from the path (it
   used to pick between two hardcoded directories) and **refuses the RAM fallback
   for a profile**: `nvs_ram_buf` is the session copy of storage.nvs, and dumping a

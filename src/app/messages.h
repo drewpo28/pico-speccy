@@ -94,11 +94,11 @@ visit https://zxespectrum.speccy.org/contacto
 
 #define OSD_DLG_SETJOYMAPDEFAULTS "Load joy type default map?"
 
-// Factory reset: hold R at boot → confirm → wipe storage.nvs → reboot to defaults.
-#define MSG_FACTORY_RESET_TITLE "Factory reset"
-#define MSG_FACTORY_RESET_Q "Reset all settings to defaults?"
+// Factory reset: hold R or Del at boot → wipe storage.nvs → reboot to defaults
+// (no confirmation: the screen it would show on may be the broken part).
+#define MSG_FACTORY_RESET_DONE "Factory reset: settings cleared, rebooting"
 // Guided boot prompt shown while the "hold R / hold S" boot window is open.
-#define MSG_FACTORY_RESET_HOLD "Hold R: Factory Reset\nHold S: Pico-Scwong"
+#define MSG_FACTORY_RESET_HOLD "Hold R or Del: Factory Reset\nHold S: Pico-Scwong"
 
 #define OSD_NOROMFILE_ERR "No custom ROM file found."
 

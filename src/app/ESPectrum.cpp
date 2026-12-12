@@ -165,7 +165,15 @@ extern "C" volatile bool profi_ds80_active;
 // specification ("C") is not permitted at block scope. ALL platforms — the
 // factory-reset probe uses it on KBDUSB builds too.
 extern "C" bool usb_keyboard_mounted(void);
+// GET_REPORT snapshot of the boot keyboard for the same probe: 0 pending, 1 out
+// filled, -1 the device refused (hid_app.cpp).
+extern "C" int usb_kbd_boot_snapshot(uint8_t out[8]);
 #endif
+// watchdog scratch[0] (free, see P3BOOT_SCRATCH): "the factory reset just wiped the
+// settings". The boot it reboots into skips the probe, so a key still held across
+// the reboot does not wipe and reboot again in a loop.
+#define FRESET_SCRATCH  0
+#define FRESET_TAG      0x46525354u   // 'FRST'
 
 //=======================================================================================
 // KEYBOARD
@@ -4799,8 +4807,10 @@ void ESPectrum::loop() {
   }
 
 
-  // Factory reset: hold R at boot -> confirm -> wipe storage.nvs -> reboot to
-  // compiled-in defaults. (That is all it takes now: Config::load() has no
+  // Factory reset: hold R or Del at boot -> wipe storage.nvs -> reboot to
+  // compiled-in defaults. NO confirmation (owner 2026-12-12): the factory reset
+  // exists for the case where the saved video mode gives no picture, and a dialog
+  // nobody can see is just a second way for it to fail. Del as in murm386. (That is all it takes now: Config::load() has no
   // fallback to suppress. The Hold-M twin that reverted to the user's saved
   // default.nvs went with the file itself — saved configs are named profiles
   // under Options now, and loading one needs a working screen anyway.)
@@ -4823,29 +4833,62 @@ void ESPectrum::loop() {
   // window belongs to power-on and F12, which go through the chip reset.
   if (board_warm_boot()) {
       Debug::log("factory-reset: skipped (warm restart)");
+  } else if (watchdog_hw->scratch[FRESET_SCRATCH] == FRESET_TAG) {
+      watchdog_hw->scratch[FRESET_SCRATCH] = 0;
+      Debug::log("factory-reset: done on the previous boot, probe skipped");
   } else {
       extern void repeat_me_for_input();
       auto Kbd = PS2Controller.keyboard();
 
-      // R/S state can't survive a reset (crt0 zeroes .bss, incl. the keyboard's
-      // "currently down" bitmap, on every boot) and PS/2 has no "what's held
-      // right now" query — only a fresh down-edge after this point sets it.
-      // So the window below is the only chance to catch it; keep it generous.
+      // The state of a key held BEFORE this point: crt0 zeroes .bss on every boot,
+      // so the key layer starts empty and learns a held key only from the device.
+      //  - PS/2 has no "what's held" query, but the keyboard's own typematic re-sends
+      //    the make code of a held key (and after its power-on BAT it reports a key
+      //    that is already down), so the window below catches it.
+      //  - USB: a boot keyboard reports CHANGES only, and many send nothing for a key
+      //    held while they enumerated: the interrupt pipe stays silent and the hold
+      //    was missed (owner 2026-12-12). So once one is mounted we also ask it for
+      //    its current state (GET_REPORT, usb_kbd_boot_snapshot).
+      // The held state is read on the PHYSICAL layer (InputLogic::held by HID usage),
+      // not as VKs: game mode turns S into Joy Down, CAPSLOCK turns R into r.
       const uint32_t FR_PROMPT_DELAY_US = 400000;   // fast key-hold skips the prompt
       const uint32_t FR_GRACE_US        = 1000000;   // poll this long once kbd is ready
       const uint32_t FR_MAX_US          = 3500000;   // hard cap if no keyboard appears
+      constexpr uint8_t U_R = 0x15, U_S = 0x16, U_DEL = 0x4C;   // HID usages
+      auto physHeld = [](uint8_t u) { return InputLogic::held(InputLogic::DEV_KBD, u); };
 
       uint32_t fr_t0 = time_us_32();
       uint32_t fr_ready_at = 0;        // elapsed us when the keyboard became available
       bool rHeld = false;
       bool sHeld = false;
       bool promptShown = false;
-      Debug::log("factory-reset: probing for held R/S (guided window)");
+#ifdef KBDUSB
+      bool snapDone = false;
+#endif
+      Debug::log("factory-reset: probing for held R/Del/S (guided window)");
       for (;;) {
           uint32_t el = (uint32_t)(time_us_32() - fr_t0);
           repeat_me_for_input();       // pump USB (tuh_task) + PS/2 at full speed
-          if (Kbd && (Kbd->isVKDown(fabgl::VK_R) || Kbd->isVKDown(fabgl::VK_r))) { rHeld = true; break; }
-          if (Kbd && (Kbd->isVKDown(fabgl::VK_S) || Kbd->isVKDown(fabgl::VK_s))) { sHeld = true; break; }
+          if (physHeld(U_R) || physHeld(U_DEL)) { rHeld = true; break; }
+          if (physHeld(U_S)) { sHeld = true; break; }
+#ifdef KBDUSB
+          if (!snapDone) {
+              uint8_t rep[8];
+              const int st = usb_kbd_boot_snapshot(rep);
+              if (st != 0) {
+                  snapDone = true;
+                  // Believe only what looks like a person holding ONE key: no
+                  // modifier, one keycode in the first slot. The reply never presses
+                  // anything elsewhere, but here it wipes the settings unasked, and a
+                  // device whose GET_REPORT is not a boot report answers junk
+                  // (hid_app.cpp, the Rapoo note).
+                  bool one = st > 0 && rep[0] == 0 && rep[2] != 0;
+                  for (int i = 3; i < 8 && one; i++) if (rep[i]) one = false;
+                  if (one && (rep[2] == U_R || rep[2] == U_DEL)) { rHeld = true; break; }
+                  if (one && rep[2] == U_S) { sHeld = true; break; }
+              }
+          }
+#endif
 
           if (!fr_ready_at) {
 #ifdef KBDUSB
@@ -4862,26 +4905,24 @@ void ESPectrum::loop() {
           }
 
           if (el >= FR_MAX_US) break;                             // no keyboard ever seen
-          if (fr_ready_at && (el - fr_ready_at) >= FR_GRACE_US) break;  // ready + grace, no R/S
+          if (fr_ready_at && (el - fr_ready_at) >= FR_GRACE_US) break;  // ready + grace, no key
           sleep_ms(2);
       }
       if (rHeld) {
-          Debug::log("factory-reset: R held -> confirm");
-          if (OSD::msgDialog(MSG_FACTORY_RESET_TITLE,
-                             MSG_FACTORY_RESET_Q) == DLG_YES) {
-              bool ok = false;
-              if (FileUtils::fsMount) ok = (f_unlink(STORAGE_NVS) == FR_OK);
-              Debug::log("factory-reset: unlink %s -> reboot", ok ? "OK" : "FAIL");
-              OSD::esp_hard_reset();   // never returns; Config::load() then uses compiled defaults
-          }
-          Debug::log("factory-reset: declined");
+          bool ok = false;
+          if (FileUtils::fsMount) ok = (f_unlink(STORAGE_NVS) == FR_OK);
+          Debug::log("factory-reset: R/Del held -> unlink %s -> reboot", ok ? "OK" : "FAIL");
+          OSD::osdCenteredMsg(MSG_FACTORY_RESET_DONE, LEVEL_WARN, 0);
+          sleep_ms(1000);              // readable if the screen works; costs nothing if not
+          watchdog_hw->scratch[FRESET_SCRATCH] = FRESET_TAG;
+          OSD::esp_hard_reset();       // never returns; Config::load() then uses compiled defaults
       } else if (sHeld) {
           // The built-in game, before the emulation loop ever runs. Blocks
           // until the player leaves it, then boot continues normally.
           Debug::log("boot-game: S held -> Pico-Scwong");
           nm::gameScwongStandalone();
       } else {
-          Debug::log("factory-reset: no R/S (continue)");
+          Debug::log("factory-reset: no R/Del/S (continue)");
       }
   }
 
