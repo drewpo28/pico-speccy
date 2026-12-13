@@ -75,6 +75,11 @@ checked against pico-amiga too: its images link, its heap holds, its `smoke.sh` 
   - LUT: the pair entries with the odd column's colour;
   - VGA: a second pair table, phase A / B;
   - HSTX: the line builder alternating two palettes.
+  - As done: `pal_odd` is the odd columns' palette (pitch 2, levels 4..6); with
+    `FRANK_LINE_GRILLE4` three palettes for columns 1, 2, 3 of each four (pitch 4,
+    levels 1..3). Only PAL8 / PAL4 lines; the LUT on x2 / x4; not on VGA PWM, TV or
+    TFT. Colours are RGB444 (pico-speccy's 888 taps lose precision; its DC balancing
+    is the LUT's pair encoder). A build flag, `FRANK_VIDEO_GRILLE=1`.
   - The colour half stays the project's, in the palette.
 - **Check:** MURR's host tests; examples/video builds the new calls; pico-amiga
   unchanged.
@@ -172,5 +177,5 @@ Each driver is one commit, its check on the host and in the build:
 
 | Step | State |
 |---|---|
-| 7.1 | in progress |
+| 7.1 | code done in MURR `video-v2` 0a6b18d (2026-12-14), NOT hw-tested: 630 MHz rows, `frank_video_set_clock_drive`, the grille as `pal_odd` + `FRANK_LINE_GRILLE4` behind `FRANK_VIDEO_GRILLE=1` (pico-speccy must set it; its palettes per column are the firmware's, RGB444) |
 | 7.2 – 7.8 | not started |
