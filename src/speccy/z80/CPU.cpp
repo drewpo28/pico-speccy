@@ -64,6 +64,7 @@ visit https://zxespectrum.speccy.org/contacto
 #include "speccy/machines/Atm.h"        // g_atm_ro (ATM-Turbo ROM windows) + Atm::reset/intEnabled
 #include "speccy/machines/EvoBase.h"    // ZX-Evo font RAM, INT ack
 #include "speccy/machines/Leningrad.h"  // Leningrad-1/-2 frame INT, /WAIT alignment
+#include "speccy/machines/Scorpion.h"   // Scorpion::m1Phase (Yellow even-M1)
 #include "speccy/machines/Quorum.h"     // Quorum 64 frame INT, window 0
 #include "speccy/machines/Hobbit.h"     // PK Hobbit: windows 0/1, opcode-fetch hook
 #include "speccy/machines/Profi/Profi.h" // Profi::ds80Clock (DS80 frame length)
@@ -148,6 +149,7 @@ bool Z80Ops::is1024 = false;
 bool Z80Ops::isProfi = false;
 bool Z80Ops::isScorpion = false;
 bool g_scorp_even_m1 = false;
+uint8_t g_m1_wait = 0;
 uint8_t g_len_m1 = 0, g_len_rd = 0, g_len_fe = 0, g_len_kemp_hi = 0, g_len_kbmask = 0xFF;
 bool g_len_wrap = false;
 bool g_scorp_gmx = false;
@@ -176,6 +178,12 @@ bool Z80Ops::isEnt = false;
 bool Z80Ops::isElm = false;
 #endif
 bool Z80Ops::idleHook = false;
+
+// g_m1_wait (CPU.h) from the machines' own M1 /WAIT phases; at most one is non-zero.
+// Called after Leningrad::apply (reset + every clock change).
+static void m1WaitRecalc() {
+    g_m1_wait = g_len_m1 ? g_len_m1 : Scorpion::m1Phase();
+}
 
 void CPU::updateStatesInFrame() {
     Z80Ops::isALF = (Config::arch == A_ALF);
@@ -264,7 +272,9 @@ void CPU::updateStatesInFrame() {
                             ? TSTATES_PER_FRAME_SCORPION_GR
                             : TSTATES_PER_FRAME_SCORPION;
         IntStart = INT_START_SCORPION;
-        IntEnd = isKayRomset(Config::romSetScorp) ? INT_END_KAY : INT_END_SCORPION;
+        IntEnd = isKayRomset(Config::romSetScorp) ? INT_END_KAY
+               : isScorpYellowTiming(Config::romSetScorp) ? INT_END_SCORPION
+               : INT_END_SCORPION_GR;   // 9 us digital pulse (CPU.h)
         if (isScorpEvoRomset(Config::romSetScorp)) {   // ScorpEvo: the ZX-Evo Pentagon raster
             statesInFrame = TSTATES_PER_FRAME_PENTAGON;
             IntStart = INT_START_PENTAGON;
@@ -315,6 +325,7 @@ void CPU::updateStatesInFrame() {
     // the Pentagon IntStart/IntEnd just set above with the guest's position.
     if (Z80Ops::isTsconf) TsConf::frameIntRecalc();
     Leningrad::apply();       // its /WAIT alignment is off under turbo
+    m1WaitRecalc();
     TsConf::memcycRecalc();   // the 14 MHz wait-state gate follows EVERY clock change (Alt+F2 too), 0 off TS-Conf
 }
 
@@ -550,6 +561,7 @@ void CPU::reset() {
     }
 
     Leningrad::apply();
+    m1WaitRecalc();
     // +2A/+3: MREQ-only contention (MemESP.h busContended); the ULA port joins it in
     // ulaIoContendRecalc.
     MemESP::busContended = Z80Ops::isP3 ? MemESP::noBusContention : MemESP::ramContended;
@@ -1662,13 +1674,9 @@ IRAM_ATTR uint8_t Z80Ops::fetchOpcode() {
         C16_FE(pc);
         return MemESP::ramCurrent[pg][pc & 0x1fff];
     }
-    // Scorpion Yellow-PCB even-M1 (see the g_scorp_even_m1 note in CPU.h): an M1
-    // cycle fetching from 0x4000+ that would start on an odd T-state gets one
-    // wait T first. Draw(1) so the renderer accounts the extra tact too.
-    if (g_scorp_even_m1 && (pc & 0xC000) && (CPU::tstates & 1))
-        VIDEO::Draw(1, false);
-    // Leningrad /WAIT (Leningrad.h): same shape, its own phase.
-    if (__builtin_expect(g_len_m1 != 0, 0) && (pc & 0xC000) && (CPU::tstates & 1) == (uint32_t)(g_len_m1 - 1))
+    // M1 /WAIT alignment (CPU.h g_m1_wait: Leningrad, Scorpion Yellow even-M1).
+    // Draw(1) so the renderer accounts it.
+    if (__builtin_expect(g_m1_wait != 0, 0) && (pc & 0xC000) && (CPU::tstates & 1) == (uint32_t)(g_m1_wait - 1))
         VIDEO::Draw(1, false);
     // The M1 half of the same tap (ZXMAK2 and MAME both hook fetch and read).
     // ProfROM uses it for cross-plane jumps — plane 1 bank 3 does JP #010E at

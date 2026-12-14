@@ -27,6 +27,9 @@ uint8_t turboPlusRead(uint16_t address);
 // ── .pss snapshot (src/speccy/core/Pss.cpp) ─────────────────────────────────
 // RAM pages the running romset has: 16 (ZS-256, KAY-256), 64 (ZS-1024, ProfROM,
 // ScorpEvo, KAY-1024/2010), 128 (GMX, Phoenix).
+// The M1 /WAIT phase for CPU::m1WaitRecalc (0 = none; Yellow even-M1 = 2).
+uint8_t m1Phase();
+
 uint32_t ramPages();
 // The family's own latches (KAY 7FFD D7, the GMX register file, the ProfROM plane,
 // SMUC SYS/FDD) as the PSSC block; returns the byte count (<= SNAP_MAX).
