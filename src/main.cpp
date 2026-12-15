@@ -956,8 +956,8 @@ extern char __StackTop;
 extern char __StackOneBottom;
 extern char __StackOneTop;
 
-// ── Crash -> reboot in 10 s -> a notice after the restart (2026-12-15) ───────
-// The first fault records what happened here and reboots the chip 10 s later (the
+// ── Crash -> reboot -> a notice after the restart (2026-12-15) ───────────────
+// The first fault records what happened here and reboots the chip at once (the
 // UART lines go out meanwhile); the next boot queues a boot notice from it. The record
 // lives in .uninitialized_data like BoardSelect's s_pending: crt0 leaves it alone and
 // a watchdog reset keeps SRAM, so `count` counts the crashes since power-on (POR
@@ -1012,7 +1012,7 @@ static void crash_boot_report() {
 // Fault side: always reboots. Not gated on DHCSR.C_DEBUGEN: it stays set after any SWD
 // session (OpenOCD flashing) until power-off, and with it the first hw test never
 // rebooted (2026-12-15: Crash test hung). A real debug session halts the core within the
-// 10 s, and a halted core pauses the watchdog (pause_on_debug).
+// 3 s fallback, and a halted core pauses the watchdog (pause_on_debug).
 
 static void crash_record(uint32_t kind, uint32_t pc, uint32_t lr, uint32_t cfsr, uint32_t core,
                          const char* msg) {
@@ -1025,14 +1025,13 @@ static void crash_record(uint32_t kind, uint32_t pc, uint32_t lr, uint32_t cfsr,
     s_crash.check = crash_check(s_crash);
 }
 
-// Wait 10 s, then the reboot OSD::esp_hard_reset's tail does: clock back to 150 MHz
+// The reboot OSD::esp_hard_reset's tail does: clock back to 150 MHz
 // and the regulator to 1.10 V first (a watchdog reset keeps the overclock voltage and
-// one m1p2 never came back from that), then the watchdog. The caller armed a 12 s
+// one m1p2 never came back from that), then the watchdog. No wait before it: fault_log
+// is synchronous, the dump is out on the UART already (a 10 s wait was dropped on the
+// owner's call, 2026-12-15: nothing to wait for). The caller armed a 3 s
 // watchdog first: if anything here faults again (lockup) or hangs, the chip still resets.
-static void __attribute__((noreturn)) crash_reboot_in_10s(const char* who) {
-    Debug::fault_log("%s: rebooting in 10 s", who);
-    const uint64_t t0 = time_us_64();
-    while (time_us_64() - t0 < 10000000ull) { }
+static void __attribute__((noreturn)) crash_reboot(const char* who) {
     Debug::fault_log("%s: rebooting now", who);
     const uint64_t t1 = time_us_64();
     while (time_us_64() - t1 < 20000ull) { }   // let the UART FIFO drain
@@ -1051,11 +1050,11 @@ static void __attribute__((noreturn)) crash_reboot_in_10s(const char* who) {
 // memory", SDK asserts, hard_assert. The SDK's stock panic printed through stdio (the
 // print mutex; a panic on the other core could deadlock it) and then stopped on bkpt:
 // a hung board. Now: the message through fault_log (static per-core buffer, no heap),
-// recorded, reboot in 10 s, notice after the restart.
+// recorded, reboot, notice after the restart.
 extern "C" void __printflike(1, 0) crash_panic(const char* fmt, ...) {
     static volatile int entered = 0;
     if (entered++) { while (true) { } }       // a panic inside the panic path: wait for the watchdog
-    watchdog_enable(12000, true);
+    watchdog_enable(3000, true);
     const uint32_t core = *(volatile uint32_t*)0xD0000000u;
     static char text[96];
     text[0] = 0;
@@ -1068,7 +1067,7 @@ extern "C" void __printflike(1, 0) crash_panic(const char* fmt, ...) {
     }
     Debug::fault_log("*** PANIC *** core%u: %s", (unsigned)core, text);
     crash_record(1, 0, 0, 0, core, text);
-    crash_reboot_in_10s("PANIC");
+    crash_reboot("PANIC");
 }
 
 // C linkage so the naked-asm `b sigbus_handler` resolves without mangling.
@@ -1076,9 +1075,9 @@ extern "C" void sigbus_handler(uint32_t *frame, uint32_t exc_return, const uint3
     static int count = 0;
     if (++count > 3) return;
     // The first fault owns the reboot. Armed before the logging below: a fault
-    // inside it (a lockup) is then still a reset, 12 s later.
+    // inside it (a lockup) is then still a reset, 3 s later.
     const bool reboot = count == 1;
-    if (reboot) watchdog_enable(12000, true);
+    if (reboot) watchdog_enable(3000, true);
     // Exception frame: [0]=r0 [1]=r1 [2]=r2 [3]=r3 [4]=r12 [5]=LR [6]=PC [7]=xPSR.
     // LR = the return address of the function that faulted (addr2line that).
     // `frame` ~= the SP at fault time; ovf = SP below this core's stack bottom.
@@ -1170,7 +1169,7 @@ extern "C" void sigbus_handler(uint32_t *frame, uint32_t exc_return, const uint3
     }
     if (reboot) {
         crash_record(0, pc, lr, cfsr, core, nullptr);
-        crash_reboot_in_10s("SIGBUS");
+        crash_reboot("SIGBUS");
     }
 }
 // Naked trampoline: pass the stacked exception frame to sigbus_handler.

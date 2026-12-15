@@ -489,7 +489,7 @@
 #define TXT_DBG_FOLDERS     "Config folders"
 #define TXT_DBG_CRASH       "Crash test"
 #define TXT_DBG_PANIC       "Panic test"
-#define TXT_DLG_CRASH       "Crash now? Reboot in 10 s"
+#define TXT_DLG_CRASH       "Crash now? The board reboots"
 #define TXT_DBG_FOLDERS_BAR "Open folder"
 #define TXT_DBG_FOLDERS_CFG "Settings, saved configs, logs"
 #define TXT_DBG_FOLDERS_USR "Screenshots and snapshots"

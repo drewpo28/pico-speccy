@@ -1115,7 +1115,7 @@ off with a boot notice, `testPins` skips it, `kbd_want_pin` moves the PS/2 pair 
 candidate stops for the probe and restarts only if the pin stayed free. A warm reboot
 reuses the saved pin only when a chip was found (`butter_size > 0`).
 
-## Fault -> reboot in 10 s -> notice after the restart (2026-12-15, hw-confirmed 2026-12-15 by the owner on UVp2w, crashboot3)
+## Fault -> reboot -> notice after the restart (2026-12-15, hw-confirmed 2026-12-15 by the owner on UVp2w, crashboot3)
 
 `sigbus_handler` (main.cpp, the HardFault handler) used to return after its dump, re-fault
 twice and then return for good: a hung board until the power was pulled. Now the first fault arms a 12 s watchdog at once (a fault inside the
@@ -1138,3 +1138,8 @@ the first version skipped the reboot when DHCSR.C_DEBUGEN was set, but that bit 
 any SWD session (OpenOCD flashing) until power-off, so it was set on the owner's board. Removed;
 a real debug session halts the core within the 10 s and a halted core pauses the watchdog.
 Test build `debug/UVp2w-crashboot3-1.1.6`: hw-confirmed 2026-12-15 (owner: "works").
+**No wait (owner's call, same day):** the 10 s wait is gone: fault_log is synchronous, so
+the dump is out before the reboot starts. Fallback watchdog 12 -> 3 s (a full 4 KB UART ring
+drains in ~0.35 s, the dump ~0.2 s). Boot notices stay 5 s (was 4 s) so a crash notice can be
+read. `crash_reboot_in_10s` -> `crash_reboot`. Test build `debug/UVp2w-crashboot4-1.1.6`: hw-confirmed
+2026-12-15 (owner, UVp2w).

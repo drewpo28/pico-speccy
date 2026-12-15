@@ -3648,7 +3648,7 @@ void OSD::flushBootNotices() {
     if (s_bootNoticesShown) return;
     s_bootNoticesShown = true;
     if (!s_bootNotices[0]) return;
-    osdCenteredMsg(s_bootNotices, LEVEL_WARN, 4000);
+    osdCenteredMsg(s_bootNotices, LEVEL_WARN, 5000);   // 5 s: a crash notice wants reading
 }
 
 // C-linkage forward for modules that do not include OSDMain.h (GS.cpp).

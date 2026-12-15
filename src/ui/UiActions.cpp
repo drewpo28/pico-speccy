@@ -1701,8 +1701,8 @@ void act_resetHard() {
 }
 
 // Debug > Crash test: a real fault on core0 (an undefined instruction), to check the
-// fault path end to end: the SIGBUS dump on the UART, the reboot 10 s later and the
-// "Restarted after a crash" notice on the next boot (main.cpp, crash_reboot_in_10s).
+// fault path end to end: the SIGBUS dump on the UART, the reboot and the
+// "Restarted after a crash" notice on the next boot (main.cpp, crash_reboot).
 void act_debugCrash() {
     if (!confirm(TXT_DLG_CRASH)) return;
     Debug::log("Debug > Crash test: udf on core0");
