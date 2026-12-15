@@ -1720,6 +1720,23 @@ its new value); a mismatch = full redraw, counted: `[DS80] stats box redrawn N t
 frames` (host: 1 = the activation clear). Test build `debug/DVp2w-ds80st3-1.1.4` (build Nov 30 11:40:17).
 hw (owner, DVp2w, prof_v11fin + F8): stable; the log has no `stats box redrawn` line.
 
+### DS80 F9/F10 volume box flickered at 59 Hz: it was not carved (2026-12-15, NOT hw-tested)
+
+Owner video (Karabas/Profi DS80, 1024x768 @59 = CPU 540, V-Sync off; at 50 Hz fine): the VOL
+box now and then shows the paper under it for one frame (the phone's rolling shutter makes it
+look like a horizontal cut). The volume box was left out of every DS80 carve
+(`(OSD & 0x03) && !(OSD & 0x04)` in the content renderer's `skip_stats_row`,
+`ds80_osd_carve`, `osdBoxCarved`) and instead `ESPectrum::loop` called `drawVolumeBox()`
+every frame. The renderer overwrote it each frame; at 50 Hz with V-Sync the scan never
+reached those rows between that write and the repaint. At 59 Hz, with V-Sync off, the scan
+drifts against the frame, so some frames showed the paper.
+Fix: all three carves take `(OSD & 0x07) != 0`, as the non-DS80 modes do; the per-frame
+`drawVolumeBox()` is gone and `keepStatsDS80` keeps either box (the shared `statsSnap`
+copy, `s_snapIsVol` says which box it holds, so the stats box comes back in full when the
+volume box times out over it). Host (640x480 DS80, Profi boot menu): box intact in every
+3rd frame from the press to the timeout, rect identical to the pre-press frame afterwards;
+F8 then F9: stats -> VOL -> stats, one `stats box redrawn` (the switch back).
+
 ### DS80 + HDMI audio: dots on odd pixels = the pair-slot diet; table by colour (2026-11-28, hw-confirmed DVp2w 2026-11-29 on ds80pair2)
 
 Owner (profi515v5, DVp2w, HDMI audio): dotted light areas on monitor AND capture. The board's

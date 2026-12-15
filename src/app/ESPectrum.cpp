@@ -5947,13 +5947,12 @@ void ESPectrum::loop() {
     // renderers carve its rect (Update_Border_DS80, the content renderer), but a DS80
     // (re)activation clears the fb: keepStatsDS80 redraws it only when the rect no
     // longer holds what drawStats left there (see OSDMain.cpp).
-    if (profi_ds80_active && (VIDEO::OSD & 0x03) && (VIDEO::OSD & 0x04) == 0 && !CPU::paused)
+    // The F9/F10 volume box (OSD bit 0x04) is carved the same way now and kept by
+    // the same check; it used to be repainted every frame here, and with the scan
+    // not locked to the frame (1024x768 @59, V-Sync off) the scan caught the rows
+    // between the content write and the repaint: the box flickered (2026-12-15).
+    if (profi_ds80_active && (VIDEO::OSD & 0x07) && ((VIDEO::OSD & 0x04) || !CPU::paused))
       OSD::keepStatsDS80();
-    // Same flicker as above, but for the F9/F10 volume box (OSD bit 0x04):
-    // it's only (re)drawn on key-press/timeout, so DS80's per-frame repaint
-    // erases it after a single frame. Keep it pinned while it's showing.
-    if (profi_ds80_active && (VIDEO::OSD & 0x04))
-      OSD::drawVolumeBox();
     // Flashing flag change (disabled when ULA+ palette is active)
     if (!(VIDEO::flash_ctr++ & 0x0f) && !VIDEO::ulaplus_enabled)
       VIDEO::flashing ^= 0x80;
