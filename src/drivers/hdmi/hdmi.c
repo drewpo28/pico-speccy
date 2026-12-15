@@ -2889,10 +2889,13 @@ void hdmi_set_profi_ds80_mode(bool active,
         //
         // [pg][p]: pg 0 = page A (mask taps 0/1), pg 1 = page B (taps 2/3).
         // ink takes the pair's LEFT tap, paper the RIGHT one.
-        uint R_ink[2][16], G_ink[2][16], B_ink[2][16];
-        int disp_R[2][16], disp_G[2][16], disp_B[2][16];
-        uint R_pap[2][16], G_pap[2][16], B_pap[2][16];
-        int disp_R_p[2][16], disp_G_p[2][16], disp_B_p[2][16];
+        // Narrow types on purpose (10-bit symbols, disparity -10..+10): with uint/int
+        // and the bool tables this was a 2.3 KB frame, and it runs at the bottom of a
+        // .pss load from the menu (STKOF on core0, hw 2026-12-15).
+        uint16_t R_ink[2][16], G_ink[2][16], B_ink[2][16];
+        int8_t disp_R[2][16], disp_G[2][16], disp_B[2][16];
+        uint16_t R_pap[2][16], G_pap[2][16], B_pap[2][16];
+        int8_t disp_R_p[2][16], disp_G_p[2][16], disp_B_p[2][16];
         hdmi_word_t tmds16_pg[2][16];
         for (int p = 0; p < 16; p++) {
             // Conditioned like every other colour entering the TMDS path — this also
@@ -2933,16 +2936,16 @@ void hdmi_set_profi_ds80_mode(bool active,
         // ensures the canonical paper=0 TMDS value is NOT overwritten by paper=8.
         // ink=8 has independent slots (different from ink=0) so palette[8] renders
         // independently; changing palette[8] cannot corrupt black-ink pixels.
-        bool written[256] = {};
+        uint32_t written[8];                      // bit per slot
         for (int pg = 0; pg < 2; pg++) {
             hdmi_word_t *ccp = pg ? HDMI_PAGE_B : HDMI_PAGE_A;
-            for (int i = 0; i < 256; i++) written[i] = false;
+            memset(written, 0, sizeof(written));
             for (int ink = 0; ink < 16; ink++) {
                 for (int paper = 0; paper < 16; paper++) {
                     uint8_t slot = pair_lut[ink * 16 + paper];
                     // pair_lut guarantees slot is never in sync/border range
-                    if (!written[slot]) {
-                        written[slot] = true;
+                    if (!(written[slot >> 5] & (1u << (slot & 31)))) {
+                        written[slot >> 5] |= 1u << (slot & 31);
                         ccp[HDMI_SLOT_IX(slot, 0)] = tmds16_pg[pg][ink];
                         // Per-channel complement: flip data bits 0-7 when same-sign disparity.
                         uint R_p = R_pap[pg][paper] ^ ((disp_R[pg][ink] * disp_R_p[pg][paper] >= 0) ? 0xFF : 0);
@@ -2975,15 +2978,15 @@ void hdmi_set_profi_ds80_mode(bool active,
         }
         if (hdmi_pair_solid) {
             uint8_t solid[16];
-            bool seen[256];
+            uint32_t seen[8];                     // bit per slot
             for (int c = 0; c < 16; c++) solid[c] = pair_lut[c * 17];
             for (int pass = 0; pass < 2; pass++) {   // 0: find the solids, 1: fill
                 memset(seen, 0, sizeof(seen));
                 for (int ink = 0; ink < 16; ink++)
                     for (int paper = 0; paper < 16; paper++) {
                         const uint8_t slot = pair_lut[ink * 16 + paper];
-                        if (seen[slot]) continue;
-                        seen[slot] = true;
+                        if (seen[slot >> 5] & (1u << (slot & 31))) continue;
+                        seen[slot >> 5] |= 1u << (slot & 31);
                         if (pass == 0) { if (ink == paper) solid[ink] = slot; }
                         else hdmi_pair_solid[slot] = (uint16_t)(solid[ink] | solid[paper] << 8);
                     }

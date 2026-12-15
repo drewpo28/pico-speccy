@@ -1833,6 +1833,27 @@ lossless 250-slot table: static 13690 px off, lossy 1012 px off (neighbour shade
 stripes. Also covers 16 distinct colours without HDMI audio (240 > 234: 6 pairs, was the
 paper-8 -> 0 merge). Cost: .bss +66 B, ds80PairPrepare frame 2980 -> 3172 B, all flash.
 Test build `debug/DVp2w-ds80lossy-1.1.4` (build Dec 1 11:50:24). NOT hw-tested.
+**That 3172 B frame overflowed core0 (2026-12-15):** a Pent1024 .pss loaded from the menu
+over a Karabas DS80 screen reached `profi_ds80_driver_set(true, ...)` with ~6.3 KB of the 8 KB
+stack used; `subw sp, #0xc64` in the prologue hit MSPLIM (SIGBUS CFSR=00100000 STKOF, PC in
+ds80PairPrepare, right after `[PAL] UI palette installed`). The prologue runs on EVERY
+active push, so any deep caller died. Fix: all tables of one push (old/t/seen remap,
+safe/diag/to/off, lossy st/key) are one heap `Ds80PairScratch` (`ScopedHeap`, ~3 KB, freed
+on return; no heap = table kept, one log line); `safe[]` is uint8_t, `ds80AwareCurrent`
+only counts slots (null safe), `init_profi_pair_lookup` / `ds80AwareBuild` /
+`ds80AwareLossy` noinline. Peak on the path ~460 B (driver_set 176 + build 192 + lossy 88).
+RAM: +1 B .bss, no RAM code moved. Test build `debug/UVp2w-ds80stk-1.1.6`: hw 2026-12-15 the
+same load then died one level down, in `hdmi_set_profi_ds80_mode_P` (2348 B frame). The real
+eater was `Pss::load`: a 3084 B frame (every record buffer on the stack) reserved at entry and
+live through `Config::requestMachine`. Its record buffers + page bitmap are now one heap
+`Recs` block taken at pass 2 (after the machine switch; no heap = "PSS: not enough memory");
+frame 1124 B. HDMI PIO driver tables narrowed (uint16 symbols, int8 disparity, bitmask
+written/seen): 940 B. The SIGBUS handler now also prints `SIGBUS ret:` lines: every word up to
+the stack top that looks like a Thumb return address (flash .text or RAM .data code), so a
+stack overflow names its deep callers. Test build `debug/UVp2w-pssstk-1.1.6`: hw-confirmed
+2026-12-15 (owner, UVp2w: persist15.pss = TheLink+Dragon P1024 + NeoGS loads from Karabas, no SIGBUS).
+Frame list for the next hunt: `objdump -d` + awk on `sub sp` in the first prologue lines
+(top 2026-12-15: Tape::inflateCSW 2756, HttpsGet::get 2548, td0_unpack 2084, CaptureToBmp 1788).
 Level scale (owner's call, same day): `profi_color_to_rgb888` was {0,43,85,128,170,213,255,255}
 (6 and 7 one colour, so the default palette read AA/FF); the RTL DAC is linear (video.vhd
 VIDEO_R/G/B = the palette bits), now n*255/7 = {0,36,73,109,146,182,219,255}. Guest-written

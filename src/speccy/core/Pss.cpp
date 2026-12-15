@@ -1248,7 +1248,24 @@ bool load(const string& path) {
     applyLiveMedia(lines);
     ESPectrum::resetForLoad();
 
-    // Pass 2: the state, small blocks kept until every page is in.
+    // Pass 2: the state, small blocks kept until every page is in. The record buffers
+    // are one heap block, taken only now: on the stack they made this a 3 KB frame,
+    // reserved at entry and live through requestMachine's machine switch above, and a
+    // Pent1024 .pss loaded over a Karabas DS80 screen ran core0 into MSPLIM in the DS80
+    // palette push below it (hw 2026-12-15, STKOF twice: ds80PairPrepare, then
+    // hdmi_set_profi_ds80_mode).
+    struct Recs {
+        uint32_t loaded[MAX_PAGES / 32];   // bit per page index
+        uint8_t sc[Scorpion::SNAP_MAX], pr[Profi::SNAP_MAX], atm[Atm::SNAP_MAX], tsr[TsConf::SNAP_MAX];
+        uint8_t sam[Sam::SNAP_MAX], ep[Ep::SNAP_MAX], qu[Quorum::SNAP_MAX], hb[Hobbit::SNAP_MAX];
+        uint8_t up[UPD_SNAP_MAX], tp[Tape::SNAP_MAX];
+        uint8_t nxr[NextReg::SNAP_MAX], nxv[NEXTVID::SNAP_MAX], nxi[NextInt::SNAP_MAX];
+        uint8_t nxp[NextPorts::SNAP_MAX], nxd[Z80DMA::SNAP_MAX];
+    };
+    ScopedHeap recMem(sizeof(Recs));
+    if (!recMem) { fclose2(f); loadFail("PSS: not enough memory to load"); return false; }
+    Recs& rc = *recMem.as<Recs>();
+    memset(&rc, 0, sizeof(rc));
     f_lseek(f, 8);
     GS::snapLoadBegin();   // the card stays frozen until snapLoadEnd
     bool haveZ80 = false, havePT = false, haveScld = false, havePltt = false, haveCovx = false;
@@ -1260,25 +1277,25 @@ bool load(const string& path) {
     uint8_t aySel = 0, tsStatus = 0, tsFm = 0;
     uint8_t* psfm = nullptr;   // 2 x OpnFm::SNAP_SIZE, heap (the stack holds the Next blocks)
     bool havePsay = false;
-    uint32_t loaded[MAX_PAGES / 32] = {};   // bit per page index
+    auto& loaded = rc.loaded;
     bool sparse;
     const int np = pageCount(sparse);
     int loadedPages = 0;
     bool fileSparse = false;
-    uint8_t sc[Scorpion::SNAP_MAX] = {}; uint32_t scSize = 0;
-    uint8_t pr[Profi::SNAP_MAX] = {};    uint32_t prSize = 0;
-    uint8_t atm[Atm::SNAP_MAX] = {};     uint32_t atmSize = 0;
-    uint8_t tsr[TsConf::SNAP_MAX] = {};  uint32_t tsSize = 0;
+    auto& sc = rc.sc;   uint32_t scSize = 0;
+    auto& pr = rc.pr;   uint32_t prSize = 0;
+    auto& atm = rc.atm; uint32_t atmSize = 0;
+    auto& tsr = rc.tsr; uint32_t tsSize = 0;
     bool haveDmmc = false; uint8_t dmmcCtl = 0; bool dmmcPaged = false;
     bool haveAlf = false; uint8_t alfSel = 0, alfBit = 0;
-    uint8_t sam[Sam::SNAP_MAX] = {}; uint32_t samSize = 0;
-    uint8_t ep[Ep::SNAP_MAX] = {}; uint32_t epSize = 0;
-    uint8_t qu[Quorum::SNAP_MAX] = {}; uint32_t quSize = 0;
-    uint8_t hb[Hobbit::SNAP_MAX] = {}; uint32_t hbSize = 0;
+    auto& sam = rc.sam; uint32_t samSize = 0;
+    auto& ep = rc.ep;   uint32_t epSize = 0;
+    auto& qu = rc.qu;   uint32_t quSize = 0;
+    auto& hb = rc.hb;   uint32_t hbSize = 0;
     JoyProf::Profile joyOffer; bool joyMissing = false;
     uint8_t bd[2][16] = {}; bool haveBd[2] = {}, bdV2[2] = {};
-    uint8_t up[UPD_SNAP_MAX] = {}; uint32_t upSize = 0;
-    uint8_t tp[Tape::SNAP_MAX] = {}; uint32_t tpSize = 0;
+    auto& up = rc.up;   uint32_t upSize = 0;
+    auto& tp = rc.tp;   uint32_t tpSize = 0;
     vector<MediaPrint> prints;
     // Device records too big for the stack: kept on the heap until applied.
     struct Blob {
@@ -1298,11 +1315,11 @@ bool load(const string& path) {
     // Spectrum Next: core1 idle with its logs emptied (the areas are read in place),
     // the hot-page pool written home and emptied (pages are written home below).
     const bool nxOn = Z80Ops::isNext && MemESP::nextRamReady;
-    uint8_t nxr[NextReg::SNAP_MAX] = {};    uint32_t nxrSize = 0;
-    uint8_t nxv[NEXTVID::SNAP_MAX] = {};    uint32_t nxvSize = 0;
-    uint8_t nxi[NextInt::SNAP_MAX] = {};    uint32_t nxiSize = 0;
-    uint8_t nxp[NextPorts::SNAP_MAX] = {};  uint32_t nxpSize = 0;
-    uint8_t nxd[Z80DMA::SNAP_MAX] = {};     uint32_t nxdSize = 0;
+    auto& nxr = rc.nxr; uint32_t nxrSize = 0;
+    auto& nxv = rc.nxv; uint32_t nxvSize = 0;
+    auto& nxi = rc.nxi; uint32_t nxiSize = 0;
+    auto& nxp = rc.nxp; uint32_t nxpSize = 0;
+    auto& nxd = rc.nxd; uint32_t nxdSize = 0;
     uint8_t nxmf = 0; bool haveNxMf = false;
     uint16_t nxPages = 0;
     if (nxOn) { NEXTVID::snapLoadBegin(); MemESP::nextHotFlush(); }

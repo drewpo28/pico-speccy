@@ -642,8 +642,9 @@ extern "C" bool hdmi_mode_uses_x3(int mode);
 extern volatile uint32_t gmx_render_us, gmx_render_lines;   // defined with gmxRenderLine
 #endif
 static uint32_t profi_pair_gen = 1;   // bumped whenever profi_pair_lookup is rebuilt
-// The slots a pair may use (safe[], returns how many) and the static table's merge knobs.
-static int pairSafeSlots(int* safe, int& p8_inks, bool& reserve_di) {
+// The slots a pair may use (safe[], returns how many; safe may be null = count only)
+// and the static table's merge knobs.
+static int pairSafeSlots(uint8_t* safe, int& p8_inks, bool& reserve_di) {
     // safe[]: all slots except 240..244 (sync/scanline) and 255 (border) → 250 slots.
     // With HDMI audio the Data Island machinery owns 40 more indices (184..199 =
     // DI data set 2, 216..239 = preambles/guards/data set 0 — see hdmi.c), so
@@ -675,16 +676,22 @@ static int pairSafeSlots(int* safe, int& p8_inks, bool& reserve_di) {
         if (i == 255) continue;
         if (reserve_x3 && i >= 245 && i <= 249) continue;
         if (reserve_di && ((i >= 184 && i <= 199) || (i >= 216 && i <= 239))) continue;
-        safe[ns++] = i;  // ns == 250 (210 with reserve_di)
+        if (safe) safe[ns] = (uint8_t)i;
+        ns++;            // ns == 250 (210 with reserve_di)
     }
     return ns;
 }
 
-static void init_profi_pair_lookup() {
-    int safe[256], p8_inks;
+// noinline + small locals: it runs on the core0 stack from deep UI paths (a .pss
+// load from the menu over a DS80 screen, ~6.3 KB already used). Inlined into
+// ds80PairPrepare with the rest of the pair-table build it made a 3.1 KB frame
+// that crossed MSPLIM: STKOF at the prologue (Karabas -> Pent1024 .pss, 2026-12-15).
+static __attribute__((noinline)) void init_profi_pair_lookup() {
+    uint8_t safe[256];
+    int p8_inks;
     bool reserve_di;
     pairSafeSlots(safe, p8_inks, reserve_di);
-    bool assigned[16][16] = {};
+    uint16_t assigned[16] = {};          // bit cp of assigned[ink]
     int slot_idx = 0;
     for (int ink = 0; ink < 16; ink++) {
         for (int paper = 0; paper < 16; paper++) {
@@ -699,8 +706,8 @@ static void init_profi_pair_lookup() {
             if (reserve_di && ink >= 9 && paper >= 9 && ink != paper
                 && !(ink == 15 && paper == 9) && !(ink == 9 && paper == 15))
                 cp = paper - 8;
-            if (!assigned[ink][cp]) {
-                assigned[ink][cp] = true;
+            if (!((assigned[ink] >> cp) & 1)) {
+                assigned[ink] |= (uint16_t)(1u << cp);
                 VIDEO::profi_pair_lookup[ink][paper] = (uint8_t)safe[slot_idx++];
             } else {
                 VIDEO::profi_pair_lookup[ink][paper] = VIDEO::profi_pair_lookup[ink][cp];
@@ -770,11 +777,20 @@ static int ds80Dist(uint32_t p, uint32_t q) {
 // the least; c == the other class = that class's diagonal slot, always there. The pairs
 // whose best stand-in costs least go first; a stand-in is never dropped after it
 // (locked), so no chains. One pass over a sorted list: cheap enough for every push.
-static void ds80AwareLossy(const uint32_t* pal, const int* reps, int k, int drop,
-                           uint8_t to[16][16]) {
-    uint8_t st[16][16];                            // 0 kept, 1 dropped, 2 a stand-in
+// Every table of one pair-table push (ds80PairPrepare), on the heap for that call: on
+// the core0 stack they were a 3.1 KB frame (see init_profi_pair_lookup).
+struct Ds80PairScratch {
+    uint8_t  old[256], t[256], safe[256];
+    bool     seen[256], diag[256];
+    uint8_t  to[16][16], off[16][16], st[16][16];
+    uint32_t key[240];
+};
+
+static __attribute__((noinline)) void ds80AwareLossy(const uint32_t* pal, const int* reps, int k, int drop,
+                           uint8_t to[16][16], Ds80PairScratch& s) {
+    uint8_t (&st)[16][16] = s.st;                  // 0 kept, 1 dropped, 2 a stand-in
     memset(st, 0, sizeof(st));
-    uint32_t key[240];                             // cost << 8 | a << 4 | b
+    uint32_t* key = s.key;                         // cost << 8 | a << 4 | b
     int nk = 0;
     for (int a = 0; a < k; a++)
         for (int b = 0; b < k; b++) {
@@ -812,24 +828,26 @@ static void ds80AwareLossy(const uint32_t* pal, const int* reps, int k, int drop
     }
 }
 
-static bool ds80AwareBuild(const uint32_t* pal) {
-    int safe[256], p8_inks;
+static __attribute__((noinline)) bool ds80AwareBuild(const uint32_t* pal, Ds80PairScratch& s) {
+    int p8_inks;
     bool reserve_di;
+    uint8_t* safe = s.safe;
     const int ns = pairSafeSlots(safe, p8_inks, reserve_di);
     uint8_t canon[16];
     int reps[16];
     const int k = ds80Classes(pal, canon, reps);
-    bool diag[256] = {};
+    bool* diag = s.diag;
+    memset(diag, 0, sizeof(s.diag));
     for (int c = 0; c < 16; c++) diag[VIDEO::profi_pair_lookup[c][c]] = true;
     int np = 0;                                    // the pool, compacted into safe[]
     for (int i = 0; i < ns; i++) if (!diag[safe[i]]) safe[np++] = safe[i];
     // to[a][b] (class indices): 0xFF = own slot, else the class pair (ta<<4|tb) whose
     // slot it shares; ta == tb = that class's diagonal slot.
-    uint8_t to[16][16];
+    uint8_t (&to)[16][16] = s.to;
     memset(to, 0xFF, sizeof(to));
     const int drop = k * (k - 1) - np;
-    if (drop > 0) ds80AwareLossy(pal, reps, k, drop, to);
-    uint8_t off[16][16];
+    if (drop > 0) ds80AwareLossy(pal, reps, k, drop, to, s);
+    uint8_t (&off)[16][16] = s.off;
     int n = 0;
     for (int a = 0; a < k; a++)
         for (int b = 0; b < k; b++)
@@ -865,10 +883,10 @@ static bool ds80AwareBuild(const uint32_t* pal) {
 static bool ds80AwareCurrent(const uint32_t* pal) {
     if (!ds80AwareWanted(pal)) return !s_awareOn;
     uint8_t canon[16];
-    int reps[16], safe[256], p8_inks;
+    int reps[16], p8_inks;
     bool reserve_di;
     const int k = ds80Classes(pal, canon, reps);
-    const int ns = pairSafeSlots(safe, p8_inks, reserve_di);
+    const int ns = pairSafeSlots(nullptr, p8_inks, reserve_di);
     if (!s_awareOn || memcmp(canon, s_awareCanon, 16)) return false;
     if (k * (k - 1) <= ns - 16) return !s_awareLossy;     // fits: lossless table wanted
     // Lossy: the merges follow the colours, so a new palette with the same classes
@@ -891,15 +909,25 @@ static void ds80PairPrepare(bool active, const uint32_t* pal, const uint8_t* lut
     if (lut != &VIDEO::profi_pair_lookup[0][0]) return;     // SAM's own table etc.
     const bool want = ds80AwareWanted(pal);
     if (!want && !s_awareOn) return;                // the static table is already there
-    uint8_t old[256];
+    // No heap: keep the table in force (it still matches the framebuffer); the next
+    // push or frame-end check (ds80AwareCurrent) tries again.
+    ScopedHeap mem(sizeof(Ds80PairScratch));
+    if (!mem) {
+        static bool logged = false;
+        if (!logged) { logged = true; Debug::log("[DS80] pair table: no heap for the rebuild, kept"); }
+        return;
+    }
+    Ds80PairScratch& s = *mem.as<Ds80PairScratch>();
+    uint8_t* old = s.old;
     memcpy(old, &VIDEO::profi_pair_lookup[0][0], 256);
     init_profi_pair_lookup();
-    s_awareOn = want && ds80AwareBuild(pal);
+    s_awareOn = want && ds80AwareBuild(pal, s);
     if (!s_awareOn) { s_awareShared = 0; s_awareLossy = false; }
     const uint8_t* now = &VIDEO::profi_pair_lookup[0][0];
     if (!profi_ds80_active || !VIDEO::vga.frameBuffer || !memcmp(old, now, 256)) return;
-    uint8_t t[256];
-    bool seen[256] = {};
+    uint8_t* t = s.t;
+    bool* seen = s.seen;
+    memset(seen, 0, sizeof(s.seen));
     for (int i = 0; i < 256; i++) t[i] = (uint8_t)i;
     for (int i = 0; i < 256; i++)
         if (!seen[old[i]]) { seen[old[i]] = true; t[old[i]] = now[i]; }
