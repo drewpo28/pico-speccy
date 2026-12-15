@@ -1700,6 +1700,31 @@ void act_resetHard() {
     requestClose();
 }
 
+// Debug > Crash test: a real fault on core0 (an undefined instruction), to check the
+// fault path end to end: the SIGBUS dump on the UART, the reboot 10 s later and the
+// "Restarted after a crash" notice on the next boot (main.cpp, crash_reboot_in_10s).
+void act_debugCrash() {
+    if (!confirm(TXT_DLG_CRASH)) return;
+    Debug::log("Debug > Crash test: udf on core0");
+#if HOST_BUILD
+    abort();
+#else
+    __asm volatile ("udf #0");
+#endif
+}
+
+// Debug > Panic test: the SDK panic() path (crash_panic in main.cpp), the one
+// pico_malloc's "Out of memory" takes.
+void act_debugPanic() {
+    if (!confirm(TXT_DLG_CRASH)) return;
+    Debug::log("Debug > Panic test");
+#if HOST_BUILD
+    abort();
+#else
+    panic("Panic test from the Debug menu");
+#endif
+}
+
 void act_resetBoard() {
     if (!confirm(TXT_DLG_REBOOT)) return;
     Config::ram_file = NO_RAM_FILE;

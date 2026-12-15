@@ -956,10 +956,129 @@ extern char __StackTop;
 extern char __StackOneBottom;
 extern char __StackOneTop;
 
+// ── Crash -> reboot in 10 s -> a notice after the restart (2026-12-15) ───────
+// The first fault records what happened here and reboots the chip 10 s later (the
+// UART lines go out meanwhile); the next boot queues a boot notice from it. The record
+// lives in .uninitialized_data like BoardSelect's s_pending: crt0 leaves it alone and
+// a watchdog reset keeps SRAM, so `count` counts the crashes since power-on (POR
+// leaves garbage, which the check rejects). Before this the handler returned and the
+// core faulted again until it gave up: a hung board until the user pulled the power.
+#define CRASH_MAGIC 0x43525348u   // "CRSH"
+// kind: 0 = a fault (pc/lr/cfsr), 1 = a panic() (msg). check = hash of every word before it.
+struct CrashRec { uint32_t magic, kind, pc, lr, cfsr, core, count, pending; char msg[48]; uint32_t check; };
+static CrashRec __uninitialized_ram(s_crash);
+static uint32_t crash_check(const CrashRec& c) {
+    const uint32_t* p = (const uint32_t*)&c;
+    uint32_t h = 0x811C9DC5u;
+    for (size_t i = 0; i < offsetof(CrashRec, check) / 4; i++) h = (h ^ p[i]) * 0x01000193u;
+    return h;
+}
+static bool crash_valid() { return s_crash.magic == CRASH_MAGIC && s_crash.check == crash_check(s_crash); }
+
+void __not_in_flash_func(flash_timings_transition)(int from_mhz, int to_mhz);
+void flash_timings(int mhz);
+
+static const char* crash_kind(uint32_t cfsr) {
+    if (cfsr & (1u << 20)) return "stack overflow";
+    if (cfsr & 0xFFFF0000u) return "usage fault";
+    if (cfsr & 0x0000FF00u) return "bus fault";
+    if (cfsr & 0x000000FFu) return "memory fault";
+    return "hard fault";
+}
+
+// Boot side: queue the notice once (setup() shows it with the first frame).
+static void crash_boot_report() {
+    if (!crash_valid() || !s_crash.pending) return;
+    s_crash.pending = 0;
+    s_crash.check = crash_check(s_crash);
+    char msg[112];
+    s_crash.msg[sizeof(s_crash.msg) - 1] = 0;
+    if (s_crash.kind == 1) {
+        Debug::log("crash: previous session died, #%u core%u PANIC: %s",
+                   (unsigned)s_crash.count, (unsigned)s_crash.core, s_crash.msg);
+        snprintf(msg, sizeof(msg), "Restarted after a crash (#%u):\ncore%u PANIC %s",
+                 (unsigned)s_crash.count, (unsigned)s_crash.core, s_crash.msg);
+    } else {
+        Debug::log("crash: previous session died, #%u core%u %s PC=%08x LR=%08x CFSR=%08x",
+                   (unsigned)s_crash.count, (unsigned)s_crash.core, crash_kind(s_crash.cfsr),
+                   (unsigned)s_crash.pc, (unsigned)s_crash.lr, (unsigned)s_crash.cfsr);
+        snprintf(msg, sizeof(msg), "Restarted after a crash (#%u):\ncore%u %s at %08X",
+                 (unsigned)s_crash.count, (unsigned)s_crash.core, crash_kind(s_crash.cfsr),
+                 (unsigned)s_crash.pc);
+    }
+    osd_boot_notice(msg);
+}
+
+// Fault side: always reboots. Not gated on DHCSR.C_DEBUGEN: it stays set after any SWD
+// session (OpenOCD flashing) until power-off, and with it the first hw test never
+// rebooted (2026-12-15: Crash test hung). A real debug session halts the core within the
+// 10 s, and a halted core pauses the watchdog (pause_on_debug).
+
+static void crash_record(uint32_t kind, uint32_t pc, uint32_t lr, uint32_t cfsr, uint32_t core,
+                         const char* msg) {
+    const uint32_t n = crash_valid() ? s_crash.count + 1 : 1;
+    s_crash.kind = kind; s_crash.pc = pc; s_crash.lr = lr; s_crash.cfsr = cfsr; s_crash.core = core;
+    s_crash.count = n; s_crash.pending = 1;
+    memset(s_crash.msg, 0, sizeof(s_crash.msg));
+    if (msg) strncpy(s_crash.msg, msg, sizeof(s_crash.msg) - 1);
+    s_crash.magic = CRASH_MAGIC;
+    s_crash.check = crash_check(s_crash);
+}
+
+// Wait 10 s, then the reboot OSD::esp_hard_reset's tail does: clock back to 150 MHz
+// and the regulator to 1.10 V first (a watchdog reset keeps the overclock voltage and
+// one m1p2 never came back from that), then the watchdog. The caller armed a 12 s
+// watchdog first: if anything here faults again (lockup) or hangs, the chip still resets.
+static void __attribute__((noreturn)) crash_reboot_in_10s(const char* who) {
+    Debug::fault_log("%s: rebooting in 10 s", who);
+    const uint64_t t0 = time_us_64();
+    while (time_us_64() - t0 < 10000000ull) { }
+    Debug::fault_log("%s: rebooting now", who);
+    const uint64_t t1 = time_us_64();
+    while (time_us_64() - t1 < 20000ull) { }   // let the UART FIFO drain
+    save_and_disable_interrupts();
+    const uint32_t cur_mhz = clock_get_hz(clk_sys) / 1000000u;
+    flash_timings_transition((int)cur_mhz, 150);
+    set_sys_clock_khz(150 * 1000, true);
+    flash_timings(150);
+    vreg_set_voltage(VREG_VOLTAGE_1_10);
+    busy_wait_ms(5);
+    watchdog_enable(1, true);
+    while (true) { }
+}
+
+// panic() (PICO_PANIC_FUNCTION=crash_panic, CMakeLists.txt): pico_malloc's "Out of
+// memory", SDK asserts, hard_assert. The SDK's stock panic printed through stdio (the
+// print mutex; a panic on the other core could deadlock it) and then stopped on bkpt:
+// a hung board. Now: the message through fault_log (static per-core buffer, no heap),
+// recorded, reboot in 10 s, notice after the restart.
+extern "C" void __printflike(1, 0) crash_panic(const char* fmt, ...) {
+    static volatile int entered = 0;
+    if (entered++) { while (true) { } }       // a panic inside the panic path: wait for the watchdog
+    watchdog_enable(12000, true);
+    const uint32_t core = *(volatile uint32_t*)0xD0000000u;
+    static char text[96];
+    text[0] = 0;
+    if (fmt) {
+        va_list a;
+        va_start(a, fmt);
+        vsnprintf(text, sizeof(text), fmt, a);
+        va_end(a);
+        for (char* c = text; *c; c++) if (*c == '\n' || *c == '\r') *c = ' ';
+    }
+    Debug::fault_log("*** PANIC *** core%u: %s", (unsigned)core, text);
+    crash_record(1, 0, 0, 0, core, text);
+    crash_reboot_in_10s("PANIC");
+}
+
 // C linkage so the naked-asm `b sigbus_handler` resolves without mangling.
 extern "C" void sigbus_handler(uint32_t *frame, uint32_t exc_return, const uint32_t *hi) {
     static int count = 0;
     if (++count > 3) return;
+    // The first fault owns the reboot. Armed before the logging below: a fault
+    // inside it (a lockup) is then still a reset, 12 s later.
+    const bool reboot = count == 1;
+    if (reboot) watchdog_enable(12000, true);
     // Exception frame: [0]=r0 [1]=r1 [2]=r2 [3]=r3 [4]=r12 [5]=LR [6]=PC [7]=xPSR.
     // LR = the return address of the function that faulted (addr2line that).
     // `frame` ~= the SP at fault time; ovf = SP below this core's stack bottom.
@@ -1017,10 +1136,41 @@ extern "C" void sigbus_handler(uint32_t *frame, uint32_t exc_return, const uint3
                 Debug::fault_log("SIGBUS stk(%u)+%u: %08x %08x %08x %08x %08x %08x %08x %08x",
                        fwords, i, (unsigned)c[i], (unsigned)c[i + 1], (unsigned)c[i + 2], (unsigned)c[i + 3],
                        (unsigned)c[i + 4], (unsigned)c[i + 5], (unsigned)c[i + 6], (unsigned)c[i + 7]);
+            // The whole call chain: every word up to the stack top that looks like a
+            // Thumb return address (odd, inside flash .text or the RAM code in .data).
+            // A stack overflow is decided by frames far above the 32 words above
+            // (hw 2026-12-15: Pss::load's 3 KB frame six callers up). Data words
+            // that happen to be code pointers show up too; addr2line sorts them out.
+            extern char __logical_binary_start, __etext, __data_start__, __data_end__;
+            const uint32_t f0 = (uint32_t)(uintptr_t)&__logical_binary_start, f1 = (uint32_t)(uintptr_t)&__etext;
+            const uint32_t r0 = (uint32_t)(uintptr_t)&__data_start__,         r1 = (uint32_t)(uintptr_t)&__data_end__;
+            uint32_t ra[8];
+            unsigned n = 0, total = 0;
+            for (const uint32_t* w = c + 32; (uint32_t)(uintptr_t)w < top && total < 48; w++) {
+                const uint32_t v = *w;
+                if (!(v & 1) || !((v >= f0 && v < f1) || (v >= r0 && v < r1))) continue;
+                ra[n++] = v; total++;
+                if (n == 8) {
+                    Debug::fault_log("SIGBUS ret: %08x %08x %08x %08x %08x %08x %08x %08x",
+                           (unsigned)ra[0], (unsigned)ra[1], (unsigned)ra[2], (unsigned)ra[3],
+                           (unsigned)ra[4], (unsigned)ra[5], (unsigned)ra[6], (unsigned)ra[7]);
+                    n = 0;
+                }
+            }
+            if (n) {
+                for (unsigned i = n; i < 8; i++) ra[i] = 0;
+                Debug::fault_log("SIGBUS ret: %08x %08x %08x %08x %08x %08x %08x %08x",
+                       (unsigned)ra[0], (unsigned)ra[1], (unsigned)ra[2], (unsigned)ra[3],
+                       (unsigned)ra[4], (unsigned)ra[5], (unsigned)ra[6], (unsigned)ra[7]);
+            }
         } else {
             Debug::fault_log("SIGBUS regs: SP out of range, frame not dumped (exc=%08x)",
                    (unsigned)exc_return);
         }
+    }
+    if (reboot) {
+        crash_record(0, pc, lr, cfsr, core, nullptr);
+        crash_reboot_in_10s("SIGBUS");
     }
 }
 // Naked trampoline: pass the stacked exception frame to sigbus_handler.
@@ -1036,12 +1186,6 @@ void __attribute__((naked)) sigbus(void) {
         "mov    r2, sp\n"
         "b      sigbus_handler\n"
     );
-}
-void __attribute__((naked, noreturn)) __printflike(1, 0) dummy_panic(__unused const char *fmt, ...) {
-    // Same rule as sigbus_handler: no stdio from a (possibly faulted) core.
-    Debug::fault_log("*** PANIC ***");
-    if (fmt)
-        Debug::fault_log(fmt);
 }
 
 // QMI M0 (flash) timing for a given sys_clk: CLKDIV keeps SCK under
@@ -1639,6 +1783,7 @@ int main() {
     #ifdef VGA_HDMI
     hdmi_lut_clear();
     #endif
+    crash_boot_report();   // queued here, shown by setup() with the first frame
     ESPectrum::setup();
     Debug::log("main: after ESPectrum::setup()");
     Debug::log2SD("main: after ESPectrum::setup()");

@@ -142,6 +142,8 @@ void playerStandalone(const std::string& path); // F5: play a file, own gfx sess
 void act_resetSoft();
 void act_resetHard();
 void act_resetBoard();
+void act_debugCrash();
+void act_debugPanic();
 #if BOARD_UNIVERSAL
 void act_board(int32_t id);           // Hardware > Board: pick the carrier, reboot
 #if defined(BOARD_UNIVERSAL_W) && BOARD_UNIVERSAL_W

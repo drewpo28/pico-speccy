@@ -2170,7 +2170,10 @@ static const Node kDebug[] = {
     NM_ACTION(TXT_DBG_FOLDERS, act_configFolders, p_hasSD),
     // Testing aid: run the firmware as if the board had no PSRAM (see SET_PSRAM_ON).
     NM_BOOL  (TXT_DBG_PSRAM,  SET_PSRAM_ON,    p_psramChip),
-    NM_RADIO (TXT_DBG_TEMPOFF, SET_TEMP_OFFSET, opt_tempOffset, nullptr)
+    NM_RADIO (TXT_DBG_TEMPOFF, SET_TEMP_OFFSET, opt_tempOffset, nullptr),
+    // A real fault (udf): checks the SIGBUS dump -> reboot in 10 s -> boot notice path.
+    NM_ACTION(TXT_DBG_CRASH,  act_debugCrash,  nullptr),
+    NM_ACTION(TXT_DBG_PANIC,  act_debugPanic,  nullptr)   // the panic() path (Out of memory)
 };
 
 // ── Reset ──────────────────────────────────────────────────────────────────────

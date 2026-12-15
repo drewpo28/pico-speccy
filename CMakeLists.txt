@@ -60,7 +60,9 @@ project(${PROJECT_NAME} C CXX ASM)
 # overflowing core traps with stackOvf=1 instead of corrupting its neighbour.
 add_compile_definitions(PICO_STACK_SIZE=0x2000 PICO_CORE1_STACK_SIZE=0x800
                         PICO_TIME_DEFAULT_ALARM_POOL_MAX_TIMERS=8   # 2 repeating audio timers + sleep_ms; was 16 (384 B of .bss)
-                        PICO_USE_STACK_GUARDS=1)
+                        PICO_USE_STACK_GUARDS=1
+                        # panic() -> crash_panic (main.cpp): log, reboot in 10 s, notice after
+                        PICO_PANIC_FUNCTION=crash_panic)
 
 # ZiFi network client (FTP/SFTP/SSH) uses the SDK-vendored mbedTLS as a crypto
 # primitive library. Point the SDK's mbedTLS at our trimmed config via an
