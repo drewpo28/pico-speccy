@@ -1501,6 +1501,7 @@ static void barPanel(int x, int y, nm::UiColor frameCol) {
 }
 
 static bool statsSnap(bool save);   // DS80 stats box copy, below
+static bool s_snapIsVol = false;   // the DS80 copy (statsSnap) is the volume box, not the stats box
 static int  s_statsPaper = -1;      // the paper the copy was drawn with
 
 void OSD::drawStats() {
@@ -1540,7 +1541,7 @@ void OSD::drawStats() {
     VIDEO::vga.print(stats_lin1);
     VIDEO::vga.setCursor(tx, ty + 8);
     VIDEO::vga.print(stats_lin2);
-    if (profi_ds80_active) { statsSnap(true); s_statsPaper = paper; }
+    if (profi_ds80_active) { statsSnap(true); s_statsPaper = paper; s_snapIsVol = false; }
 }
 
 // DS80 stats box: what drawStats last left in the fb (packed pair bytes, one per 2 px).
@@ -1573,8 +1574,15 @@ static bool statsSnap(bool save) {
 void OSD::keepStatsDS80() {
     // A mismatch = something rewrote the rect (DS80 activation clear, a pair-table
     // switch re-encoding the fb): full redraw. Counted, so a hw log tells how often.
+    // The volume box (OSD bit 0x04) shares the rect and the snapshot: it is carved
+    // like the stats box and redrawn here only when it was overwritten.
     static uint32_t s_fr = 0, s_miss = 0;
-    if (!statsSnap(false)) { s_statsPaper = -1; drawStats(); s_miss++; }
+    // The box shown changed (volume box timed out over the stats box): redraw too.
+    if (s_snapIsVol != ((VIDEO::OSD & 0x04) != 0) || !statsSnap(false)) {
+        s_statsPaper = -1;
+        if (VIDEO::OSD & 0x04) drawVolumeBox(); else drawStats();
+        s_miss++;
+    }
     if (++s_fr >= 250) {
         if (s_miss) Debug::log("[DS80] stats box redrawn %u times in 250 frames (overwritten)", (unsigned)s_miss);
         s_fr = s_miss = 0;
@@ -2033,6 +2041,9 @@ void OSD::drawVolumeBox() {
     for (int i = 0; i < ESPectrum::aud_volume + 16; i++) {
         VIDEO::vga.fillRect(x + 26 + (i * 7), y + 1, 6, 7, zxColor(7, 0));
     }
+    // DS80: keepStatsDS80 compares the rect against this copy. s_statsPaper = -1:
+    // the copy is the volume box, so the next drawStats repaints the whole rect.
+    if (profi_ds80_active) { statsSnap(true); s_statsPaper = -1; s_snapIsVol = true; }
 }
 
 // Forward-declare the local f_gets wrapper (defined further below)

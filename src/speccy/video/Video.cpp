@@ -7179,7 +7179,7 @@ ZX_OVL_CODE void VIDEO::MainScreen(unsigned int statestoadd, bool contended) {
         // The LED panel, when it is on, extends the same rect to the left.
         int ds80_cx0 = 0, ds80_cx1 = 0;
         bool skip_stats_row = (ds80_voff == 0) && (int)frow >= osd_bar_y && (int)frow < osd_bar_y + OSD_BAR_H
-                              && osdBarRange((VIDEO::OSD & 0x03) && !(VIDEO::OSD & 0x04), 320, ds80_cx0, ds80_cx1);
+                              && osdBarRange((VIDEO::OSD & 0x07) != 0, 320, ds80_cx0, ds80_cx1);
         // ... and the OSD::notify banner: 640x480 DS80 has no top border band, so
         // the banner sits on the first content rows and owns them while it is up
         // (the rect is 8-byte aligned, i.e. whole columns here: pad_l is 32). The
@@ -8881,12 +8881,13 @@ void VIDEO::setLedStrip(int y0) { led_strip_y0 = y0; }
 // LED panel width in fb bytes (0 = no panel). Any change moves the carve, so the
 // rows it gives up have to be repainted by whoever owns them: the border machine
 // / gmxBorderFrame through the two flags, the content renderers by themselves.
-// Is the stats / volume box carved in the live mode? DS80 carves the stats box
-// only (its volume box is repainted every frame instead), everything else both.
-// LED::draw asks so it fills the stretch up to the box exactly when the
-// renderers leave that stretch alone.
+// Is the stats / volume box carved in the live mode? Every mode carves both
+// (DS80 used to leave the volume box to a per-frame repaint, which flickered
+// whenever the scan caught the rows between the content write and the repaint:
+// 1024x768 @59, V-Sync off, 2026-12-15). LED::draw asks so it fills the stretch
+// up to the box exactly when the renderers leave that stretch alone.
 bool VIDEO::osdBoxCarved() {
-    return ds80_border_geom ? ((OSD & 0x03) && !(OSD & 0x04)) : ((OSD & 0x07) != 0);
+    return (OSD & 0x07) != 0;
 }
 
 int VIDEO::ledBarW() { return osd_led_w; }
@@ -10849,7 +10850,7 @@ extern uint16_t g_brd_col_v[], g_brd_col_n[]; extern uint8_t g_brd_col_used;
     {
         int bx0 = 0, bx1 = 0;
         ds80_osd_carve = ds80_border_geom
-            && osdBarRange((VIDEO::OSD & 0x03) && !(VIDEO::OSD & 0x04), (int)vga.xres, bx0, bx1);
+            && osdBarRange((VIDEO::OSD & 0x07) != 0, (int)vga.xres, bx0, bx1);
         ds80_cv_c0 = bx0 >> 1;                 // 640x480: 84..156, 720x576: 94..166
         ds80_cv_c1 = (bx1 + 1) >> 1;           // (from col 0 with the LED panel)
         ds80_cv_y0 = osd_bar_y;
