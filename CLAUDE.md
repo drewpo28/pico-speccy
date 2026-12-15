@@ -100,7 +100,8 @@ Each rule cost at least one hardware round; the story is in the notes file named
   counter, a per-frame invariant, a one-shot log. Traces that flood the UART lie.
 - **Test builds:** board test ELFs go to `debug/<tag>-<what>-<ver>.elf` (+ .uf2), built in
   `build-all/<BOARD>…`, never the shared `build/`; check the `build:` stamp and the link
-  name before handing one out. The owner tests on DVp2w.
+  name before handing one out. Test builds are UVp2w (the universal W image, runs on
+  any board), built in `build-all/UVp2w`.
 - **Host bench:** `build-all/host/pico-speccy` runs the emulator headless with screenshots
   and typed keys (`host/README.md`); try a bug there first.
 - **Status words:** every finding is marked `hw-confirmed <date>` (and on what) or

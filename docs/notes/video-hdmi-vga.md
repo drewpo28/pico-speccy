@@ -1654,6 +1654,24 @@ half was a bug: `lpalStart` set `s_lpRefused` for the DS80 session and only
 changed) clears it too, so the next mid-frame write asks the driver again. Not in
 `profi_ds80_driver_set`: a refused guest keeps `profi_palette_dirty` and pushes every frame.
 
+**Scanlines no longer refuse (hw-confirmed 2026-12-15 by the owner, `debug/UVp2w-lpalscan2-1.1.6`, linked 16:45).**
+`hdmi_lpal_enable` no longer checks `hdmi_scanlines`; scanlines toggled live with the row
+palette on just switch the ISR branch. VGA never refused scanlines; HSTX never did either.
+In the ISR, `line` is the value AFTER its `++`: the ISR with line L chooses the buffer of the
+line that plays NEXT. With scanlines the even ISR 2r chooses grey and renders row r
+(y = line >> 1), the odd ISR 2r+1 chooses row r's buffer, so row r plays once and its page
+word must come from ISR 2r+1: `(line-1)>>1` (the pair formula `(line-2)>>1` gave row r-1).
+The odd ISR (idle with scanlines) writes row r into set r & 1 while the grey line plays.
+The grey slot (244) is the same on both pages and outside pair_lut.
+
+- First cut (`debug/DVp2w-lpalscan-1.1.6`) kept the pair formula: hw DVp2w, every row
+  showed the row above's palette (owner: stripes out of step, on the monitor too).
+- Found with a one-shot `[LPALD]` diagnostic (1 Hz from `hdmi_lpal_base`, removed after
+  the fix; `debug/UVp2w-lpald-1.1.6` has it): where the line data DMA reads at both ends of each set write.
+  Scanlines on: `2>2` on ~13.9 k writes/s (grey buffer at both ends), dmax 9 us, late 0,
+  so the ISR runs one line later than the first cut assumed. The data DMA is only a few
+  bytes ahead of the pins, so its read address is a fair "what is on screen now".
+
 ### DS80 border phase from the VHDL, HALT snap removed (2026-11-28, NOT hw-tested)
 
 Owner: the old fit (TS_BORDER_240 = 10570 + Profi HALT-wake phase-0 snap in `FlushOnHaltTo`)

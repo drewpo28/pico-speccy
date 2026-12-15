@@ -3033,7 +3033,8 @@ void hdmi_set_profi_ds80_mode(bool active,
 // 2k+3, so the even ISR at line 2k switches X to row k-1 (starting now) and fills
 // set k & 1, which nothing shows until line 2k+2: race-free, and the even ISRs did
 // no work before. Sync, porch and island slots are written to both pages already.
-// Off: the CRT grille (pages differ), x3/x4/x2-pad modes, scanlines, line maps.
+// Off: the CRT grille (pages differ), x3/x4/x2-pad modes, line maps. Scanlines: the
+// sets are written by the odd ISRs instead (hdmi_lpal_line).
 // ============================================================
 #if !HDMI_EXPANDER
 typedef struct {
@@ -3119,7 +3120,7 @@ static void __not_in_flash_func(hdmi_lp_cell)(hdmi_lp_state_t *st, int s, int c,
 // From the line ISR (main RAM: SCRATCH_X is full), every line while the row palette runs.
 static void __attribute__((noinline)) __not_in_flash_func(hdmi_lpal_line)(uint line) {
     hdmi_lp_state_t *st = hdmi_lp;
-    if (!st || hdmi_vmap_cur || hdmi_scanlines) return;
+    if (!st || hdmi_vmap_cur) return;
     const struct video_mode_t *m = &hdmi_isr_mode;
     // Row r is rendered by the odd ISR 2r+1 and PLAYS on lines 2r+3 and 2r+4 (the
     // render ISR reprograms the ctrl channel for line+1 with the buffer of the row
@@ -3129,10 +3130,29 @@ static void __attribute__((noinline)) __not_in_flash_func(hdmi_lpal_line)(uint l
     // of this line is the page of line+1 = row ((line+1)-3)>>1, and the even ISR L
     // writes row (L>>1)-1 — line L plays row (L>>1)-2 from the OTHER set, line L+1
     // starts the row being written. Blanking keeps the last row's page.
-    if (line >= 2 && line < (uint)m->v_active + 2)
+    // Scanlines (`line` here is the ISR's line AFTER its ++, the one whose buffer the
+    // ISR just chose): the even ISR 2r picks the grey buffer and renders row r
+    // (y = line >> 1), the odd ISR 2r+1 picks row r's buffer. So row r plays ONCE,
+    // on the line chosen by ISR 2r+1, and its page word must come from that ISR:
+    // row ((line-1)>>1). The odd ISR, idle otherwise, writes row r into set r & 1
+    // while the grey line plays (hw [LPALD] 2026-12-15: the data DMA is inside the
+    // grey buffer at both ends of every write, 9 us max) — row r-1 used the other
+    // set, so nothing on screen reads it. The first cut kept the pair formula here
+    // and every row showed the row above's palette (owner: stripes out of step).
+    if (hdmi_scanlines) {
+        if (line >= 1 && line < (uint)m->v_active + 1)
+            hdmi_lp_instr = 0xe020u | (((line - 1) >> 1) & 1);
+    } else if (line >= 2 && line < (uint)m->v_active + 2)
         hdmi_lp_instr = 0xe020u | (((line - 2) >> 1) & 1);
-    if ((line & 1) || line < 2) return;
-    const uint k = (line >> 1) - 1, rows = (uint)m->v_active >> 1;
+    uint k;
+    if (hdmi_scanlines) {
+        if (!(line & 1)) return;
+        k = line >> 1;
+    } else {
+        if ((line & 1) || line < 2) return;
+        k = (line >> 1) - 1;
+    }
+    const uint rows = (uint)m->v_active >> 1;
     if (k >= rows) return;
     const uint32_t t0 = time_us_32();
     if (k == 0) {
@@ -3183,7 +3203,7 @@ bool hdmi_lpal_enable(bool on, const uint16_t *rows, const uint8_t *cnt, int nro
     const struct video_mode_t *m = &hdmi_isr_mode;
     if (!profi_ds80_active || !hdmi_lp_pair_lut || !rows || !cnt || nrows <= 0
         || hdmi_conv_prog != &pio_program_conv_addr_HDMI || hdmi_x3_on
-        || m->x3 || m->x4_offset || m->x2_pad || hdmi_scanlines || hdmi_crt_level
+        || m->x3 || m->x4_offset || m->x2_pad || hdmi_crt_level
         || ((uint32_t)conv_color & 0x1FFFFu))
         return false;
     extern void* tryMalloc(size_t n);
