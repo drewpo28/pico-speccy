@@ -1422,3 +1422,16 @@ deferred disk I/O (`wdIdleIO`, Profi). Same work, ~5 ms apart: ANP2 on the Next 
 V-Sync and 17 000 with it (owner). Now F8 shows `s_idleShown`, taken right after `target - elapsed`,
 the frame's own slack, for every machine and both modes; the pacing still uses `ESPectrum::idle`.
 `[NXNEG]` / `[NEG2]` already used the early value. hw 2026-12-01 (owner): ANP2 IDL equal with and without V-Sync.
+
+## Profi/Karabas Alt = SS+Enter / SS+Space is the hardware's mapping (2026-12-15, checked vs Karabas-Pro AVR source, NOT hw-tested)
+
+Owner report: in the Karabas ROMain menu Alt acts as Enter; the ZX keyboard test shows
+LAlt = SS+Ent, RAlt = SS+Sp in XT mode, CS+SS with XT mode off. **This is by design and
+matches the real board.** Karabas-Pro `firmware/src/avr/include/keyboard_map.h`
+(L_ALT `{KT_MODIFIER_ALT, ZX_K_ENT}`, R_ALT `{.., ZX_K_SP}`) and `src/keyboard.c`
+`case KT_MODIFIER_ALT`: `SS` + (`s_profi_mode` ? zx1 : `CS`). Our
+`ESPectrum.cpp` Profi ext-keys block does the same (`lAlt` → Sym+Enter, `rAlt` →
+Sym+Space; off → the normal scan's CS+SS). A menu that tests Enter without looking at
+SS therefore sees Alt as Enter on the real Karabas too. Differences kept on purpose:
+our Alt+A..P sets the extPort bit5 remap instead (F1..F10/nav), and our XT mode
+defaults Off while the board's `s_profi_mode` defaults true.
