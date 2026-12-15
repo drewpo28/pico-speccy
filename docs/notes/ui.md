@@ -1429,7 +1429,10 @@ Owner report: in the Karabas ROMain menu Alt acts as Enter; the ZX keyboard test
 LAlt = SS+Ent, RAlt = SS+Sp in XT mode, CS+SS with XT mode off. **This is by design and
 matches the real board.** Karabas-Pro `firmware/src/avr/include/keyboard_map.h`
 (L_ALT `{KT_MODIFIER_ALT, ZX_K_ENT}`, R_ALT `{.., ZX_K_SP}`) and `src/keyboard.c`
-`case KT_MODIFIER_ALT`: `SS` + (`s_profi_mode` ? zx1 : `CS`). Our
+`case KT_MODIFIER_ALT`: `SS` + (`s_profi_mode` ? zx1 : `CS`) — latest tag v26111615
+(84d9016, pure-C rewrite of 2026-10-23); the previous Arduino firmware (tag
+v25092420-romain292, `lib/ZXKeyboard/src/ZXKeyboard.cpp` `case PS2_KEY_L_ALT/R_ALT`)
+has the identical mapping. Our
 `ESPectrum.cpp` Profi ext-keys block does the same (`lAlt` → Sym+Enter, `rAlt` →
 Sym+Space; off → the normal scan's CS+SS). A menu that tests Enter without looking at
 SS therefore sees Alt as Enter on the real Karabas too. Differences kept on purpose:
