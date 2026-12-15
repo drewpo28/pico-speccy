@@ -21,6 +21,8 @@
 
 
 #include <stdint.h>
+#include <string>
+#include <vector>
 
 #include "speccy/core/ArchRom.h"     // ArchIdx/RomsetIdx + NM_ARCH_TABLE/NM_ROMSET_TABLE
 #include "app/Subsystem.h"   // Subsystems::FeatureId used in the table below
@@ -463,6 +465,14 @@ struct CommitReport {
 
 // The single exit point of the menu: resolve, persist once, apply, report.
 void commit(CommitReport& out);
+
+// A .pss load's settings, applied the way the menu's Apply does it instead of through
+// a reboot. `keys` are the storage.nvs keys that differ (Config::snapDiffKeys), `lines`
+// the snapshot's "key=value" dump. False = nothing touched: a key has no live route
+// (boot-class, video, overclock), or the open menu has edits staged. True = staged and
+// committed; `rep` says whether it all took (needsReboot / blocked / failed / constrained).
+bool applySnapKeys(const std::vector<std::string>& keys,
+                   const std::vector<std::string>& lines, CommitReport& rep);
 
 // Config vs the live subsystems with nothing staged and no prompts: the eLeMeNt ZX
 // applies its SetUp registers (TSFM, SAA, Gigascreen) at a reset through this.

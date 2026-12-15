@@ -20,6 +20,7 @@
 #include "fs/FileUtils.h"
 #include "ui/OSDMain.h"
 #include "ui/UiModel.h"   // machineMenuNameFor (describe)
+#include "ui/UiStage.h"   // applySnapKeys: settings in live, not through a reboot
 #include "speccy/z80/z80.h"
 #include "speccy/z80/CPU.h"
 #include "speccy/video/Video.h"
@@ -1199,15 +1200,38 @@ bool load(const string& path) {
         }
     }
 
-    // Boot-only hardware differs: put it into storage.nvs and come back through
-    // the ram= baton, which loads this file again on the right machine.
-    if (!bootResume && Config::snapMergeForReboot(lines, path)) {
-        fclose2(f);
-        Debug::log("[PSS] %s: settings differ, rebooting into them", path.c_str());
-        Config::ram_file = path;
-        OSD::osdCenteredMsg(" Snapshot hardware differs - restarting ", LEVEL_INFO, 1200);
-        OSD::esp_settings_reboot();
-        return false;   // not reached
+    // Settings that differ go in live first, the way the menu's Apply does them (the
+    // Z-Controller, sound cards, TR-DOS ROM, ...): no restart at all. Only when one of
+    // them is read at boot (esxDOS, GS, Murmuzavr, video mode, overclock ...), or the
+    // live apply did not take, does the load go the old way: put them into storage.nvs
+    // and come back through the ram= baton, which loads this file again on the right
+    // machine (a warm restart, the full one for video / overclock). Before the machine
+    // switch: commit() saves Config, so a requestMachine reboot below keeps them.
+    if (!bootResume) {
+        const bool crossNext = (arch == A_NEXT) != (Config::arch == A_NEXT && MemESP::nextRamReady);
+        bool live = false, forced = false;
+        vector<string> diff;
+        if (!crossNext) Config::snapDiffKeys(lines, diff);
+        nm::Stage::CommitReport rep;
+        if (!diff.empty() && nm::Stage::applySnapKeys(diff, lines, rep)) {
+            live = !(rep.needsReboot || rep.blocked || rep.failed || rep.constrained);
+            forced = !live;
+            Debug::log("[PSS] %s: %u setting(s) applied live%s (reboot %d blocked %u failed %u constrained %u)",
+                       path.c_str(), (unsigned)diff.size(), live ? "" : ", did not take",
+                       (int)rep.needsReboot, rep.blocked, rep.failed, rep.constrained);
+        }
+        // A live apply that did not take reboots even when the merge finds nothing
+        // left to write (a failed hook leaves its value in Config): ram_file first,
+        // so the merge's own save() carries the baton either way.
+        if (forced) Config::ram_file = path;
+        if (!live && (Config::snapMergeForReboot(lines, path) || forced)) {
+            fclose2(f);
+            Debug::log("[PSS] %s: settings differ, rebooting into them", path.c_str());
+            Config::ram_file = path;
+            OSD::osdCenteredMsg(" Snapshot hardware differs - restarting ", LEVEL_INFO, 1200);
+            OSD::esp_settings_reboot();
+            return false;   // not reached
+        }
     }
 
     // The Spectrum Next boundary: its memory (the 8K page carve-out, the ROM region)

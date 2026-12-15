@@ -6,6 +6,7 @@
 
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>   // strtol: applySnapKeys
 
 #include "UiStage.h"
 #include "UiModel.h"
@@ -2190,6 +2191,62 @@ void reconcileQuiet() {
     if (rep.blocked || rep.failed || rep.needsReboot)
         Debug::log("[ELM] settings: subsystems blocked %u failed %u reboot %d%s%s", rep.blocked, rep.failed,
                    (int)rep.needsReboot, rep.note ? " " : "", rep.note ? rep.note : "");
+}
+
+// ── .pss settings without a reboot ─────────────────────────────────────────────
+// The snapshot's Config keys (Config.cpp kSnapRebootKeys / kSnapAskKeys) that the menu
+// applies live, and the setting that does it. Every getter here returns the Config
+// field itself, so the stored value ("true"/"false" or a number) is the staged value.
+// NOT here, so they still reboot: esxDOS (+ROM, images), GS on/RAM, MB-02 disks, IDE
+// and ZC images / raw windows, cartridges, Murmuzavr, VDAC2, audio driver, PSRAM,
+// video mode / driver / VGA colour, overclock, TFT.
+static const struct { const char* key; uint16_t id; } kSnapLive[] = {
+    { "AY48", SET_AY48 },               { "SAA1099", SET_SAA1099 },
+    { "ayConfig", SET_AY_STEREO },      { "turbosound", SET_TURBOSOUND },
+    { "tsfm", SET_TSFM },               { "covox", SET_COVOX },
+    { "soundrive", SET_SOUNDRIVE },     { "Issue2", SET_ISSUE2 },
+    { "timex_video", SET_TIMEX },       { "ulaplus", SET_ULAPLUS },
+    { "mode16col_onoff", SET_16COL },   { "betadisk", SET_BETADISK },
+    { "trdosBios", SET_TRDOS_ROM },     { "mb02", SET_MB02 },
+    { "plusd", SET_PLUSD },             { "opus", SET_OPUS },
+    { "opus_rom", SET_OPUS_ROM },       { "zcontroller", SET_ZCONTROLLER },
+    { "byte_cobmect_mode", SET_BYTE_COBMECT }, { "AluTiming", SET_ALU_TIMING },
+    { "rtc_enabled", SET_RTC },         { "ide_scheme", SET_IDE_SCHEME },
+    { "gs_clock", SET_GS_CLOCK },       { "ngs_clock", SET_NGS_CLOCK },
+    { "v_sync_enabled", SET_VSYNC },    { "AudBoost", SET_AUDIO_BOOST },
+    { "AudVolume", SET_VOLUME },        { "hdmi_clkdrv", SET_HDMI_CLKDRV },
+    { "vga_pwm_phase", SET_VGA_PWM_PHASE }, { "tsconf_clk_cap", SET_TSCONF_CLK },
+};
+
+static uint16_t snapLiveId(const std::string& key) {
+    for (const auto& e : kSnapLive) if (key == e.key) return e.id;
+    return SET_NONE;
+}
+
+bool applySnapKeys(const std::vector<std::string>& keys,
+                   const std::vector<std::string>& lines, CommitReport& rep) {
+    memset(&rep, 0, sizeof(rep));
+    rep.blockedFeat = -1;
+    if (keys.empty() || anyDirty()) return false;
+    for (const std::string& k : keys)
+        if (snapLiveId(k) == SET_NONE || kDesc[snapLiveId(k)].cls == AC_REBOOT) return false;
+    if (!begin()) return false;
+    for (const std::string& k : keys) {
+        const std::string pre = k + "=";
+        for (const std::string& l : lines) {
+            if (l.compare(0, pre.size(), pre) != 0) continue;
+            const char* v = l.c_str() + pre.size();
+            const int32_t n = !strcmp(v, "true") ? 1 : !strcmp(v, "false") ? 0 : (int32_t)strtol(v, nullptr, 10);
+            set(snapLiveId(k), n);
+            break;
+        }
+    }
+    commit(rep);
+    // Applied and saved: nothing is staged any more. commit() leaves the dirty bits to
+    // the menu's next begin(), so a load from inside the menu (the snapshot browser)
+    // made the menu's exit ask "Apply N changed settings?" a second time (owner).
+    memset(g_dirty, 0, sizeof(g_dirty));
+    return true;
 }
 
 } // namespace Stage

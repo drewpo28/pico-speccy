@@ -738,3 +738,32 @@ there, its loader does not cross the Next layout). Test ELF `debug/DVp2-next-pss
   28 MHz and 60 Hz; a 48K/128K/Pentagon personality (ROM region + raster); load of a Next
   slot from another machine and of a Pentagon slot from the Next (both reboot); slot size
   and save time.
+
+## Differing settings applied live, not through a reboot (owner, 2026-12-15, hw-confirmed 2026-12-15 by the owner on UVp2w 16 MB)
+
+- Owner: "instead of a reboot, the power-cycle way, as the menu switches do, except overclock"; the
+  video mode stays asked as before (Yes = the reboot, full one when `hwKeysChanged`).
+- `Pss::load` (after the question, before the Next boundary and `requestMachine`): when the
+  machine does not cross the Next boundary, `Config::snapDiffKeys` lists the class 2/4 keys that
+  differ, and `nm::Stage::applySnapKeys` (UiStage.cpp) stages them and runs the menu's own
+  `Stage::commit` — the same live hooks, subsystem reconcile, budget gates, constraints, one Z80
+  reset and one `Config::save()` as the menu's Apply. Before `requestMachine` on purpose: commit
+  saves Config, so a layout reboot inside the machine switch comes back with the values.
+- Only keys with a live route in the menu are mapped (`kSnapLive`): AY48, SAA1099, ayConfig,
+  TurboSound, TSFM, Covox, Soundrive, Issue2, Timex video, ULA+, 16col, Beta 128, TR-DOS ROM,
+  MB-02+ on/off, Plus D, Opus (+ROM), Z-Controller, Byte COBMECT, ALU timing, CMOS (rtc), IDE
+  scheme, GS / NeoGS clock, V-Sync, audio boost, volume, HDMI clock drive, VGA PWM phase, TS-Conf
+  clock cap. Any OTHER differing key (esxDOS + ROM + images, GS on / RAM, MB-02 disks, IDE / ZC
+  images and raw windows, cartridges, Murmuzavr, VDAC2, audio driver, PSRAM, video mode / driver
+  / VGA colour, overclock, TFT) → nothing applied live, the old merge + `esp_settings_reboot`.
+- A live apply that does not take (`needsReboot` / `blocked` / `failed` / `constrained` — e.g. a
+  TC2048-only constraint evaluated against the old machine, a refused SRAM budget) falls back to
+  the merge + reboot too, with `ram=` written even when the merge finds nothing left to write.
+- The open menu's staged edits win: `applySnapKeys` refuses when `Stage::anyDirty()`.
+- `applySnapKeys` clears the dirty bits after its commit: a load from the menu's Quick slots
+  otherwise asked a second time on the menu exit ("Apply N changed settings?", owner 2026-12-15).
+  Host shot: one question, the menu closes into the snapshot. `debug/UVp2w-psslive2-1.1.6.elf`.
+- Host bench (2026-12-15): Pentagon slot saved with ZC + SAA off, loaded with both on → `[PSS] ...
+  2 setting(s) applied live`, no restart, storage.nvs follows; with GS mode also different → the
+  old path (`settings differ, rebooting into them`, warm restart). Flash +344 B, no .data/.bss
+  change. Test image `debug/UVp2w-psslive-1.1.6.elf` (16 MB).

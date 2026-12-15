@@ -142,7 +142,8 @@ timing. `OSD::esp_settings_reboot()` (OSDMain.cpp) is now what every SETTINGS re
 calls: the staged-settings commit (`rep.needsReboot`), both budget-gate reboots, the
 NIC pin-conflict hooks, profile load, the `requestMachine` / `MachineSwitch` layout
 boundaries, `powerCycle`'s fallback, ALF leaving Profi, the eLeMeNt SetUp's boot-class
-items, `.nex` launch, `.pss` hardware merge. It takes the WARM restart unless
+items, `.nex` launch, `.pss` hardware merge (since 2026-12-15 only for keys with no live
+route: the rest go through `nm::Stage::applySnapKeys`, no restart; docs/pss-snapshot-plan.md). It takes the WARM restart unless
 `Config::hwKeysChanged()`: storage.nvs (read after the caller's save / file rewrite, so
 profile load and the .pss merge count too) differs from the snapshot taken at the end
 of setup() in any of cpu_mhz, vreq_voltage, max_flash/psram/tft_freq, video_driver,
