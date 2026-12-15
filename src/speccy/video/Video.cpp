@@ -506,6 +506,13 @@ void VIDEO::restoreUiDS80Palette() {
 // the menu closes (visible artefacts in the side border).  Call after OSD close.
 void VIDEO::clearDS80Padding() {
     if (!vga.frameBuffer) return;
+    // The DS80 border geometry (always, since the Karabas raster, 2026-11-26): every
+    // byte outside the 256 content bytes is the border machine's (Update_Border_DS80:
+    // the timed border, its edge-tact pads, or slot 255 in Black). Byte 0 there is
+    // the pair (cell 0, cell 0), which a row effect recolours per line: after every
+    // hot key (F9/F10 volume) the pads went striped for a frame or two (Palette Test,
+    // 720x576, owner video 2026-12-15). Let the border machine repaint them instead.
+    if (ds80BandMode()) { brdnextframe = true; return; }
     const int pad_l = ((int)vga.xres - 256) / 2;
     if (pad_l <= 0) return;
     const int right_off = pad_l + 256;

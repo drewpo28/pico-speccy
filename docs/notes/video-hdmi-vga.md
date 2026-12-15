@@ -1672,6 +1672,24 @@ The grey slot (244) is the same on both pages and outside pair_lut.
   so the ISR runs one line later than the first cut assumed. The data DMA is only a few
   bytes ahead of the pins, so its read address is a fair "what is on screen now".
 
+### DS80 pads striped after a hot key: clearDS80Padding (hw-confirmed 2026-12-15 by the owner, `debug/UVp2w-ds80pad-1.1.6`, linked 17:19)
+
+Owner video `debug/2026-12-15 16-50-58.mp4` (Palette Test, 720x576): each F9/F10 press
+striped the 720x576 pads for 1-2 frames (the bottom band, then the top band and the upper
+side pads), then teal again.
+
+- Cause: every `do_OSD` (hot keys included) ends in `DS80Guard` -> `VIDEO::clearDS80Padding()`.
+  That memsets the bytes outside the 256 content bytes of EVERY row to 0. Slot 0 is the pair
+  (cell 0, cell 0), and the Palette Test recolours cell 0 on every line, so the pads showed
+  the row effect until the border machine painted them over.
+- The function predates the DS80 border geometry. Now that geometry is always live and
+  every non-content byte belongs to `Update_Border_DS80` (timed border, edge-tact pads,
+  slot 255 in Black).
+- Fix: under `ds80BandMode()` it only sets `brdnextframe` (do_OSD's caller sets it too).
+- Host: F1 menu open/close over the Palette Test leaves no residue in the next frame
+  (640x480). The host has no 720x576 pads, and F10 never shifted the effect there
+  (1 line a frame before and after the press).
+
 ### DS80 border phase from the VHDL, HALT snap removed (2026-11-28, NOT hw-tested)
 
 Owner: the old fit (TS_BORDER_240 = 10570 + Profi HALT-wake phase-0 snap in `FlushOnHaltTo`)
