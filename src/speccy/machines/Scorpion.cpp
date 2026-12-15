@@ -106,6 +106,13 @@ uint8_t Scorpion::turboPlusRead(uint16_t address) {
   return 0xFF;
 }
 
+// Yellow-PCB even-M1 (CPU.h g_scorp_even_m1): an M1 from 0x4000+ whose T1 is ODD
+// gets one wait T. Encoded as CPU.h g_m1_wait (wait when (T1 & 1) == value - 1).
+// ZXMAK2 busRDM1 does not look at the clock, so it stays on under turbo.
+uint8_t Scorpion::m1Phase() {
+  return g_scorp_even_m1 ? 2 : 0;
+}
+
 // ── .pss snapshot ─────────────────────────────────────────────────────────────
 
 uint32_t Scorpion::ramPages() {

@@ -57,8 +57,76 @@ generated**; the same shape would bite any other family that keeps a raw bank.
   `evenM1_C0=0xC0` agree on the 0x4000+ gate (MAME aligns ROM fetches too — the
   minority reading, not followed); MAME's scorpiontb drops even-M1 entirely,
   which is why Green has none.
+  **Fixed 2026-12-14, hw-confirmed 2026-12-14 (DVp2w, owner, with Late timing on):** that test lived ONLY in
+  `Z80Ops::fetchOpcode`; `exec_nocheck`'s inline fetch (most of the frame) had the
+  Leningrad M1 alignment but not this one, so Yellow ran as Green. Owner's report:
+  `children.scl` (MAXBOOT, sunset border demo) — the border stripes drifted on
+  Yellow, ZXMAK2 draws them as a solid continuation of the picture. Now
+  `Scorpion::m1Phase()` (= 2, odd T1 waits, also under turbo) and Leningrad's own
+  `g_len_m1` are composed by `CPU::m1WaitRecalc` into `g_m1_wait` (CPU.h), the one
+  M1-alignment byte both fetch paths test: no new hot-path test, fetchOpcode −68 B. Test ELF `debug/DVp2w-scorpyellow-m1-1.1.6.elf`.
+  **`scorp_green.tap` on Green: the picture depends on the load phase — expected, not
+  fixed (owner 2026-12-14).** Full-border SCORP picture in a HALT-synced loop: after F5 +
+  TAP Autostart it sometimes draws a blue bar through the S and notched corner squares,
+  after a typed LOAD "" (or an Early/Late/Early toggle) it is clean. The tape sets the
+  program's T-phase against the INT and the HALT loop keeps it (INT taken at T 70784
+  after Autostart, 70786 after LOAD "") — the same mechanism as Pi48_4k_1000_v2.tap's
+  12.20/12.22 (load = random phase, RUN = fixed). The owner sees it flip run to run, so
+  it is the tape phase, not the F5 path. Ruled out: Late timing (it only moves the phase
+  1T), INT length 32 vs 36 (no change), the frame variables (identical after both loads;
+  a bare updateStatesInFrame does not fix it). OPEN question, not acted on: ZXMAK2 latches
+  the Green border on 4T stage 3 (Yellow 0), we use Yellow's phase on every Scorpion;
+  `tStatesBorder` -2 or -3 made both load paths draw the clean picture on the host, but
+  that was an empirical shift with no reference behind it and was reverted. Settle it
+  only with a real Green (does the picture flip there too?).
+  **Second reference, read 2026-12-14 (source reading, NOT hw-tested): xpeccy-plus**
+  (github.com/dotkoval/xpeccy-plus, `src/libxpeccy/hardware/scorpion.c`,
+  `res/layouts.conf`, `res/machines/scorp*.conf`, `docs/machines-reference.md`; its
+  Scorpions are read off romychs' YScorp / Scorpion256TPlus schematics). Yellow and
+  Turbo+ (= our Green) share ONE horizontal layout: 448 dots/line, INT 64 lines above
+  the paper and 8 dots left of it (first paper dot 14340 T after INT — the 48K's
+  position, pipeline included), `4t-border = yes` on BOTH boards with the latch on
+  every 8th dot aligned to the paper start — i.e. no Green-specific latch stage; the
+  boards differ only in 312 vs 316 lines. So xpeccy-plus sides with what we have (one
+  latch phase for every Scorpion), not with ZXMAK2's stage 3, and gives the −3 shift
+  no backing either. Other agreements: even-M1 = Yellow only, RAM fetch only, odd T1
+  waits (`scoMRd`, Turbo+ PLD 15.3 has none); `floatbus = attr` with the counters 4 T
+  ahead of the picture (our attribute-dominant #FF). Differences to keep in mind: INT
+  32 T there (Turbo+ flip-flop, maker says 9 µs; the Yellow's is an RC pulse of ~45 T
+  that they leave at 32) vs our INT_END 36; Kempston #1F reads 0 with no joystick,
+  d6/d7 = VG93 DRQ/INTRQ, d5 grounded (not modelled here).
+  **`[SPH]` diagnostic (2026-12-14, `SCORP_PHASE_TRACE`, default OFF):** the UART log
+  of 20 F5 loads was byte-identical good or bad — nothing stock prints the phase. The
+  trace logs the frame T at every flash-load block (`flashload blk=`), at a tape stop,
+  and at the first 6 HALT-synced INTs after each of those (`halt-int t=`): the number
+  to correlate with the picture on the board. Test ELFs `debug/DVp2w-scorp-sph-1.1.6.elf`
+  and `debug/m2p2-scorp-sph-1.1.6.elf` (PIO HDMI, 16 MB; both carry INT_END_SCORPION_GR 32).
+  hw 2026-12-14 (owner): a GOOD picture after F5 logged `halt-int t=70786` on all 6 INTs
+  (pc=6228, the loop; late=0), the 6 flash-load blocks at random T (1552 … 31565) — the
+  host's clean phase exactly. A BAD picture (and every earlier bad run) logged
+  `halt-int t=70785`: **hw-confirmed 2026-12-14 — a 1 T difference in the HALT-loop
+  phase against the INT decides the picture** (host: 70784 bad, 70786 good; so of the
+  four HALT phases 0/1 are bad, 2 good, 3 untested). The program (block 5 at #6200,
+  disassembled with tools/z80disasm.py): `8D06` detects the frame length (delay loop
+  `8D66` raced against an IM2 handler that stores E), then IM 2 with a #FE00 table of
+  #FF → RET at #FFFF, `HALT / EI / delay / OUT (C),0 …` — **its only sync is the HALT;
+  it never reads #FF.** A real Z80 resumes a HALT on its 4 T NOP grid, so a real Green
+  has the same four phases after a tape load; with a 4 T border latch no OUT placement
+  is robust to all four, so either the real picture flips too or the real board holds
+  the phase (an early Turbo+ with PLD 15.1 still has even-M1, xpeccy-plus — two phases
+  only — speculation, not acted on). Nothing here shows our model wrong; still only a
+  real Green can close it.
 - **Timing = the 48K numbers, uncontended**: 224 T/line × 312 = 69888 T/frame, paper
-  14336 T after INT (`TS_SCREEN_48` reused in the Video Reset branch), INT_END 36.
+  14336 T after INT (`TS_SCREEN_48` reused in the Video Reset branch), INT_END 36 on
+  the Yellow (libspectrum; nobody has measured its RC pulse — xpeccy-plus reads ~45 T
+  off the schematic and leaves 32). **Green-timing boards (Green/Turbo+, GMX, 1024,
+  ProfROM): INT_END_SCORPION_GR = 32 since 2026-12-14 (NOT hw-tested, in the `[SPH]`
+  test ELFs):** the maker's article (zxlab.ucoz.ru, "Плата Scorpion ZS-256 Turbo+",
+  2011) says the Turbo+ INT «формируется цифровым способом», «длительность жёстко
+  задана и равна 9 mks» = 31.5 T, and that it cured the «повторный захват прерывания»
+  in turbo; ZXMAK2 UlaScorpionGreen and xpeccy-plus both use 32. The turbo doubling
+  (`IntEnd <<= m`) gives 64 ≈ 63 T at 7 MHz. The 36 had only libspectrum behind it;
+  the owner had already seen 32 vs 36 make no difference to `scorp_green.tap`.
   Takes the **48K audio branch** (624 samples — same rule as Profi), the 48K-family
   border geometry (step=4 pair-write), the 48K/Profi 50 Hz video-mode planes. No
   contention anywhere (`ramContended` false, all `Draw(3, …)` I/O-contention sites

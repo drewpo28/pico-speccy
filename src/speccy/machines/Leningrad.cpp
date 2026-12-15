@@ -27,6 +27,7 @@ void Leningrad::apply() {
     //            clock, reset by WRBUF); CLK is inverted against L1 and the INT
     //            lands after the first CLK edge of its line, so the phase flips:
     //            T1 ODD waits.
+    // (Read by CPU::m1WaitRecalc into g_m1_wait, the byte the fetch paths test.)
     g_len_m1 = !base ? 0 : l1 ? 1 : l2 ? 2 : 0;
     g_len_rd = (base && l2) ? 2 : 0;
     g_len_fe = l1 ? 1 : l2 ? 2 : 0;

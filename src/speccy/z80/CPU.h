@@ -106,7 +106,13 @@ visit https://zxespectrum.speccy.org/contacto
 // pixels of 12 MHz = 27.75 T of the 3 MHz CPU.
 #define INT_END_PROFI_DS80 28
 #define INT_START_SCORPION 0
-#define INT_END_SCORPION 36   // libspectrum: 36 T INT pulse
+#define INT_END_SCORPION 36   // Yellow PCB: libspectrum's 36 T (the board's RC pulse has no measured figure)
+// Turbo+ / Green PCB (and GMX, 1024, ProfROM, which take its frame): the INT is a
+// digital pulse of a fixed 9 us (maker's article, zxlab.ucoz.ru "Плата Scorpion ZS-256
+// Turbo+") = 31.5 T at 3.5 MHz; ZXMAK2 UlaScorpionGreen and xpeccy-plus both use 32.
+// Under turbo CPU::updateStatesInFrame doubles it (IntEnd <<= m): 64 ≈ the 63 T a
+// 9 us pulse spans at 7 MHz.
+#define INT_END_SCORPION_GR 32
 
 
 
@@ -116,9 +122,16 @@ visit https://zxespectrum.speccy.org/contacto
 // Scorpion Yellow-PCB even-M1: the board holds /WAIT so every M1 cycle fetching
 // from 0x4000+ starts on an even T-state (ZXMAK2 UlaScorpionYellow busRDM1,
 // Unreal evenM1_C0=0xC0, MAME is_m1_even — the Green/Turbo+ boards dropped it).
-// A plain global tested once per opcode fetch (the g_ngs_zxdma pattern) — set in
-// CPU::reset only, so it can never be stale mid-frame.
+// Set in CPU::reset; the fetch paths do NOT test it: Scorpion::m1Phase() turns it
+// into g_m1_wait below. (Before 2026-12-14 only fetchOpcode() tested it, and
+// exec_nocheck's inline fetch — most of the frame — ran Yellow without even-M1,
+// i.e. as the Green board.)
 extern bool g_scorp_even_m1;
+// M1 /WAIT alignment, the one byte both opcode-fetch paths test: 0 = off, else an
+// M1 from 0x4000+ waits one T when (T1 & 1) == value - 1. Composed by
+// CPU::m1WaitRecalc (CPU.cpp) from the machines' own phases: Leningrad's g_len_m1,
+// Scorpion::m1Phase().
+extern uint8_t g_m1_wait;
 // Leningrad-1 / -2 (machines/Leningrad.h), all derived in Leningrad::apply() from
 // CPU::reset and CPU::updateStatesInFrame, zero on every other machine:
 //  g_len_m1 / g_len_rd — /WAIT alignment of an opcode fetch / a data read from RAM
