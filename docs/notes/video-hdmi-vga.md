@@ -1642,6 +1642,18 @@ v_cnt steps at h=591, INT v=257 h=657) and the owner's Karabas GO capture
   the hardware it was written for is unknown — not a reference.
 - Build: `debug/DVp2w-lpal-1.1.4` (raster + row palette + DS80 border span, 13:20:51), hw-ok.
 
+### DS80 row palette vs Scanlines: refusal no longer sticks (2026-12-15, NOT hw-tested)
+
+Owner: Scanlines on (Darkest) -> Palette Test goes two-colour; Scanlines back off -> still
+two-colour until F11. The first half is a limitation: the HDMI PIO `hdmi_lpal_enable` refuses
+with `hdmi_scanlines` (also CRT grille, x3/x4/pad modes, a non-pair conv program; the HSTX
+build refuses only CRT/big scale), so the test falls back to the per-frame palette. The second
+half was a bug: `lpalStart` set `s_lpRefused` for the DS80 session and only
+`profi_ds80_driver_set(false)` (DS80 off; F11 does it) cleared it. Now
+`restoreUiDS80Palette()` (the menu closing over DS80, where every one of those settings is
+changed) clears it too, so the next mid-frame write asks the driver again. Not in
+`profi_ds80_driver_set`: a refused guest keeps `profi_palette_dirty` and pushes every frame.
+
 ### DS80 border phase from the VHDL, HALT snap removed (2026-11-28, NOT hw-tested)
 
 Owner: the old fit (TS_BORDER_240 = 10570 + Profi HALT-wake phase-0 snap in `FlushOnHaltTo`)

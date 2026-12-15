@@ -475,6 +475,13 @@ void VIDEO::restoreUiDS80Palette() {
     if (!profi_palette_ui_saved_valid) return;
     for (int i = 0; i < 16; i++) profi_palette_live[i] = profi_palette_ui_saved[i];
     profi_palette_ui_saved_valid = false;
+    // The menu may have changed what made the driver refuse the row palette
+    // (Scanlines, CRT grille, video mode): let the next mid-frame write ask again.
+    // Not in profi_ds80_driver_set(): a refused guest keeps profi_palette_dirty set
+    // and pushes every frame, which would retry (alloc + log) every frame. Until
+    // 2026-12-15 only a DS80-off cleared it, so Palette Test stayed two-colour
+    // after Scanlines went back off, until F11 (owner report, Karabas ROMain).
+    s_lpRefused = false;
     Debug::log("[PAL] UI palette handed back (guest live0=%06lX, pair %s)",
                (unsigned long)profi_palette_live[0],
                profi_ds80_active ? "re-pushed" : "not armed - array only");
