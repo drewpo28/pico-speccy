@@ -46,6 +46,15 @@ set_source_files_properties(src/speccy/devices/sound/midi_wt.c PROPERTIES
     COMPILE_FLAGS "-O3 -ffast-math -funroll-loops")
 set_source_files_properties(src/speccy/video/Video.cpp PROPERTIES
     COMPILE_FLAGS "-O3 -funroll-loops")
+# Clash fix (Declash): frameEnd once a frame and line() per paper line, both flash-
+# resident. At -Os bmpAt/fgAt/bits32 stayed out-of-line calls in every inner loop
+# (2026-12-02, declash6 -> 15 FPS in Manic Miner with the sprite-shape search).
+set_source_files_properties(src/speccy/video/Declash.cpp PROPERTIES
+    COMPILE_FLAGS "-O2")
+# Video > Remaster tones: Remaster::line is 256 pixels x 4 neighbour lookups per paper
+# line; at -Os its neighbour helper stayed a call per lookup.
+set_source_files_properties(src/speccy/video/Remaster.cpp PROPERTIES
+    COMPILE_FLAGS "-O2")
 # Z80 эмулятор — самый горячий код, критично для производительности.
 # Since 2026-09-06 the whole core is SRAM-resident (Z80_CORE_IN_RAM, cmake/memory-layout.cmake) and
 # therefore compiled -Os: 24.5 KB of SRAM against 44 KB at -O3 (15.4 KB + 1 KB dispatch

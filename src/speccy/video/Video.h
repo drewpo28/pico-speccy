@@ -573,6 +573,10 @@ public:
   // blExpandLine patches the finished line before any scaling. Set by
   // Leningrad::apply(), zero on every other machine.
   static bool len_glitch;
+  // The renderer raises bl_line_done at every line end while this is set (one load in
+  // MainScreen, in place of len_glitch): len_glitch or Video > Clash fix (Declash.h)
+  // active this frame. EndFrame recomputes it once a frame.
+  static bool line_hook;
   // TS-Conf VDAC2 (FT812): VConfig b2 hands the whole framebuffer to the chip's
   // display list. ft_live = that mode is on: the beam renderer and the border
   // machine are parked, core1 renders the swapped list band by band into the fb

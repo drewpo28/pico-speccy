@@ -132,6 +132,17 @@ static const Option opt_crt[] = {
     { "Grille med",   5 },
     { "Grille hard",  6 },
 };
+// Remaster: Tones = light on the upper-left edges of shapes, shade on the lower-right
+// and a soft drop shadow, per ZX pixel (Remaster.h; Gigascreen is suspended meanwhile).
+// The host also has Scale2x, and Remaster = Scale2x + the tones on the 2x picture.
+static const Option opt_remaster[] = {
+    { "Off",      0 },
+#if HOST_BUILD
+    { "Scale2x",  1 },
+    { "Remaster", 2 },
+#endif
+    { "Tones",    3 },
+};
 static const Option opt_secondjoy[] = {          // 1-based in Config, do not shift
     { "DPAD #1", 1 },
     { "DPAD #2", 2 },
@@ -1737,6 +1748,8 @@ static const Node kVideo[] = {
     NM_RADIO(TXT_VID_RENDER,     SET_RENDER,     opt_render,     nullptr),
     NM_RADIO(TXT_VID_SCANLINES,  SET_SCANLINES,  opt_scanlines,  nullptr),
     NM_RADIO(TXT_VID_CRT,        SET_CRT_FILTER, opt_crt,        nullptr),
+    NM_RADIO(TXT_VID_REMASTER,   SET_REMASTER,   opt_remaster,   nullptr),
+    NM_BOOL (TXT_VID_DECLASH,    SET_DECLASH,    nullptr),
     // Host: on = the machine follows the monitor's refresh (smooth scrolling, a 50 Hz
     // machine runs ~20% fast on a 60 Hz screen), off = the machine's own frame rate.
     NM_BOOL (TXT_VID_VSYNC,      SET_VSYNC,      nullptr),

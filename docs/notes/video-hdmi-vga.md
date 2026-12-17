@@ -1933,3 +1933,208 @@ on PiZero (GP44-46) and Olimex PC2 (GP32/33). So Auto went back to analog only:
 lost "+ HDMI". The predicate and the rest of 7b5252d1 stay (the tick still writes
 HDMI then the analog output only when both are on, which no driver does now).
 HDMI audio = Audio > Driver = HDMI. NOT hw-tested.
+
+## Clash fix and Remaster (ZXRay-style, 2026-12-02, NOT hw-tested; test ELF `debug/DVp2w-declash-1.1.4`)
+
+Idea from zxray.win (closed Windows emulator: Scale2x "Remaster", Real-ESRGAN, beta clash fix).
+- **Video > Clash fix** (all builds, `Config::declash`, `src/speccy/video/Declash.cpp`): per 8x8 cell
+  a learned background; foreground = set pixels not in it; touching foreground cells = one sprite;
+  its ink by pixel vote (empty-background cells x1, attribute changed by the game within 50 frames
+  x8, the sprite's colour of the last 6 frames x4). Fix = sprite pixels in its ink; restore = the
+  background's pixels in the background ink where the game painted the cell for the sprite.
+  Host-checked: Manic Miner (Willy under the red ledge), Chuckie Egg (hens on ladders), Treasure
+  Island Dizzy (mostly white, spots left near palms; multi-colour sprites get one colour).
+- Board wiring: analysis once a frame from `EndFrame` (`declashFrame`, flash, only while wanted;
+  `Declash::wanted()` is an inline bool read); repaint per paper line in `blExpandLine` via
+  `hookPaperRow` (fb row, borderless stage or big-mode stage). The line-end flag is
+  `VIDEO::line_hook` = len_glitch | dc_line, read by MainScreen in place of len_glitch: `.zxovl`
+  size unchanged. DVp2w vs HEAD: `.data` +56 (EndFrame +48, veneer 8), `.bss` +12, 0 symbols
+  crossed 0x20040000. State ~31 KB `tryCalloc`ed at the first classic frame, freed when off or
+  on a non-classic machine. Not in the Snow renderers (they do not raise line_hook).
+- Gaps: a sprite standing still > 3 s becomes background; first frame in a new cell still clashes
+  (decisions lag one frame); Gigascreen On / Auto with flips, ULA+, hi-res, 16col: off.
+- Round 2 (2026-12-02, Treasure Island Dizzy, host-checked, NOT hw-tested): (1) a room drawn
+  over ~20 frames made all of it "sprites" (late cells = pixels added, kSlow; 64 comps full) and
+  its one-frame attribute pass re-fired the scene 16 frames later -> scene needs a busy frame
+  (>=24 cells changed now), cells changed while settling learn in 5 frames with bg = AND of
+  frames since, settle = no decisions, attrs painted then are not "recent"; (2) the game erases
+  and draws Dizzy in different frames: a cell keeps its ink 3 frames without a component, plus a
+  halo of empty neighbours; (3) "transparent" Dizzy: sprite pixels = row hull across the
+  sprite's cells | column hull (fg above and below, 12 rows); (4) hero memory (biggest coloured
+  sprite's ink, 500 frames) for a same-size sprite with no vote after a new screen; (5) empty
+  cells in the ink of the scenery beside them vote x1/4 (red around a trunk made Dizzy red for
+  the rest of the room). Host diag: `PICOSPECCY_DCLOG=<frame>`, `PICOSPECCY_DCCELL=col,row`.
+  Gap: ~12 frames of bush pixels painted white when Dizzy is drawn inside a new room's bush.
+  hw (DVp2w, declash2): white kept on 48K bench, but red after a room change + yellow on the
+  first step on the owner's machine; reproduced on a Pentagon bench: the first colour came from
+  ONE pixel vote (v=1, a toe in the red around a trunk) and the colour memory kept it -> a first
+  colour (no remembered one) now needs votes >= 1/4 of the sprite's pixels, else the hero
+  fallback. Dead end: hero ink as a prior vote for the nearest hero-sized sprite - the animated
+  DIZZY logo became the "hero" and Dizzy + the water line turned magenta. Bench: arch is set in
+  the newline-separated storage.nvs (`arch=Pentagon`, `romSet=128Kp`).
+  declash3 on hw: still yellow when Dizzy STANDS ~5 s, then walks or jumps (owner's recipe).
+  Standing > kSlow makes him background; moving again he has no vote -> hero fallback, and the
+  hero was the biggest coloured sprite = the in-place animated logo / score (magenta on the
+  bench, yellow on hw). Hero now only from a sprite that took cells no sprite coloured lately
+  (compNew, it moves); kHeroKeep 1500 frames. Bench recipes: `1000:Z:300` and `1000:Space:6`
+  after the Enter at 600. declash4 `debug/DVp2w-declash4-1.1.4`: hw-confirmed 2026-12-02 on DVp2w
+  (Dizzy white: stand + walk / jump, room changes).
+- Round 3, sprite shapes (Manic Miner: Willy's head under the Central Cavern ledge, 2026-12-02,
+  host-checked, NOT hw-tested, `debug/DVp2w-declash6-1.1.4`): MM draws Willy with OR and the
+  ledge's top two rows are solid, so the head there cannot be told from one frame. Now a sprite
+  whose box has no background pixel inside or right around it has its shape remembered (48
+  shapes, ink-tagged, + the mirror image, LRU, >= 8 rows and 24 px); a sprite crossing scenery
+  is matched (every shape pixel set on screen, every fg pixel in the shape; own ink first, then
+  any ink: MM's lives at the bottom are Willy's walk frames in cyan). line() paints the shape in
+  the sprite's ink and the gaps inside it (Willy's eye) in paper; a match is used only if it
+  still fits the live screen (`ok` checked once), a frame without one tries last frame's.
+  Dead ends: a single "hero" for shapes (MM's guardian is a bigger moving sprite; a position
+  anchor lost Willy); clean = all cells empty (Willy is never clean in Central Cavern). Bench:
+  start-under-ledge 304/351 frames matched, return walk 83/88. `PICOSPECCY_DCSHAPE=1` logs it.
+  First-colour threshold relaxed to "fewer than 4 vote pixels" (1/4 of the sprite kept Dizzy
+  green after a long rest). **declash6 on hw (DVp2w): works, but 15 FPS** in Manic Miner.
+  Cause, measured on the host (`PICOSPECCY_DCTIME=1`: shapes() avg/max us per 250 frames +
+  comp/search/candidate/screen-row counters): MM's conveyor is 19 animated 4x3 fragments a
+  frame, each a full search (every shape x every offset, ~1000 placements, bits32 per row),
+  160 us avg / 600 us max on x86. Fixed (declash7, `debug/DVp2w-declash7-1.1.4`, NOT
+  hw-tested): no search under 16 fg px (`kSearchMin`); placements only where the sprite's
+  first pixel (top row, leftmost) lands on a shape pixel, fg checked in registers before the
+  screen; all boxes in one pass over the cells (was nComps x 768); Declash.cpp at `-O2`
+  (cmake/source-flags; at -Os fgAt/bmpAt/bits32 were out-of-line calls, +~2 KB flash).
+  Host: 11 us avg / 27 us max, candidates 650k -> 7k per 250 frames, Willy matched in more
+  frames than before (the old first-fit scan missed some), Dizzy unchanged.
+  **declash7 hw-confirmed 2026-12-02 (DVp2w): works, 50 FPS.**
+- **Clash fix vs Gigascreen Auto** (2026-12-02, host-checked, NOT hw-tested,
+  `debug/DVp2w-declash8-1.1.4`): Dizzy 7 Redux 128K RUS double-buffers through #7FFD D3,
+  every flip arms Gigascreen Auto, and `declashFrame()` returns early while the blend is
+  live, so the Clash fix was OFF for the whole game (Dizzy yellow on a trunk, green in the
+  grass, "after standing" only because he stood on one). Tell: the `[DC] f=` counter stops
+  at the game start. Now Auto does not engage while Clash fix is on (Video.cpp EndFrame,
+  the Auto block; the `[GS] auto:` stuck follow-up is quiet then too); Gigascreen On still
+  wins. Host: white standing on the trunk, jumping, walking, as with Gigascreen Off.
+  Owner: with Gigascreen Off it still went yellow — repro: start, wait 5 s, Q (password
+  box), Enter, wait. The game draws Dizzy WITH the room, so the settle learns him as
+  scenery; only his idle-bob rows stay foreground (two 25 px pieces), kept white by the
+  cells' `lastWin` continuity and filled by the hull. The password box is a new scene: it
+  clears `lastWin`, the restored room has the same baked Dizzy, the pieces have no vote
+  but the yellow attribute -> yellow, also when he walks off (the alone cells vote the
+  attr). The hero rule does not help: Dizzy's 25 px pieces lose "biggest moving sprite" to
+  an animated plant. Dead end: a hero pixel mask un-learnt from the background at settle
+  end (the mask was the plant's). Fix (declash9, `debug/DVp2w-declash9-1.1.4`, host-
+  checked; **hw-confirmed 2026-12-02 DVp2w: Dizzy stays white**): **colour memory by cell content** — every decided cell records
+  {cell, ink, FNV hash of its 8 bytes + attribute} in 64 slots (`State::mem`, slot in
+  `Cell::pad`, LRU); when a settle ends, a cell whose content hash is unchanged gets
+  `lastWin` back (within kHeroKeep). Host: white after Q/Enter, walking both ways;
+  Treasure Island and Manic Miner unchanged.
+- **Chuckie Egg ladder: the attribute flips every frame** (declash10, 2026-12-02, host-checked,
+  NOT hw-tested; `debug/DVp2w-declash10-1.1.4`, also carries Remaster Tones). On a ladder
+  the game paints Harry's cell yellow (06) and magenta (03) on alternate frames (trace: `a=`
+  in line() alternating; Clash fix off shows Harry and the ladder blinking). The decisions
+  are made at a frame end and used a frame later, so "paint the sprite yellow" met the
+  yellow attribute and "restore the ladder" met the magenta one: every other frame wrong.
+  Fix: frameEnd keeps the sprite ink (`fixInk`) and `restore` whatever the attribute is now;
+  **line() compares both with the attribute of the line it draws** (doSpr / doBack). Also a
+  cell the sprite left within kHoldWin, and one beside a sprite cell in the same attribute
+  regardless of that cell's bgAttr, counts as sprite (the empty cells by the ladder are
+  yellow in their own right). Host: walk across and climb, Harry yellow and ladder magenta
+  in every frame; Treasure Island, Dizzy 7 (Q/Enter), Manic Miner unchanged.
+- **The Addams Family (Ocean 128K): Gomez green, Clash fix mostly off** (declash11, 2026-12-02,
+  host-checked, NOT hw-tested; `debug/DVp2w-declash11-1.1.4`). Bench: the Ocean 128K tzx from
+  `~/pico-speccy/!zxnext/games/yarrr/GAMES/tzx/A/`, keys `900:1` (menu), O/P walk, Gomez starts in the
+  white cells by the cross. Four causes, four rules: (1) **settle extended by sprites**: the game
+  changes 24-38 cells a frame (Gomez + two skeletons), `kBusyCells` saw a screen "still being
+  drawn" for kSettleMax after every room wipe -> busy now also needs `recent8` (different cells
+  changed within kQuick frames) >= `kBusyWin` 96 (sprites: 25-62 in Addams, 44-57 in Dizzy 7;
+  a room drawn over ~15 frames in Treasure Island: 160-500). (2) **no colour at all**: the
+  game never paints attributes for its sprites and the scenery fills every cell, so no empty
+  cell ever voted -> cells shared with scenery vote their ink (`bgVotes`), used only when the
+  sprite has no other colour anywhere (no painted / empty cell, no memory); with the memory x4
+  it then keeps that colour over other scenery (Gomez white through the bushes, as ZXRay shows
+  it; a skeleton first seen in the bushes stays green on the white fence - the policy is "a
+  sprite keeps its colour", the original is white there). (3) **the hero was the title's
+  animated skull** (green, 59 px, "moving" by compNew): the hero candidate's box must move
+  in kHeroMoves=3 frames (`heroBox`, `heroMoves`; boxes() now runs for every comp before the
+  hero pass, shapes() reuses them). (4) **a rest forgets the colour**: lastWin is now valid
+  while the cell has not changed since (`winValid`), restarted at the change. Regression set
+  (`reg.sh` in the session scratchpad): Chuckie ladder, Dizzy 7 Q/Enter, Manic Miner, Treasure
+  Island x2 all unchanged in colour. RAM-resident symbols identical to declash10.
+  **declash12** (owner on hw with declash11: Dizzy 7 yellow after walking left into the next
+  room; host repro `2600:Z:500` from the root_d7 recipe): not memRestore (it revived only the
+  energy-bar cells) - rule (2): in the first frame after the settle, one-cell fragments of Dizzy
+  (drawn with the room, baked) took the ground's yellow from bgVotes, their cells remembered
+  it, and Dizzy borrowed it x4 next frame over his 3 white pixels and over the hero. Now a
+  scenery-derived colour is **weak**: `kWeak` flag in lastWin, counted in `weakVotes` only
+  (never in lastVotes/votes, never memRecord-ed), used as the last resort together with
+  bgVotes, and only for a sprite-sized component (>= 2 cells, >= kSearchMin px). Dizzy: 3
+  white votes fail the evidence threshold -> hero (white) -> memory. Addams side effect: the
+  skeletons are white too now (hero-sized, no strongly coloured hero-sized sprite about),
+  like ZXRay's shot. `debug/DVp2w-declash12-1.1.4` (build 21:22:37): **hw-ok 2026-12-03 for
+  Dizzy** (owner).
+  **declash13** (2026-12-03, owner on hw with declash12: Addams "the hero is recoloured to the
+  background's colours almost all the time"; the host had it too - Gomez green in the garden
+  until the white hall, `[DCH]` trace). The game never paints a cell for Gomez: the only
+  evidence is the empty cells he crosses, and their attribute is the region's (the garden's
+  green = the scenery's own ink around them, `sceneryInk`). Rule: a sprite whose colour
+  evidence is nothing but scenery-coloured empty cells (never a painted cell, never an empty
+  cell in a colour the scenery around lacks - Harry's yellow between green platforms stays
+  his own) is **white (15)** once it moves into uncoloured cells, and the white is remembered
+  as `kAuto` so a rest keeps it; a colour of its own is remembered as `kPaint` (`painted`,
+  `paintMem`, `autoMem` per comp). First try without the "colour the scenery lacks" part made
+  Harry white (Chuckie Egg paints him once, long before kAttrRecent). Host: Gomez white the
+  whole run, skeletons white, Harry yellow, Willy/Dizzy unchanged.
+  **Manic Miner head under the ledge (hw video 2026-12-03 09-03-08.mp4): NOT reproduced on
+  the host** - standing or walking, 48K or Pentagon, even with `PICOSPECCY_DCLAG=1` (new host
+  env: frameEnd analyses last frame's screen while line() draws this one, the board's worst
+  case). On hw the head's top rows (the ledge's solid row + first brick row) stay red: that is
+  what the shape matcher alone fills (rowHull needs a sprite pixel on both sides), so on the
+  board the matcher yields nothing there while the host matches Willy's shape every frame.
+  Diagnostic built: **`DECLASH_TRACE`** (cmake/trace.cmake, `#if DECLASH_TRACE`, host prints
+  with `PICOSPECCY_DCM=1`): `[DCM]` on a change of the matcher's outcome (shapes known, last
+  frame's matches as line() checked them `pk=` 1 fits / 2 not / 0 unchecked / 9 none,
+  sprites searched, matches, the biggest searched sprite's box/ink and result, `stale` =
+  last frame's match re-used), `[DCL]` per shape learnt, `[DCH]` on a change of the biggest
+  sprite's colour with its votes. `debug/DVp2w-declash13-1.1.4` (build Dec 3 09:45:53) has
+  the rule AND the trace (+~150 B .bss for the trace statics; Declash code stays in flash);
+  `build-all/DVp2w` is configured with `-DDECLASH_TRACE=ON` since then. Host expectation
+  for Willy under the ledge: `[DCM] ... i7 -> match x,y`, `pk=1...`, `sh=` 10-20.
+  **declash14** (2026-12-03, owner's UART log `logs/devttyACM0_2026_12_03.10.31.04.979.txt`
+  with declash13: "Addams white but not everywhere, MM head white but blinks"). The log said:
+  (1) MM: Willy's shape IS matched (`i7 -> match x,104`, standing and walking), but every
+  ~10th frame line()'s check of a match on the live screen fails (`pk=1229` / `2119`) and the
+  whole shape is dropped for that frame -> the head's top rows red for a frame = the blink.
+  Also `sh=48`: the shape table is full and churns (`[DCL]` 50 learns in 500 frames, partial
+  Willys 8x11, 6x8, 8x14 learnt as "clean" shapes: the frame end catches him part-drawn on the
+  board, which the host never showed). Fix: the check is per row (`Match::fit` bitmask,
+  `bad` count), a match stays while at most 1/kMatchBad (a quarter) of its rows are off, and
+  only the fitting rows paint; a moved sprite still fails (13 of 16 rows off on the host).
+  `[DCM] pk=` now prints `ok:bad` per match. (2) Addams: Gomez got the weak wall colour
+  (`win=2w`, red cellar) with `hero=15` fresh, because a red game-painted 124 px sprite
+  (hero-sized) was about and `sizedDecided` blocked the hero fallback. Now `heroAuto` (the
+  hero's white came from the never-painted rule): every uncoloured hero-sized sprite is white
+  regardless of other coloured sprites (skeletons too). Regression host-clean (7 recipes).
+  `debug/DVp2w-declash14-1.1.4` (build Dec 3 10:41:55, trace still in): **hw-ok 2026-12-03**
+  (owner: "MM does not blink, Addams white everywhere"). Its log (same file, second session):
+  Willy's rejected fits have 6-9 rows off (a moved sprite - right to reject), the rest 1:0;
+  the shape churn remains (`[DCL]` 40-100 per 500 frames in MM, table full at 48; partial
+  Willys learnt as clean shapes at the frame end - the host learns 18 in a whole run). OPEN:
+  why the board's frame end sees part-drawn sprites; harmless so far (a matched shape refreshes
+  its `seen`, the churn evicts the idle ones). `build-all/DVp2w` reconfigured with
+  `-DDECLASH_TRACE=OFF` afterwards.
+- **Video > Remaster** (host): Scale2x + 5 light/shade tones in host present().
+- **Video > Remaster = Tones on the board** (2026-12-02, host-checked, NOT hw-tested; test ELF
+  `debug/DVp2w-remaster1-1.1.4`): `src/speccy/video/Remaster.cpp`, Config::host_remaster = 3
+  (board menu Off / Tones; host keeps 1/2 in present() and gets 3 too). Owner's pick of the
+  limits: **tones only, no Scale2x** — the HDMI line plays twice (no different lower half)
+  and a pair table cannot hold 80 colours. The host rule in SOURCE pixels (diagonals at 1
+  and 2: +2/+1 light, -2/-1 shade, -1 drop shadow). Palette: 4 tones x 16 = slots 17..80,
+  the Gigascreen blend slots — free because **Remaster suspends Gigascreen** through
+  `gigascreenModeIncompatible()` (owner's idea; also frees the prev-FB). Other free slots
+  were 137..151 + 200..215 only (UI 152..167, preview 168..183, HDMI islands 184..199 and
+  216..239). Slots are (re)programmed by `Remaster::frame` on the first live frame and on a
+  `paletteGen` change. `Remaster::line` runs in blExpandLine after Declash, on the bordered
+  fb row only (off under Render border = No, the overlay stage, ULA+, hi-res, 16col, non-ZX
+  machines): rows above = this frame (already toned: a tone slot decodes back to its colour),
+  rows below = last frame's, so no line lag and no tearing; one frame of lag on lower-right
+  shade of a moving sprite. Fast path skips 4-px words with a flat 5-row neighbourhood
+  (host frame bit-identical). -O2 (cmake/source-flags.cmake): no calls in line(). RAM: EndFrame
+  +36 B, a veneer, 4 B .bss; tables 512 B heap while on.

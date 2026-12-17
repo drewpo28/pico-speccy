@@ -427,7 +427,14 @@ const char* romsetName(int32_t composite);
     /* Additional hardware > Opus Discovery > ROM (Config::opus_rom: 2.22 / QuickDOS    */ \
     /* 2.31). Live: Opus::init swaps the ROM and clears the 6116 (other table layout), */ \
     /* then the Z80 restarts (F_ZXRESET). APPEND ONLY.                                  */ \
-    X(SET_OPUS_ROM,       AC_LIVE,   F_ZXRESET,             get_opusRom,    put_opusRom,   hook_opusRom,   -1)
+    X(SET_OPUS_ROM,       AC_LIVE,   F_ZXRESET,             get_opusRom,    put_opusRom,   hook_opusRom,   -1) \
+    /* Video > Remaster (Config::host_remaster: Off / Scale2x / Remaster on the host's */ \
+    /* present(), 3 = Tones in the emulator on both, src/speccy/video/Remaster.h).    */ \
+    /* APPEND ONLY.                                                                    */ \
+    X(SET_REMASTER,       AC_LIVE,   F_PREVIEW,             get_remaster,   put_remaster,  hook_remaster,  -1) \
+    /* Video > Clash fix (Config::declash): sprites keep their own colour over       */ \
+    /* background cells (src/speccy/video/Declash.h). APPEND ONLY.                    */ \
+    X(SET_DECLASH,        AC_LIVE,   F_PREVIEW,             get_declash,    put_declash,   hook_declash,   -1)
 
 #define NM_X_ENUM(id, cls, flags, g, p, h, f) id,
 enum SettingId : uint16_t {

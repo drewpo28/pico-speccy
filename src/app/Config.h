@@ -566,6 +566,12 @@ public:
     // scanout cycles. Composes with scanlines, which own the vertical axis — the two
     // together give a full dot mask.
     static uint8_t crt_filter;
+    // Video > Remaster: 0 Off, 1 Scale2x, 2 Remaster = Scale2x + light and shadow tones
+    // (host only: host/host_main.cpp remasterFrame, when the frame is presented), 3 Tones
+    // = the board's version (src/speccy/video/Remaster.h; the board shows Off / Tones).
+    static uint8_t host_remaster;
+    // Video > Clash fix: sprites keep their own colour (src/speccy/video/Declash.h).
+    static bool declash;
     static uint8_t render;
     // Debug > Paper: false = the paper area is not rendered; the border state
     // machine paints straight through it (per-T-state, like top/bottom border),

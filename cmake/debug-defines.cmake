@@ -311,6 +311,13 @@ else ()
     target_compile_definitions(${PROJECT_NAME} PRIVATE TSFM_TRACE=0)
 endif ()
 
+# Clash fix shape matcher (see Declash.cpp `#if DECLASH_TRACE`).
+if (DECLASH_TRACE)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE DECLASH_TRACE=1)
+else ()
+    target_compile_definitions(${PROJECT_NAME} PRIVATE DECLASH_TRACE=0)
+endif ()
+
 # ZiFi port/UART tracing (see ZiFi.cpp / ZiFiAT.cpp `#if ZIFI_TRACE`).
 if (ZIFI_TRACE)
     target_compile_definitions(${PROJECT_NAME} PRIVATE ZIFI_TRACE=1)
