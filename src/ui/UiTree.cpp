@@ -1730,7 +1730,15 @@ static const Option opt_host_border[] = {
     { "Full (360x288)",       Config::VM_720x576_50, "Full" },
 };
 #endif
+// Picture (what changes the ZX picture itself) and Display effects (what imitates the
+// screen it is shown on) are GROUPS inside Video, not levels: a greyed, inert heading
+// row and its rows indented under it, so their values show without entering anything
+// (owner, 2026-12-17). Gigascreen stays beside ULA+.
+static bool p_never() { return false; }
+#define NM_GROUP(lbl) \
+    { lbl, nm::K_ACTION, 0, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, 0, 0, 0, nullptr, p_never }
 static const Node kVideo[] = {
+    // the output
 #if HOST_BUILD
     NM_RADIO(TXT_VID_BORDER_SIZE, SET_VIDEO_MODE, opt_host_border, nullptr),
 #else
@@ -1738,18 +1746,10 @@ static const Node kVideo[] = {
 #endif
     NM_SUB  (TXT_VID_HDMI,       kHdmi,          p_hdmiOut),
     NM_SUB  (TXT_VID_VGA,        kVga,           p_vgaOut),
+#if TFT
+    NM_SUB  (TXT_VID_TFT,        kTft,           nullptr),
+#endif
     NM_RADIO(TXT_VID_SCREEN_TOP, SET_SCREEN_TOP, opt_screen_top, p_screenTop),
-    NM_BOOL (TXT_VID_BORDER,     SET_BORDER,     nullptr),
-    // Border-timing aid: No = the paper area is not rendered; the border state
-    // machine paints through it, showing the border colour "under" the paper as
-    // it would run on the raster (per-T-state — multicolour effects included).
-    NM_BOOL  (TXT_DBG_PAPER,     SET_PAPER,      nullptr),
-    NM_RADIO(TXT_VID_PALETTE,    SET_PALETTE,    opt_palette,    nullptr),
-    NM_RADIO(TXT_VID_RENDER,     SET_RENDER,     opt_render,     nullptr),
-    NM_RADIO(TXT_VID_SCANLINES,  SET_SCANLINES,  opt_scanlines,  nullptr),
-    NM_RADIO(TXT_VID_CRT,        SET_CRT_FILTER, opt_crt,        nullptr),
-    NM_RADIO(TXT_VID_REMASTER,   SET_REMASTER,   opt_remaster,   nullptr),
-    NM_BOOL (TXT_VID_DECLASH,    SET_DECLASH,    nullptr),
     // Host: on = the machine follows the monitor's refresh (smooth scrolling, a 50 Hz
     // machine runs ~20% fast on a 60 Hz screen), off = the machine's own frame rate.
     NM_BOOL (TXT_VID_VSYNC,      SET_VSYNC,      nullptr),
@@ -1757,14 +1757,26 @@ static const Node kVideo[] = {
     // Config::frame_skip_max (8) in a row (ESPectrum::frameSkipDecide): the machine keeps its
     // speed and sound.
     NM_BOOL (TXT_VID_FRAMESKIP,  SET_FRAMESKIP,  nullptr),
-    NM_RADIO(TXT_VID_GIGASCREEN, SET_GIGASCREEN, opt_gigascreen, nullptr),
-    NM_BOOL (TXT_VID_ULAPLUS,    SET_ULAPLUS,    nullptr),
-    NM_BOOL (TXT_VID_TIMEX,      SET_TIMEX,      nullptr),
-    NM_RADIO(TXT_VID_DMA,        SET_DMA,        opt_dma,        nullptr),
-    NM_BOOL (TXT_VID_16COL,      SET_16COL,      nullptr),
-#if TFT
-    NM_SUB  (TXT_VID_TFT,        kTft,           nullptr),
-#endif
+    NM_GROUP(TXT_VID_G_RENDER),
+    NM_RADIO(NM_IND TXT_VID_RENDER,    SET_RENDER,     opt_render,     nullptr),
+    NM_BOOL (NM_IND TXT_VID_BORDER,    SET_BORDER,     nullptr),
+    // Border-timing aid: No = the paper area is not rendered; the border state
+    // machine paints through it, showing the border colour "under" the paper as
+    // it would run on the raster (per-T-state — multicolour effects included).
+    NM_BOOL (NM_IND TXT_DBG_PAPER,     SET_PAPER,      nullptr),
+    NM_GROUP(TXT_VID_PICTURE),
+    NM_RADIO(NM_IND TXT_VID_PALETTE,   SET_PALETTE,    opt_palette,    nullptr),
+    NM_BOOL (NM_IND TXT_VID_DECLASH,   SET_DECLASH,    nullptr),
+    NM_RADIO(NM_IND TXT_VID_REMASTER,  SET_REMASTER,   opt_remaster,   nullptr),
+    NM_GROUP(TXT_VID_EFFECTS),
+    NM_RADIO(NM_IND TXT_VID_SCANLINES, SET_SCANLINES,  opt_scanlines,  nullptr),
+    NM_RADIO(NM_IND TXT_VID_CRT,       SET_CRT_FILTER, opt_crt,        nullptr),
+    NM_GROUP(TXT_VID_G_MODES),
+    NM_RADIO(NM_IND TXT_VID_GIGASCREEN, SET_GIGASCREEN, opt_gigascreen, nullptr),
+    NM_BOOL (NM_IND TXT_VID_ULAPLUS,   SET_ULAPLUS,    nullptr),
+    NM_BOOL (NM_IND TXT_VID_TIMEX,     SET_TIMEX,      nullptr),
+    NM_RADIO(NM_IND TXT_VID_DMA,       SET_DMA,        opt_dma,        nullptr),
+    NM_BOOL (NM_IND TXT_VID_16COL,     SET_16COL,      nullptr),
 };
 
 // ── Audio ──────────────────────────────────────────────────────────────────────

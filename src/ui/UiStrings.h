@@ -70,6 +70,10 @@
     "    menu, they just have no shortcut.\n"
 
 // ── Video ──────────────────────────────────────────────────────────────────────
+#define TXT_VID_PICTURE     "Picture"
+#define TXT_VID_G_RENDER    "Rendering"
+#define TXT_VID_G_MODES     "Extended modes"
+#define TXT_VID_EFFECTS     "Display effects"
 #define TXT_VID_PALETTE     "Palette"
 #define TXT_VID_SCANLINES   "Scanlines"
 #define TXT_VID_CRT         "CRT filter"

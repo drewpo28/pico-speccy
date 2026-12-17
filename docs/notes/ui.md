@@ -1415,6 +1415,14 @@ hot-plug next to the dongle, several cold boots.
 
 ## PIO-USB (z0p2 J2): the murr f5da1c85 fixes, and the port inside UVp2 16 MB (2026-12-17; hw: owner "работает" 2026-12-17, not itemised)
 
+hw 2026-12-17, z0p2, UVp2 16 MB after the declash merge (`debug/UVp2-declash-merge-1.1.6`):
+boots with a picture; PIO-USB did NOT work on the first boot after flashing, works after
+a restart (seen once, the failing state was not captured). In the working state over
+SWD: window loaded (`__usbovl_start` == flash copy), `g_pio_usb_live` 1, root port
+connected + full speed, GP28/29 on PIO2, TIMER1 alarm 2 advancing, a hub and a device
+enumerated on rhport 1. OPEN: if the first-boot failure repeats, read exactly these
+before restarting. UVp2w does not run on z0p2 (no ZERO2 there): no picture.
+
 Source: rh1tech/murr PR 22, commit f5da1c85 ("PIO-USB host: devices behind a hub, a TX
 buffer pool"), hw-run there on a Z0 at 504 MHz with a hub + keyboard + mouse. Their
 Pico-PIO-USB is newer than our pinned 5a37a66, so each item was mapped by hand
@@ -1476,3 +1484,16 @@ deferred disk I/O (`wdIdleIO`, Profi). Same work, ~5 ms apart: ANP2 on the Next 
 V-Sync and 17 000 with it (owner). Now F8 shows `s_idleShown`, taken right after `target - elapsed`,
 the frame's own slack, for every machine and both modes; the pacing still uses `ESPectrum::idle`.
 `[NXNEG]` / `[NEG2]` already used the early value. hw 2026-12-01 (owner): ANP2 IDL equal with and without V-Sync.
+
+## Video menu in groups (2026-12-18; hw: owner "меню работает" 2026-12-18, UVp2 16 MB, not itemised)
+
+Groups inside Video, not levels of their own (the first cut was two submenus; owner: the
+rows must show without entering anything): a greyed heading row (`NM_GROUP` in
+`src/ui/UiTree.cpp`: a K_ACTION with no function, `enabled` never true) and the rows
+indented under it. Order: the output first, no heading (Mode, HDMI, VGA, TFT panel,
+Screen position, V-Sync, Frame skip); Rendering (Render type / border / paper); Picture
+(Palette, Clash fix, Remaster: what changes the ZX picture); Display effects (Scanlines,
+CRT filter: what imitates the screen); Extended modes (Gigascreen, ULA+, Timex Gfx mode,
+DMA, 16col). Rows only moved: settings and their apply paths are the same.
+`moveLeft` (UiNav.cpp) passes over a heading in the direction of the move and keeps the
+heading of the top row's group on screen; any static K_ACTION without `fn` is a heading.

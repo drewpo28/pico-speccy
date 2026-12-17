@@ -259,8 +259,30 @@ static void moveLeft(int delta, bool wrap = false) {
     if (s < 0) s = 0;
     if (s > L.nvis - 1) s = L.nvis - 1;
     L.sel = (uint8_t)s;
+    // A group heading (NM_GROUP: an action with no function) is passed over, in the
+    // direction of the move; at the end of the list, back the other way.
+    if (!L.dyn) {
+        int dir = delta < 0 ? -1 : 1;
+        for (int g = 0; g < L.nvis; g++) {
+            const Node* n = curNode();
+            if (!n || n->kind != K_ACTION || n->fn) break;
+            int t = (int)L.sel + dir;
+            if (t < 0 || t > L.nvis - 1) {
+                if (wrap) t = (t < 0) ? L.nvis - 1 : 0;
+                else { dir = -dir; t = (int)L.sel + dir; }
+            }
+            L.sel = (uint8_t)t;
+        }
+    }
     if (L.sel < L.top) L.top = L.sel;
     if (L.sel >= L.top + LY.body_rows) L.top = L.sel - LY.body_rows + 1;
+    // a heading above the first row of its group stays on screen
+    if (L.sel == L.top && L.top > 0 && !L.dyn) {
+        const uint8_t keep = L.sel; L.sel = (uint8_t)(keep - 1);
+        const Node* h = curNode();
+        L.sel = keep;
+        if (h && h->kind == K_ACTION && !h->fn) L.top--;
+    }
 
     if (L.sel == old && L.top == oldTop) return;
     if (L.top != oldTop) markDirty(D_LEFT);
