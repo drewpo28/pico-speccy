@@ -524,6 +524,9 @@ void pio_usb_host_close_device(uint8_t root_idx, uint8_t device_address) {
         ep->size) {
       ep->size = 0;
       ep->has_transfer = false;
+#if PIO_USB_TX_BUF_CNT
+      pio_usb_ll_tx_buf_release(ep);
+#endif
     }
   }
 }
@@ -574,6 +577,9 @@ bool pio_usb_host_endpoint_close(uint8_t root_idx, uint8_t device_address,
   }
 
   ep->size = 0; // mark as closed
+#if PIO_USB_TX_BUF_CNT
+  pio_usb_ll_tx_buf_release(ep);
+#endif
   return true;
 }
 
@@ -638,6 +644,9 @@ bool pio_usb_host_endpoint_abort_transfer(uint8_t root_idx, uint8_t device_addre
   bool const still_active = ep->has_transfer;
   if (still_active) {
     ep->has_transfer = false;
+#if PIO_USB_TX_BUF_CNT
+    pio_usb_ll_tx_buf_release(ep);
+#endif
   }
   ep->transfer_aborted = false;
 

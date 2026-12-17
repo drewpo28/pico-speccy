@@ -171,7 +171,7 @@
 // max device support (excluding hub device)
 // Two host buses on ZERO2 (native + PIO), so the budget must cover both at once —
 // e.g. a keyboard behind a hub on one connector and a flash stick on the other.
-#if defined(ZERO2_PIO_USB_HOST)
+#if defined(ZERO2_PIO_USB_HOST) && !defined(PIO_USB_OVERLAY)   // the universal image keeps 6 (.bss of every board)
 #define CFG_TUH_DEVICE_MAX          8 // 2 buses: hubs + keyboard + mouse + pads + MSC
 #else
 #define CFG_TUH_DEVICE_MAX          6 // hub + keyboard + mouse + 2 gamepads + MSC stick

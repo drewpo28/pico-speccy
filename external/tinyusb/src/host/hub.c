@@ -387,6 +387,7 @@ enum {
   STATE_HUB_STATUS,
   STATE_CLEAR_CHANGE,
   STATE_CHECK_CONN,
+  STATE_PORT_ERROR, // PICO-SPEC PATCH (from murr f5da1c85)
   STATE_COMPLETE
 };
 
@@ -472,8 +473,13 @@ static void process_new_status(tuh_xfer_t* xfer) {
         processed = hub_port_clear_feature(daddr, port_num, HUB_FEATURE_PORT_CONNECTION_CHANGE,
                                            process_new_status, STATE_CHECK_CONN);
       } else if (p_hub->port_status.change.port_enable) {
+        // PICO-SPEC PATCH (from murr f5da1c85): the hub took the port down itself (a
+        // port error: the device was heard across the end of a frame) and the device
+        // is still there. Left as it was, the device stayed mounted and never answered
+        // again: it is taken off and enumerated again (STATE_PORT_ERROR).
+        const bool port_error = p_hub->port_status.status.connection && !p_hub->port_status.status.port_enable;
         processed = hub_port_clear_feature(daddr, port_num, HUB_FEATURE_PORT_ENABLE_CHANGE,
-                                           process_new_status, STATE_COMPLETE);
+                                           process_new_status, port_error ? STATE_PORT_ERROR : STATE_COMPLETE);
       } else if (p_hub->port_status.change.suspend) {
         processed = hub_port_clear_feature(daddr, port_num, HUB_FEATURE_PORT_SUSPEND_CHANGE,
                                            process_new_status, STATE_COMPLETE);
@@ -485,6 +491,22 @@ static void process_new_status(tuh_xfer_t* xfer) {
                                            process_new_status, STATE_COMPLETE);
       }
       break;
+
+    case STATE_PORT_ERROR: { // PICO-SPEC PATCH (from murr f5da1c85)
+      hcd_event_t event = {
+        .rhport     = usbh_get_rhport(daddr),
+        .event_id   = HCD_EVENT_DEVICE_REMOVE,
+        .connection = {
+          .hub_addr = daddr,
+          .hub_port = port_num
+        }
+      };
+      hcd_event_handler(&event, false);
+      event.event_id = HCD_EVENT_DEVICE_ATTACH;
+      hcd_event_handler(&event, false);
+      processed = true; // usbh asks for the status again after this enumeration
+      break;
+    }
 
     case STATE_CHECK_CONN: {
       const hcd_event_t event = {

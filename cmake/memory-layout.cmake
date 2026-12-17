@@ -506,6 +506,42 @@ else()
     set(DISPOVL_SECTION "")
     set(SXOVL_SECTION "")
 endif()
+# Universal image with the ZERO2's PIO-USB host (PICOSPEC_PIO_USB, cmake/board.cmake):
+# everything of Pico-PIO-USB and its TinyUSB glue that lives in SRAM - the
+# time_critical code, .data and .bss - in ONE range right under the heap (.usbovl +
+# .usbovl_bss, after .bss so that nothing else moves). crt0 neither copies nor zeroes
+# it: main() loads it on a ZERO2 before the port's tuh_init(), and gives the range to
+# malloc on every other board (pio_usb_window() in main.cpp). The rule of every
+# window: UNREACHABLE where it is not loaded - each entry sits behind rhport 1, which
+# only a ZERO2 initialises, or behind g_pio_usb_live.
+# The z0p2 -PIOUSB image keeps all of it resident in .data/.bss as before.
+set(USBOVL_SECTION "")
+set(USBOVL_EXCLUDE "")
+if (UNIVERSAL AND PICOSPEC_PIO_USB)
+    set(USBOVL_OBJECTS "*pio_usb.c.o* *pio_usb_host.c.o* *pio_usb_device.c.o* *usb_crc.c.o* *usb_hcd_pio_wrap.c.o* *usb_pio_frame.c.o*")
+    set(OVL_EXCLUDE_OBJECTS "${OVL_EXCLUDE_OBJECTS} ${USBOVL_OBJECTS}")
+    string(REPLACE "EXCLUDE_FILE(" "EXCLUDE_FILE(${USBOVL_OBJECTS} " DISP_EXCLUDE "${DISP_EXCLUDE}")
+    set(USBOVL_EXCLUDE "EXCLUDE_FILE(${USBOVL_OBJECTS})")
+    string(REPLACE " " "(.time_critical* .data .data.*)\n        " USBOVL_LOAD_RULES "${USBOVL_OBJECTS}")
+    string(REPLACE " " "(.bss .bss.* COMMON)\n        " USBOVL_BSS_RULES "${USBOVL_OBJECTS}")
+    set(USBOVL_SECTION "\
+    /* PIO-USB host: RAM code + .data, loaded by main() on a ZERO2 only. */\n\
+    .usbovl : {\n\
+        . = ALIGN(8);\n\
+        __usbovl_start = .;\n\
+        ${USBOVL_LOAD_RULES}(.time_critical* .data .data.*)\n\
+        . = ALIGN(4);\n\
+        __usbovl_end = .;\n\
+    } > RAM AT > FLASH\n\
+    __usbovl_source = LOADADDR(.usbovl);\n\
+    /* ...and its .bss, zeroed there. */\n\
+    .usbovl_bss (NOLOAD) : {\n\
+        ${USBOVL_BSS_RULES}(.bss .bss.* COMMON)\n\
+        . = ALIGN(8);\n\
+        __usbovl_bss_end = .;\n\
+    } > RAM\n")
+    target_compile_definitions(${PROJECT_NAME} PRIVATE PIO_USB_OVERLAY=1)
+endif()
 string(STRIP "${OVL_EXCLUDE_OBJECTS}" OVL_EXCLUDE_OBJECTS)
 
 if (TSCONF_CODE_OVERLAY)

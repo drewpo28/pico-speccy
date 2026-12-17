@@ -235,6 +235,28 @@ int __no_inline_not_in_flash_func(pio_usb_bus_receive_packet_and_handshake)(
     turnaround_in_cycle = 6 * pp->clk_div_ls_tx.div_int; // 1.5 bit time
   }
 
+  // PICO-SPEC PATCH (from murr f5da1c85): the full-speed ACK waits the inter-packet
+  // delay too (two bit times from the end of the EOP's SE0). "Our overhead is
+  // enough" held at the 125 MHz this was written for; at 252..504 MHz the ACK
+  // started ~1 bit after the SE0. A device on the root port takes that, a hub does
+  // not pass it on: the device behind it never sees its data acknowledged and NAKs
+  // the status stage for ever. The bus pins are read back from the RX state
+  // machines (full speed: decoder jmp pin = D+, edge detector jmp pin = D-); both
+  // inputs are inverted, so idle J reads D+ = 0, D- = 1 and SE0 reads 1, 1.
+  uint32_t fs_ack_gap = 0;
+  uint32_t fs_bus_mask = 0;
+  uint32_t fs_idle_j = 0;
+  if (!pp->low_speed && handshake == USB_PID_ACK) {
+    fs_ack_gap = 8 * pp->clk_div_fs_tx.div_int; // a bit is 4 * div_int cycles
+    uint const base = pio_get_gpio_base(pp->pio_usb_rx);
+    uint const dp = base + ((pp->pio_usb_rx->sm[pp->sm_rx].execctrl & PIO_SM0_EXECCTRL_JMP_PIN_BITS) >>
+                            PIO_SM0_EXECCTRL_JMP_PIN_LSB);
+    uint const dm = base + ((pp->pio_usb_rx->sm[pp->sm_eop].execctrl & PIO_SM0_EXECCTRL_JMP_PIN_BITS) >>
+                            PIO_SM0_EXECCTRL_JMP_PIN_LSB);
+    fs_idle_j = (uint32_t)(1ull << dm);
+    fs_bus_mask = (uint32_t)(1ull << dp) | fs_idle_j;
+  }
+
   if (!pio_usb_bus_wait_for_rx_start(pp)) {
     return -1;
   }
@@ -273,6 +295,16 @@ int __no_inline_not_in_flash_func(pio_usb_bus_receive_packet_and_handshake)(
       if (handshake == USB_PID_ACK) {
         // Only ACK if crc matches
         if (idx >= 4 && crc_match) {
+          if (fs_ack_gap) { // PICO-SPEC PATCH: see fs_ack_gap above
+            // The EOP flag comes during the SE0: wait for the J after it
+            if ((gpio_get_all() & fs_bus_mask) != fs_idle_j) {
+              uint32_t const t0 = get_time_us_32();
+              do {
+                if (get_time_us_32() - t0 > 1) return -1; // no ACK: the device sends again
+              } while ((gpio_get_all() & fs_bus_mask) != fs_idle_j);
+            }
+            busy_wait_at_least_cycles(fs_ack_gap);
+          }
           pio_usb_bus_usb_transfer(pp, ack_encoded, 5);
           return idx - 4;
         }
@@ -301,7 +333,10 @@ static __always_inline void add_pio_host_rx_program(PIO pio,
   }
 }
 
-static void __no_inline_not_in_flash_func(initialize_host_programs)(
+/* PICO-SPEC PATCH (from murr f5da1c85): start-up only, from flash and for size
+ * (1.4 KB of SRAM) */
+__attribute__((optimize("Os")))
+static void initialize_host_programs(
     pio_port_t *pp, const pio_usb_configuration_t *c, root_port_t *port) {
   // TX program should be placed at address 0
   pio_add_program_at_offset(pp->pio_usb_tx, pp->fs_tx_program, 0);
@@ -445,6 +480,10 @@ endpoint_t *pio_usb_get_endpoint(usb_device_t *device, uint8_t idx) {
 int __no_inline_not_in_flash_func(pio_usb_get_in_data)(endpoint_t *ep,
                                                        uint8_t *buffer,
                                                        uint8_t len) {
+#if PIO_USB_TX_BUF_CNT
+  (void)ep; (void)buffer; (void)len;
+  return -1; // no buffer of its own to receive into
+#else
   if (ep->has_transfer || ep->is_tx) {
     return -1;
   }
@@ -459,6 +498,7 @@ int __no_inline_not_in_flash_func(pio_usb_get_in_data)(endpoint_t *ep,
   }
 
   return -1;
+#endif
 }
 
 int __no_inline_not_in_flash_func(pio_usb_set_out_data)(endpoint_t *ep,
@@ -487,6 +527,10 @@ void __no_inline_not_in_flash_func(pio_usb_ll_configure_endpoint)(
 }
 
 // Encode transfer data to 2bit sequence represents TX PIO instruction address
+/* PICO-SPEC PATCH (from murr f5da1c85): for size - at the file's -O3 this loop was
+ * 3.7 KB of SRAM in three clones; it runs before a transaction, not inside a bus
+ * turnaround */
+__attribute__((optimize("Os"), noclone))
 uint8_t __no_inline_not_in_flash_func(pio_usb_ll_encode_tx_data)(
     uint8_t const *buffer, uint8_t buffer_len, uint8_t *encoded_data) {
   uint16_t bit_idx = 0;
@@ -556,6 +600,40 @@ uint8_t __no_inline_not_in_flash_func(pio_usb_ll_encode_tx_data)(
   return byte_idx;
 }
 
+#if PIO_USB_TX_BUF_CNT
+// PICO-SPEC PATCH (from murr f5da1c85): see PIO_USB_TX_BUF_CNT in
+// pio_usb_configuration.h
+static uint8_t tx_buf[PIO_USB_TX_BUF_CNT][PIO_USB_TX_BUF_SIZE];
+static uint32_t tx_buf_used; // a bit a slot
+
+static bool __no_inline_not_in_flash_func(tx_buf_take)(endpoint_t *ep) {
+  if (ep->buffer) {
+    return true;
+  }
+  bool ok = false;
+  const uint32_t irq = save_and_disable_interrupts();
+  for (unsigned i = 0; i < PIO_USB_TX_BUF_CNT; i++) {
+    if (!(tx_buf_used & (1u << i))) {
+      tx_buf_used |= 1u << i;
+      ep->buffer = tx_buf[i];
+      ok = true;
+      break;
+    }
+  }
+  restore_interrupts(irq);
+  return ok;
+}
+
+void __no_inline_not_in_flash_func(pio_usb_ll_tx_buf_release)(endpoint_t *ep) {
+  const uint32_t irq = save_and_disable_interrupts();
+  if (ep->buffer) {
+    tx_buf_used &= ~(1u << ((unsigned)(ep->buffer - tx_buf[0]) / PIO_USB_TX_BUF_SIZE));
+    ep->buffer = NULL;
+  }
+  restore_interrupts(irq);
+}
+#endif
+
 static inline __force_inline void prepare_tx_data(endpoint_t *ep) {
   uint16_t const xact_len = pio_usb_ll_get_transaction_len(ep);
   uint8_t buffer[PIO_USB_EP_SIZE + 4];
@@ -578,6 +656,11 @@ bool __no_inline_not_in_flash_func(pio_usb_ll_transfer_start)(endpoint_t *ep,
   if (ep->has_transfer) {
     return false;
   }
+#if PIO_USB_TX_BUF_CNT
+  if (ep->is_tx && !tx_buf_take(ep)) {
+    return false; // every transmit buffer is in a pending transfer
+  }
+#endif
 
   ep->app_buf = buffer;
   ep->total_len = buflen;
@@ -637,6 +720,9 @@ void __no_inline_not_in_flash_func(pio_usb_ll_transfer_complete)(
   }
 
   ep->has_transfer = false;
+#if PIO_USB_TX_BUF_CNT
+  pio_usb_ll_tx_buf_release(ep);
+#endif
 }
 
 int pio_usb_host_add_port(uint8_t pin_dp, PIO_USB_PINOUT pinout) {

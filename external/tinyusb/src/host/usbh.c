@@ -2158,8 +2158,11 @@ static void process_enumeration(tuh_xfer_t *xfer) {
       TU_ATTR_FALLTHROUGH;
     }
 
+    // PICO-SPEC PATCH (from murr f5da1c85): the three strings below are asked for only
+    // when their length request SUCCEEDED; a stalled or timed-out one left a stale
+    // xfer->buffer[0] as the length.
     case ENUM_GET_STRING_MANUFACTURER: {
-      if (dev->desc_device.iManufacturer != 0)  {
+      if (dev->desc_device.iManufacturer != 0 && XFER_RESULT_SUCCESS == xfer->result)  {
         langid = tu_le16toh(xfer->setup->wIndex); // langid from length's request
         const uint8_t str_len = xfer->buffer[0];
         tuh_descriptor_get_string(daddr, dev->desc_device.iManufacturer, langid, _usbh_epbuf.ctrl, str_len,
@@ -2182,7 +2185,7 @@ static void process_enumeration(tuh_xfer_t *xfer) {
     }
 
     case ENUM_GET_STRING_PRODUCT: {
-      if (dev->desc_device.iProduct != 0) {
+      if (dev->desc_device.iProduct != 0 && XFER_RESULT_SUCCESS == xfer->result) {
         langid = tu_le16toh(xfer->setup->wIndex); // langid from length's request
         const uint8_t str_len = xfer->buffer[0];
         tuh_descriptor_get_string(daddr, dev->desc_device.iProduct, langid, _usbh_epbuf.ctrl, str_len,
@@ -2205,7 +2208,7 @@ static void process_enumeration(tuh_xfer_t *xfer) {
     }
 
     case ENUM_GET_STRING_SERIAL: {
-      if (dev->desc_device.iSerialNumber != 0) {
+      if (dev->desc_device.iSerialNumber != 0 && XFER_RESULT_SUCCESS == xfer->result) {
         langid = tu_le16toh(xfer->setup->wIndex); // langid from length's request
         const uint8_t str_len = xfer->buffer[0];
         tuh_descriptor_get_string(daddr, dev->desc_device.iSerialNumber, langid, _usbh_epbuf.ctrl, str_len,
@@ -2484,7 +2487,13 @@ static void enum_watchdog_check(void) {
     const uint8_t xdaddr = ctrl_info->daddr;
     TU_LOG_USBH("[%u] enumeration stalled: abort control xfer\r\n", xdaddr);
     hcd_edpt_abort_xfer(usbh_get_rhport(xdaddr), xdaddr, 0x00);
-    control_xfer_complete(xdaddr, XFER_RESULT_FAILED);
+    // PICO-SPEC PATCH (from murr f5da1c85): a string that never comes is a string the
+    // device does not give (a receiver behind a hub answered everything but its
+    // product string, four attempts in a row, and was left unmounted): ended as a
+    // TIMEOUT, which the string steps tolerate, the enumeration goes on without it.
+    const uint8_t st = _enum_diag.state;
+    const bool string_hung = (st >= ENUM_GET_STRING_LANGUAGE_ID && st <= ENUM_GET_9BYTE_CONFIG_DESC);
+    control_xfer_complete(xdaddr, string_hung ? XFER_RESULT_TIMEOUT : XFER_RESULT_FAILED);
   } else {
     TU_LOG_USBH("enumeration stalled: fail it\r\n");
     enum_full_complete(false);

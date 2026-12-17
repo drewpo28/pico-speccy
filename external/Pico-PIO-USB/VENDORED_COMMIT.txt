@@ -14,5 +14,10 @@ PIO_USB_TX_WAIT_US = 500 us (a full-speed 64-byte packet is ~46 us on the wire) 
 count the event in pio_usb_tx_timeouts, which main.cpp logs from its 150 ms tick;
 the transaction then fails its CRC/handshake check and TinyUSB retries it.
 
+More local patches, 2026-12-17, taken from rh1tech/murr f5da1c85 (grep "from murr"):
+the full-speed ACK's inter-packet delay, the shared transmit buffers
+(PIO_USB_TX_BUF_CNT), encode_tx_data for size, initialize_host_programs in flash.
+Story in docs/notes/ui.md, "PIO-USB (z0p2 J2)".
+
 The reproducible overlay that generates this state (clone + patch + build, without
 touching the working tree) lives in debug/pico-speccy-zero2-pio-usb/.

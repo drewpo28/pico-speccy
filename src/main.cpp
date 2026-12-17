@@ -81,10 +81,15 @@ extern "C" void pcprof_core1_poll(void);         // PcProf.cpp (a no-op without 
         // Both PICO-SPEC PATCH additions in external/Pico-PIO-USB (pio_usb_host.c /
         // pio_usb.c). Declared here rather than via pio_usb_ll.h, which is not C++-clean.
         extern "C" void pio_usb_host_reclock(void);
+        extern "C" void usb_pio_frame_start(void);   // src/drivers/usbhost/usb_pio_frame.c
         extern "C" volatile uint32_t pio_usb_tx_timeouts;
         // PICO-SPEC PATCH counter in external/Pico-PIO-USB/src/pio_usb_host.c: extra
         // bulk transactions squeezed into the 1 ms frames (the ~64 KB/s lift).
         extern "C" uint32_t pio_usb_bulk_extra_xacts;
+        // The PIO port is up. In the universal image everything of Pico-PIO-USB that
+        // lives in SRAM is a window only a ZERO2 loads (pio_usb_window below): its
+        // variables and pio_usb_host_*() may be touched only while this is set.
+        extern "C" { bool g_pio_usb_live = false; }
     #endif
 #else
     #include "drivers/ps2/ps2.h"
@@ -335,7 +340,7 @@ void repeat_me_for_input() {
             // inside the 1 ms SOF IRQ forever (whole-firmware freeze); the patched
             // library bails out after 500 us and counts it here. Non-zero = the bus
             // is glitching (bit-rate/jitter, cabling, hub) even though it recovers.
-            {
+            if (g_pio_usb_live) {
                 static uint32_t prev_tx_timeouts = 0;
                 const uint32_t now_to = pio_usb_tx_timeouts;
                 if (now_to != prev_tx_timeouts) {
@@ -1515,6 +1520,30 @@ extern "C" int testPins(uint32_t pin0, uint32_t pin1);
 // dma_claim_unused_channel() — pio_usb_bus_init() does a hard dma_claim_mask() and
 // would panic on a collision. Scanning top-down keeps us clear of the low channels
 // the SDK hands out.
+#if defined(PIO_USB_OVERLAY)
+#include "app/HeapRegions.h"   // hr_left_chunk
+extern "C" { extern char __usbovl_start[], __usbovl_end[], __usbovl_source[], __usbovl_bss_end[]; }
+// .usbovl (cmake/memory-layout.cmake): Pico-PIO-USB's RAM code, .data and .bss, right
+// under the heap. A ZERO2 loads it; on any other board the range goes to malloc as
+// one freed block (the heap has started above it, so it cannot simply grow down).
+static void pio_usb_window(bool load) {
+    const size_t code = (size_t)(__usbovl_end - __usbovl_start);
+    const size_t all  = (size_t)(__usbovl_bss_end - __usbovl_start);
+    if (load) {
+        memcpy(__usbovl_start, __usbovl_source, code);
+        memset(__usbovl_end, 0, all - code);
+        __dmb();
+        __isb();
+        Debug::log("[OVL] PIO-USB code resident: %u B (+%u B data) @%08lX",
+                   (unsigned)code, (unsigned)(all - code), (unsigned long)(uintptr_t)__usbovl_start);
+    } else if (void* m = hr_left_chunk(__usbovl_start, __usbovl_bss_end)) {
+        free(m);
+        Debug::log("[OVL] PIO-USB window to the heap: %u B @%08lX",
+                   (unsigned)all, (unsigned long)(uintptr_t)__usbovl_start);
+    }
+}
+#endif
+
 static bool zero2_pio_usb_host_init() {
     int dma_ch = -1;
     for (int ch = NUM_DMA_CHANNELS - 1; ch >= 0; --ch) {
@@ -1531,10 +1560,13 @@ static bool zero2_pio_usb_host_init() {
     cfg.pio_tx_num = ZERO2_PIO_USB_PIO_NUM;
     cfg.pio_rx_num = ZERO2_PIO_USB_PIO_NUM;
     cfg.tx_ch      = (uint8_t)dma_ch;              // claimed inside pio_usb_bus_init()
+    cfg.skip_alarm_pool = true;                    // the frame comes from usb_pio_frame_start()
     // SM numbers stay at the library defaults (0/1/2 of PIO2, which nothing else uses).
 
     tuh_configure(PICOSPEC_RHPORT_PIO, TUH_CFGID_RPI_PIO_USB_CONFIGURATION, &cfg);
     const bool ok = tuh_init(PICOSPEC_RHPORT_PIO);
+    if (ok) usb_pio_frame_start();
+    g_pio_usb_live = ok;
     Debug::log("PIO-USB: rhport=%d pio=%d dp=%d dm=%d dma=%d clk=%u MHz %s",
                PICOSPEC_RHPORT_PIO, ZERO2_PIO_USB_PIO_NUM,
                PICO_DEFAULT_PIO_USB_DP_PIN, PICO_DEFAULT_PIO_USB_DP_PIN + 1,
@@ -1680,7 +1712,13 @@ int main() {
     // bring-up inside ESPectrum::setup() both need the host stack live before
     // setup() runs. clk_sys is already at CPU_MHZ here; a later Config::cpu_mhz
     // switch is handled by pio_usb_host_reclock() below.
+    #if defined(PIO_USB_OVERLAY)
+    // Universal image: the port, and the SRAM of its driver, on a ZERO2 only.
+    if (BOARD_IS(ZERO2)) { pio_usb_window(true); zero2_pio_usb_host_init(); }
+    else pio_usb_window(false);
+    #else
     zero2_pio_usb_host_init();
+    #endif
     #else
     tuh_init(BOARD_TUH_RHPORT);
     { extern size_t getFreeHeap(void); Debug::log("main: after tuh_init, freeHeap=%u largest=%u", (unsigned)getFreeHeap(), (unsigned)getLargestAllocatable()); }
@@ -1955,8 +1993,10 @@ int main() {
 #if defined(KBDUSB) && defined(ZERO2_PIO_USB_HOST)
             // PICOSPECCY_ZERO2_PIO_USB_HOST_V1: same story for the PIO-USB bus dividers — pio_usb_host_init()
             // derived them from the boot clock at tuh_init() time.
-            pio_usb_host_reclock();
-            Debug::log("PIO-USB: reclocked for %d MHz", (int)Config::cpu_mhz);
+            if (g_pio_usb_live) {
+                pio_usb_host_reclock();
+                Debug::log("PIO-USB: reclocked for %d MHz", (int)Config::cpu_mhz);
+            }
 #endif
         } else if (clk_changed) {
             Debug::log2SD("main: PLL lock FAILED at %d MHz, restoring %d",

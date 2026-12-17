@@ -36,6 +36,7 @@
 #include "pico/time.h"
 #if defined(ZERO2_PIO_USB_HOST)
 #include "pio_usb.h"   // pio_usb_host_ep_debug() for the keyboard health line
+extern "C" bool g_pio_usb_live;   // main.cpp: the PIO port is up (its SRAM is loaded)
 #endif   // time_us_32() for the stuck-key resync timer
 
 //--------------------------------------------------------------------+
@@ -453,7 +454,7 @@ extern "C" void hid_app_rearm_tick(void)
       evidence = true;                      // an event really was dropped
     }
 #if defined(ZERO2_PIO_USB_HOST)
-    else if (silent > 5000) {
+    else if (silent > 5000 && g_pio_usb_live) {
       // Nothing for 5 s, which is far beyond any queue latency: if the HCD has no
       // pending transfer for THIS interface's endpoint, the stack and the driver
       // disagree and only we can break the tie. (has_transfer set = the device is
@@ -734,7 +735,7 @@ static void kbd_health_log(void) {
   const uint8_t inst = kbd_resync_instance;
   const uint8_t ep_in = tuh_hid_ep_in(kbd_resync_daddr, inst);
 #if defined(ZERO2_PIO_USB_HOST)
-  const uint32_t epdbg = pio_usb_host_ep_debug(kbd_resync_daddr, ep_in);
+  const uint32_t epdbg = g_pio_usb_live ? pio_usb_host_ep_debug(kbd_resync_daddr, ep_in) : ~0u;
 #else
   const uint32_t epdbg = ~0u;   // the PIO-USB layer's own view; native host has none
 #endif

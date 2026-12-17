@@ -60,6 +60,8 @@ How to make the union cost ~0 instead of ~17 KB (all existing patterns in this t
 - their .bss buffers (and the WiFi/BT .bss) moved to the heap and allocated only when that
   path is live (`tryMalloc`), so a board without a radio gets the ~9 KB back;
 - PIO-USB, SOFTTV and TFT stay separate images (19 / 12.8 KB for few users).
+  (2026-12-17: PIO-USB is in UVp2 16 MB, a 9 KB window that is heap on every board
+  but a ZERO2 - docs/notes/ui.md, "PIO-USB (z0p2 J2)".)
 
 Budget context: the tight cases are TS-Conf + NeoGS and Next (memory-sram-flash.md:
 "COMPLETE 19 464 → 37 248" free). +17 KB of static SRAM would undo that work, so the

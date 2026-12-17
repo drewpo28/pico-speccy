@@ -61,10 +61,19 @@ if(UNIVERSAL)
         message(FATAL_ERROR "UNIVERSAL is built VGA_HDMI only.")
     endif()
     if(ZERO2_PIO_USB)
-        message(FATAL_ERROR "UNIVERSAL: ZERO2_PIO_USB stays a z0p2 image of its own.")
+        message(FATAL_ERROR "UNIVERSAL: ZERO2_PIO_USB is the z0p2 image's option; UVp2 16 MB has the PIO-USB port by itself.")
     endif()
     # PIO TMDS on every board of the set: HSTX needs the display on GPIO 12-19.
     set(HDMI_HSTX OFF CACHE STRING "HDMI back-end: AUTO / OFF / RAW / TMDS (ON = RAW)" FORCE)
+endif()
+
+# PIO-USB host (the ZERO2's second Type-C, GP28/GP29): the z0p2 -PIOUSB image, and
+# UVp2 16 MB, where it runs on a ZERO2 only and its SRAM (code + data, the .usbovl
+# window of cmake/memory-layout.cmake) is heap on every other board. Not UVp2w (no
+# ZERO2 there) and not the 4 MB UVp2 (no flash left for its ~16 KB).
+set(PICOSPEC_PIO_USB OFF)
+if((ZERO2 AND ZERO2_PIO_USB) OR (UNIVERSAL AND NOT UNIVERSAL_W AND FLASH_16MB))
+    set(PICOSPEC_PIO_USB ON)
 endif()
 
 # Target board (default: MURM2; override with -D flags, e.g. cmake -DPICO_DV=ON)

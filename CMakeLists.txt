@@ -86,7 +86,7 @@ set(PICO_TINYUSB_PATH ${CMAKE_CURRENT_LIST_DIR}/external/tinyusb)
 pico_sdk_init()
 
 # PICOSPECCY_ZERO2_PIO_USB_HOST_V1: Pico-PIO-USB (cloned by the overlay's prepare script, pinned commit).
-if(ZERO2 AND ZERO2_PIO_USB)
+if(PICOSPEC_PIO_USB)
     set(PICO_PIO_USB_DIR "${CMAKE_CURRENT_LIST_DIR}/external/Pico-PIO-USB")
     if(NOT EXISTS "${PICO_PIO_USB_DIR}/CMakeLists.txt")
         message(FATAL_ERROR
@@ -153,7 +153,7 @@ add_executable(${PROJECT_NAME} ${SRC})
 # is therefore also what pushes HDMI back to pio0 (see PIO_VIDEO in src/drivers/hdmi/hdmi.h
 # — with both on pio2 the firmware rebooted forever on a core1 PIO panic). pio1 is the
 # PS/2 keyboard + I2S/WAV either way.
-if(ZERO2 AND ZERO2_PIO_USB)
+if(PICOSPEC_PIO_USB)
     # Both HCDs live in the image: src/drivers/usbhost/usb_hcd_native_wrap.c and src/drivers/usbhost/usb_hcd_pio_wrap.c
     # (picked up by the src/*.c glob) compile hcd_rp2040.c / hcd_pio_usb.c with their
     # hcd_* entry points renamed, and src/drivers/usbhost/usb_hcd_router.c dispatches by rhport. Do NOT
@@ -163,6 +163,10 @@ if(ZERO2 AND ZERO2_PIO_USB)
         ZERO2_PIO_USB_HOST=1
         ZERO2_PIO_USB_PIO_NUM=2
         PICO_DEFAULT_PIO_USB_DP_PIN=28   # D- is GP29 (PIO_USB_PINOUT_DPDM)
+        # The 160-byte encoded packet out of the endpoint (32 of them): 4 shared by the
+        # transmits pending (one control transfer at a time in TinyUSB, the rest are
+        # OUT endpoints: MSC, CDC), 4.4 KB of SRAM less. From murr f5da1c85.
+        PIO_USB_TX_BUF_CNT=4
     )
     # PIO-USB adds ~15.3 KB of flash. From 2026-11-26 to 11-27 the 4 MB image then set
     # NO_SEPARATE_48K_CUSTOM=1 (the 48K custom ROM in the 128K one's slot, -16 KB) to stay

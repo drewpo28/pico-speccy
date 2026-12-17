@@ -233,14 +233,15 @@ SECTIONS
         . = ALIGN(4);
         __tbss_end = .;
 
-        *(SORT_BY_ALIGNMENT(SORT_BY_NAME(.bss*)))
-        *(COMMON)
+        @USBOVL_EXCLUDE@ *(SORT_BY_ALIGNMENT(SORT_BY_NAME(.bss*)))
+        @USBOVL_EXCLUDE@ *(COMMON)
         PROVIDE(__global_pointer$ = . + 2K);
         *(.sbss*)
         . = ALIGN(4);
         __bss_end__ = .;
     } > RAM
 
+@USBOVL_SECTION@
     .heap (NOLOAD):
     {
         __end__ = .;

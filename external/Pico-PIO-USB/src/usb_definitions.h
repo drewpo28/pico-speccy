@@ -73,7 +73,11 @@ typedef struct {
   volatile bool transfer_started;
   volatile bool transfer_aborted;
 
-  uint8_t buffer[(64 + 4) * 2 * 7 / 6 + 2];
+#if PIO_USB_TX_BUF_CNT
+  uint8_t *buffer; // PICO-SPEC PATCH: a slot of the transmit pool while a transmit is pending
+#else
+  uint8_t buffer[PIO_USB_TX_BUF_SIZE];
+#endif
   uint8_t encoded_data_len;
   uint8_t failed_count;
 

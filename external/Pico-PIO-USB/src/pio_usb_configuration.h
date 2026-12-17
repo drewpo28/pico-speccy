@@ -50,3 +50,13 @@ typedef struct {
 #define PIO_USB_ROOT_PORT_CNT 2
 
 #define PIO_USB_EP_SIZE 64
+
+// PICO-SPEC PATCH (from murr f5da1c85): an encoded packet is 160 bytes, and only an
+// endpoint with a transmit pending needs one. PIO_USB_TX_BUF_CNT > 0: that many are
+// shared (taken at pio_usb_ll_transfer_start, given back when the transfer ends) and
+// an endpoint is 32 bytes, not 188; a transmit that finds none free is refused.
+// 0: one in every endpoint, as upstream (pio_usb_get_in_data() needs that).
+#ifndef PIO_USB_TX_BUF_CNT
+#define PIO_USB_TX_BUF_CNT 0
+#endif
+#define PIO_USB_TX_BUF_SIZE ((PIO_USB_EP_SIZE + 4) * 2 * 7 / 6 + 2)

@@ -69,7 +69,8 @@ using namespace std;
 #define JOY_NONE 6
 
 // sys_clk 630 MHz is offered only on a PIO HDMI/VGA build without PIO-USB (Config::CPU_630_MHZ).
-#if defined(VGA_HDMI) && !defined(ZERO2_PIO_USB_HOST)
+// (The universal image has the PIO-USB port on a ZERO2 only: Config.cpp refuses 630 there.)
+#if defined(VGA_HDMI) && (!defined(ZERO2_PIO_USB_HOST) || defined(PIO_USB_OVERLAY))
 #define CPU_630_OFFERED 1
 #else
 #define CPU_630_OFFERED 0

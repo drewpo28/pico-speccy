@@ -1937,6 +1937,9 @@ void Config::load() {
 #if !CPU_630_OFFERED
         // 630 (Config::CPU_630_MHZ): HSTX, PIO-USB and SOFTTV/TV/TFT cannot take it.
         if (cpu_mhz == CPU_630_MHZ) cpu_mhz = 504;
+#elif defined(PIO_USB_OVERLAY)
+        // the universal image on a ZERO2 runs the PIO-USB port
+        if (cpu_mhz == CPU_630_MHZ && BOARD_IS(ZERO2)) cpu_mhz = 504;
 #endif
         if (cpu_mhz != VM_FAST_CPU_MHZ) {
             hdmi_video_mode = baseVideoMode(hdmi_video_mode);

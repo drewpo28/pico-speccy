@@ -1413,6 +1413,60 @@ descriptor STALLs on all 7 re-asks (never comes, VID:PID shows 0000:0000), but a
 those ~2 s the configuration reads and SET_CONFIGURATION pass. Still owed: keyboard
 hot-plug next to the dongle, several cold boots.
 
+## PIO-USB (z0p2 J2): the murr f5da1c85 fixes, and the port inside UVp2 16 MB (2026-12-17; hw: owner "работает" 2026-12-17, not itemised)
+
+Source: rh1tech/murr PR 22, commit f5da1c85 ("PIO-USB host: devices behind a hub, a TX
+buffer pool"), hw-run there on a Z0 at 504 MHz with a hub + keyboard + mouse. Their
+Pico-PIO-USB is newer than our pinned 5a37a66, so each item was mapped by hand
+(`PICO-SPEC PATCH (from murr f5da1c85)` in the sources):
+
+- **Full-speed ACK waits the inter-packet delay** (`pio_usb_bus_receive_packet_and_handshake`):
+  after the EOP flag it waits for the J after the SE0, then two bit times
+  (`8 * clk_div_fs_tx.div_int` cycles). Upstream's "our overhead is enough, no wait for
+  FS" was written for 125 MHz; at 252..504 the ACK started ~1 bit after the SE0. A
+  device on the port takes that, a hub does not pass it on (murr: the status stage
+  NAKed for ever on 10 boots of 12). D+/D- are read back from the RX state machines'
+  jmp pins, both inputs inverted (idle J = D- bit only).
+- **The frame comes from TIMER1 alarm 2**, handler in SRAM at priority 0x40
+  (`src/drivers/usbhost/usb_pio_frame.c`, `cfg.skip_alarm_pool`), not from an SDK alarm
+  pool: `alarm_pool_irq_handler` is 726 B of FLASH code at the default priority, so
+  the SOF jittered with the XIP cache; a hub then disables its port (C_PORT_ENABLE).
+  With a device connected the alarm comes 10 us early and the handler waits for the
+  tick: 1% of core0, only then. TIMER1 has no other user.
+- **hub.c `STATE_PORT_ERROR`**: a port the hub disabled by itself with the device still
+  connected is removed and enumerated again (it stayed mounted and mute).
+- **usbh.c**: the enumeration watchdog ends a hung STRING request as TIMEOUT (the string
+  steps tolerate it, the device mounts without the string), and the three strings are
+  asked for only when their length request succeeded. All boards get these two.
+- **SRAM**: the 160-byte encoded-TX buffer left the endpoint (`PIO_USB_TX_BUF_CNT=4`
+  shared, taken at transfer start, released at its end; endpoint 188 -> 32 B, pool of
+  32 kept), `pio_usb_ll_encode_tx_data` is -Os + noclone (three -O3 clones, 3.7 KB ->
+  226 B), `initialize_host_programs` runs from flash.
+- NOT ported: murr's "device behind a hub does not count towards the no-response
+  disconnect" - our base has no such watchdog (disconnect = SE0 on the line).
+
+**Cost of the z0p2 -PIOUSB image against plain z0p2** (4 MB pair, same tree): SRAM
++9 724 B (`end`; it was +18 316), flash +12 288 B. Of the SRAM 6.7 KB is RAM code +
+.data, 2.4 KB Pico-PIO-USB .bss, ~0.5 KB TinyUSB's `CFG_TUH_DEVICE_MAX` 8 instead of 6.
+
+**UVp2 16 MB has the port** (`PICOSPEC_PIO_USB`, cmake/board.cmake: the z0p2 -PIOUSB
+image, or UNIVERSAL and not _W and FLASH_16MB; the 4 MB UVp2 has no flash for it, UVp2w
+has no ZERO2). Everything of Pico-PIO-USB that lives in SRAM - time_critical code,
+.data, .bss of `pio_usb*.c`, `usb_crc.c`, `usb_hcd_pio_wrap.c`, `usb_pio_frame.c` - is
+one range right under the heap: `.usbovl` + `.usbovl_bss` (cmake/memory-layout.cmake,
+`PIO_USB_OVERLAY`), 9 040 B, after `.bss` so nothing else moves. crt0 does not touch
+it; `pio_usb_window()` (main.cpp) loads + zeroes it on `BOARD_IS(ZERO2)` before the
+port's `tuh_init`, and on every other board frees the range into malloc as one block
+(`hr_left_chunk`, the heap has already started above it). Against HEAD the other
+boards pay 24 B (three statics, `g_pio_usb_live`, one veneer); `end` +9 064.
+- The window rule: unreachable where not loaded. Entries are rhport 1 (only a ZERO2
+  calls `tuh_init(1)`; usbh.c keeps a mask of active controllers) and `g_pio_usb_live`
+  (main.cpp tick diag, `pio_usb_host_reclock`, hid_app's `pio_usb_host_ep_debug`).
+- UVp2 keeps `CFG_TUH_DEVICE_MAX` 6 (8 only in the -PIOUSB image); 630 MHz is refused
+  on a ZERO2 at run time (Config.cpp) instead of by `CPU_630_OFFERED`.
+- No "PIO-USB off" switch for a ZERO2 (owner 2026-12-17: not worth it for ~10 KB; do
+  not re-propose). It would be "do not load the window", decided before USB starts.
+
 ## F8 IDL is sampled before the idle is spent (2026-12-01, hw-confirmed DVp2w `debug/DVp2w-idl-1.1.4`)
 
 The F8 "IDL" printed `ESPectrum::idle` at its final value, and that variable keeps shrinking after

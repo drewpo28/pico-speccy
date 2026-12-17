@@ -78,6 +78,8 @@ option(PICO_PC_WS "Olimex PICO-PC + Waveshare RP2350B-Plus-W (on-chip CYW43439 W
 # boards are 16 MB only and turn this on themselves (cmake/board.cmake); the *_W ones
 # build both types.
 option(FLASH_16MB "Build for a 16 MB flash module (built-in YRW801 + GM.DLS)" OFF)
+# (2026-12-17: 9.7 KB after the murr fixes, and UVp2 16 MB carries the port in a window
+# that is heap on the other boards - PICOSPEC_PIO_USB, cmake/board.cmake.)
 # OFF by default and shipped as a SEPARATE z0p2 firmware ("-PIOUSB" in the file name):
 # Pico-PIO-USB costs 17.7 KB of SRAM that cannot be reclaimed at runtime — 11.0 KB of
 # .time_critical code (the bit-banged host has to run from RAM) plus 6.7 KB of .bss,
