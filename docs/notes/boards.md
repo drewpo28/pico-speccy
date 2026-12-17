@@ -1143,3 +1143,65 @@ the dump is out before the reboot starts. Fallback watchdog 12 -> 3 s (a full 4 
 drains in ~0.35 s, the dump ~0.2 s). Boot notices stay 5 s (was 4 s) so a crash notice can be
 read. `crash_reboot_in_10s` -> `crash_reboot`. Test build `debug/UVp2w-crashboot4-1.1.6`: hw-confirmed
 2026-12-15 (owner, UVp2w).
+
+## A Pico with the PSRAM's CE# on GP8 does not work in an m1 carrier (2026-12-17, hw-traced over SWD on the owner's m1p2 + 4 MB Pico 2, UVp2 4 MB bcc639dc)
+
+Report: UVp2 4 MB on m1p2 (VGA): six LED blinks on the first start, no picture; after a
+reset no blinks at all; the same image runs on a 16 MB Pico and on m2p2. Not flash space
+and not the heap. Found with OpenOCD (telnet 50005), nothing flashed:
+
+- QMI direct mode by hand, GP8 as the chip select: `9F` answers `0D 5D` (APS6404) with
+  GP8 low, zeros with GP8 high. This Pico carries a piggy-back PSRAM wired the m2 way
+  (CE# -> GP8); the m1 way is GP19 (`butter_psram_pins = { 47, 19 }`).
+- On the m1 carrier GP8 is video data (base 6 + 2) and the carrier loads it to ground:
+  with the pad's pull-up on, GP8 reads 0. So CE# sits LOW whenever nobody drives the pin.
+- Driving GP8 from SIO while reading flash through the no-cache alias (0x14xxxxxx):
+  high = every address bit that travels on IO3 is lost (A3, A7, A11, A15, A19: +8 reads
+  as +0), low / input = correct. Only GP8 does it (GP6, 7, 9..13, 19 do not).
+- What the boots did: power-on = the SD probe found nothing, fallback MURM2, GP8 became
+  XIP_CS1 and the chip was found there (8 MB): the emulator ran, the picture went to
+  GPIO 12-19. `reset run` = MURM1 autodetected, VGA PIO on GP8, core1 died in the first
+  log lines after graphics_init (bus fault in dbg_unlock, then a lockup with PC =
+  0xFFFFFFFE out of _vsnprintf's `blx r9`): flash fetches returning other code. The
+  next reset left the chip in the bootrom (PC 0x5E74), flash reading zeros: no blinks.
+
+A per-board m1p2 image drives GP8 the same way, so it should fail on this Pico too
+(prediction, NOT hw-tested). Cure is hardware: CE# to GP19 with a pull-up, or this Pico
+in an m2 carrier.
+
+Open: why the SD probe failed on the POWER-ON boot. The card answered CMD0 on the m1
+pins (cs 5, sck 2, mosi 3, miso 4) when bit-banged slowly over SWD in the same session,
+and the probe found it after `reset run`. Not explained, and seen on that Pico only: a
+stock Pico 2 in the same m1p2 autodetects MURM1 on a cold boot with bcc639dc
+(hw-confirmed 2026-12-17). A three-round retry (100 ms apart) was tried and dropped on
+the owner's call: not a fix, the probe works on sound hardware.
+
+The UART image's 4 KB log ring can be read out of RAM without a serial adapter:
+`s_dbg_ring` / `s_dbg_w`, `dump_image`.
+
+## UVp2 SD probe vs a butter PSRAM on GP19 with no pull-up on CE# (2026-12-17, a client's m1p2: RP2350A, W25Q32, APS6404 on GP19, 2 GB SDSC card; fix hw-confirmed 2026-12-17 on that board and by the owner on m1p2, m2p2, DVp2 with UVp2 4 MB)
+
+Client: `m1p2` 1.1.5 and 1.1.6 run, UVp2 4 MB 1.1.6 stamped MURM1 runs, plain UVp2 1.1.6:
+no picture and no LED blinks. Isolating builds: probe kept + no `bb_write` = still dead;
+probe limited to the MURM2 / MURM1 pins (GP18/19/22 never touched) + `bb_write` = six
+blinks, no picture. So the flash write is innocent and touching GP19 kills the boot.
+
+Mechanism (from the code and the QMI registers, not traced on that board): `board_detect`
+parks every board's SD pins with a pull-up, GP19 among them (PICO_DV's SD MISO), and
+`od_unpark` put the pad's reset pull-DOWN back. GP19 is that chip's CE#. Low through
+power-up the chip stays inert, which is why a per-board image lives with it; the park
+raises CE# (ready), the unpark selects it, and M0's read format has an 8-bit serial
+prefix (RFMT 0x000492A8, RCMD 0xEB), so the next flash read is a Fast Quad Read to the
+PSRAM as well: two chips drive the bus. The owner's 16 MB Pico with the chip on GP19
+runs the same image (hw 2026-12-17); its CE# pull-up was not measured.
+
+Fix: a parked pin that is a butter CS1 candidate of any row keeps its pull-up after the
+probe (`board_detect`). Test builds `debug/UVp2-4mb-cs1fix-1.1.6` and
+`...-cs1fix-sdretry-...` (the same + three probe rounds 100 ms apart, test only).
+
+`cs1fix` runs on the client's board (picture, PSRAM 8 MB on GP19) and on the owner's
+m1p2, m2p2 and DVp2 (GP19 is the DV's SD MISO and now keeps a pull-up after the probe).
+
+Still open there: the first boot of the GP19-free test build blinked and showed nothing,
+the boot after a re-flash found the card (MURM1). One probe miss, cause unknown; the
+board block makes it a first-boot-only risk.

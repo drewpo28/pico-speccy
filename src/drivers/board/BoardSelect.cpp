@@ -219,8 +219,24 @@ static unsigned board_detect(unsigned first) {
         // a card can ignore the first CMD0 after power-up: two tries
         if (sd_cmd0(p) || sd_cmd0(p)) found = id;
     }
-    for (unsigned g = 0; g < 48; g++)
-        if (parked & (1ull << g)) od_unpark(g);
+    // A parked pin that is some board's butter PSRAM CS1 candidate (GP19: PICO_DV's SD
+    // MISO, the m1 chip's CE#) keeps its pull-UP. Parking raised CE#, which is what
+    // makes the chip ready; the pad's reset pull-down then selects it, and the next
+    // flash read (0xEB) is a Fast Quad Read to the PSRAM too: both drive the bus and the
+    // boot dies before the LED blinks (hw 2026-12-17, a client's m1p2 with the chip on
+    // GP19 and no pull-up on CE#; a per-board image never raises CE# before psram_init).
+    uint64_t cs1 = 0;
+    for (unsigned id = 1; id < BOARD_ID_COUNT; id++) {
+        const board_desc_t* b = board_table_row(id);
+        if (!b) continue;
+        for (unsigned k = 0; k < sizeof b->butter_psram_pins && b->butter_psram_pins[k] != 0xFF; k++)
+            if (b->butter_psram_pins[k] < 48) cs1 |= 1ull << b->butter_psram_pins[k];
+    }
+    for (unsigned g = 0; g < 48; g++) {
+        if (!(parked & (1ull << g))) continue;
+        if (cs1 & (1ull << g)) gpio_deinit(g);   // the pull-up stays: CE# high
+        else od_unpark(g);
+    }
     return found;
 }
 
