@@ -624,6 +624,25 @@ ctors in those objects. Margins to the hard floor after both (KB, all 14 4 MB pa
 z0p2 PIOUSB 28, m1p2/z0p2/DVp2/PCp2/m2p2 VGA-HDMI 44, PCp2/m2p2 HSTX 52, TV 80-84, TFT 88-92.
 Next reserve, not done: NextVideo 28 KB + NextReg 10 KB (audit their unconditional callers first).
 
+### 4 MB round 2026-12-17: the Clash fix merge and the two menu images (host-checked, NOT hw-tested)
+
+Merging drew-declash (Declash + Remaster, ~12.3 KB of flash) left UVp2 4 MB 8 240 B over
+the flash (it had 4 048 B free; every other image linked). Owner: free the room, keep
+the feature everywhere. Taken from the "still on the table" list above, without the
+~30 KB of menu heap it predicted:
+- **`kbd_img`** (Help > ZX keyboard, 254x156): 19 812 B at 4 bits/px -> 9 082 B of runs
+  (`kbd_img_rle`, a byte = (run - 1) << 3 | colour, runs cross row ends), drawn straight
+  from flash by `uiZxKeyboardPage`. No buffer. Deflate would be 2 694 B but needs the
+  whole picture (20 KB) + 11 KB of inflate state on the heap.
+- **`ui_logo128`** (Help > About): 16 384 B -> 6 315 B raw deflate (`ui_logo128_z`),
+  inflated by `uiAboutPage` into a 16 KB `tryMalloc` block for as long as the page is
+  open (+11 KB tinfl state while unpacking, as Hobbit's `inflatePage`). No memory = the
+  credits without the logo.
+- Sources: `tools/ui_images/*.idx` (one byte a pixel), `python3 tools/pack_ui_images.py`
+  regenerates `src/ui/kbd_img.{h,cpp}` and the array in `src/ui/UiLogo.c`.
+20.8 KB less in every image. UVp2 4 MB after the merge: 12 240 B of flash free.
+Both pages checked on the host bench (F1, Help, screenshots).
+
 ## A GM.DLS bank bigger than the flash partition is still playable in PSRAM (hw-confirmed 2026-09-09)
 
 "The picker does not see DLSbyXG.bin, not even the one it converted itself." Nothing

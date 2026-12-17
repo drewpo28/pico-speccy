@@ -38,6 +38,7 @@
 #include "speccy/video/Video.h"
 #include "kbd_img.h"
 #include "UiLogo.h"
+#include "miniz/miniz.h"   // tinfl: the About logo
 #include "UiRender.h"   // SYM_* glyphs
 #include "UiJoy.h"
 #include "LEDIndicators.h"
@@ -164,12 +165,18 @@ static void uiZxKeyboardPage() {
         if (cx1 > sw) cx1 = sw;
         VIDEO::vga.fillRect(Sf.fbx + cx0, fby - 2, cx1 - cx0, KBD_IMG_H + 4, zxColor(0, 0));
     }
-    for (int y = 0; y < KBD_IMG_H; y++) {
-        for (int x = 0; x < KBD_IMG_W; x++) {
-            const int i = x + y * KBD_IMG_W;
-            const uint8_t idx = (kbd_img[i >> 1] >> ((i & 1) << 2)) & 0x0F;
-            if (!idx) continue;
-            VIDEO::vga.dotFast(fbx + x, fby + y, zxColor(idx & 7, (idx >> 3) & 1));
+    // Runs straight from flash (kbd_img.cpp): a byte = (run - 1) << 3 | colour, the
+    // runs cross row ends. Colour 0 = skip.
+    {
+        int x = 0, y = 0;
+        for (unsigned t = 0; t < KBD_IMG_RLE_LEN && y < KBD_IMG_H; t++) {
+            const uint8_t b = kbd_img_rle[t];
+            const uint8_t idx = b & 7;
+            const uint8_t col = zxColor(idx, 0);
+            for (int run = (b >> 3) + 1; run > 0 && y < KBD_IMG_H; run--) {
+                if (idx) VIDEO::vga.dotFast(fbx + x, fby + y, col);
+                if (++x == KBD_IMG_W) { x = 0; y++; }
+            }
         }
     }
 
@@ -222,6 +229,22 @@ static void uiAboutPage() {
 
     for (int i = 0; i < UI_LOGO_COLORS; i++)
         graphics_set_palette(ui_logo_slot((uint8_t)i), ui_logo_pal[i]);
+    // The index image is raw deflate in flash (UiLogo.c): 16 KB on the heap while the
+    // page is open, ~11 KB of inflate state on top while it unpacks. No memory = the
+    // credits without the logo.
+    uint8_t* logo = (uint8_t*)tryMalloc(UI_LOGO_W * UI_LOGO_H);
+    if (logo) {
+        bool ok = false;
+        if (tinfl_decompressor* d = (tinfl_decompressor*)tryMalloc(sizeof(tinfl_decompressor))) {
+            tinfl_init(d);
+            size_t in = UI_LOGO_ZLEN, out = UI_LOGO_W * UI_LOGO_H;
+            ok = tinfl_decompress(d, ui_logo128_z, &in, logo, logo, &out,
+                                  TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF) == TINFL_STATUS_DONE
+                 && out == UI_LOGO_W * UI_LOGO_H;
+            free(d);
+        }
+        if (!ok) { free(logo); logo = nullptr; }
+    }
 
     // content = logo bands + one blank row + the credits lines, all in lh rows
     const int MAXL = 64;
@@ -235,7 +258,7 @@ static void uiAboutPage() {
         ll[nlines++] = (uint16_t)(e - p);
         p = *e ? e + 1 : e;
     }
-    const int logoRows = (UI_LOGO_H + lh - 1) / lh;      // 128 px -> 11 bands
+    const int logoRows = logo ? (UI_LOGO_H + lh - 1) / lh : 0;   // 128 px -> 11 bands
     const int totalRows = logoRows + 1 + nlines;
     const int body_y = iy + hdr_h;
     const int rows = (fy - body_y) / lh;
@@ -256,7 +279,7 @@ static void uiAboutPage() {
                 for (int yy = y0; yy < y1; yy++)
                     for (int x = 0; x < UI_LOGO_W; x++)
                         VIDEO::vga.dotFast(Sf.fbx + bx + x, Sf.oy + y + (yy - y0),
-                                           ui_logo_slot(ui_logo128[x + yy * UI_LOGO_W]));
+                                           ui_logo_slot(logo[x + yy * UI_LOGO_W]));
             } else if (cr >= logoRows + 1) {              // a credits line
                 const int li = cr - logoRows - 1;
                 if (li < nlines)
@@ -285,6 +308,7 @@ static void uiAboutPage() {
             case fabgl::VK_ESCAPE: case fabgl::VK_F1:
             case fabgl::VK_MENU_LEFT:
                 OSD::clickNoPause();
+                free(logo);
                 return;
             default: break;
         }
