@@ -320,6 +320,10 @@ static void drawLeftRowBody(int visRow) {
     }
 
     const Node& n = lv.nodes[lv.vis[idx]];
+    if (n.kind == K_ACTION && !n.fn) {       // NM_GROUP: a group's name, never selected (as pico-amiga)
+        textClip(LY.lx + LY.pad, y + 1, LY.lw - 2 * LY.pad, n.label, C_ACCENT);
+        return;
+    }
     const bool en = nodeEnabled(n);
     // The group orderLevel() put first: its first row is the running machine, in the
     // accent colour (the right pane's "chosen" dot colour), and a rule closes it.

@@ -1487,7 +1487,7 @@ the frame's own slack, for every machine and both modes; the pacing still uses `
 
 ## Video menu in groups (2026-12-18; hw: owner "меню работает" 2026-12-18, UVp2 16 MB, not itemised)
 
-Groups inside Video, not levels of their own (the first cut was two submenus; owner: the
+Groups inside Video, headings in the accent green as pico-amiga (the first cut was two submenus; owner: the
 rows must show without entering anything): a greyed heading row (`NM_GROUP` in
 `src/ui/UiTree.cpp`: a K_ACTION with no function, `enabled` never true) and the rows
 indented under it. Order: the output first, no heading (Mode, HDMI, VGA, TFT panel,
