@@ -1069,6 +1069,55 @@ turns ULA+ on.
   menu yellow text, all fine).
   Not done: +40 on PIO when HDMI audio is off or the output is VGA (needs a re-deal on the audio edge); the UI
   block and 0..15 (overlays use them while the game runs).
+- **2026-12-18, the freed slots:** PIO deals 222 too ( `video-hdmi-vga.md` "HDMI PIO: counted converter"; PIO picture hw-seen on DVp2).
+  **HAM on 222 too (2026-12-18, host-tested, NOT hw-tested):** `HAM_K = PAL_K`, slots through `palSlot`; the cube is
+  `CUBE_R x CUBE_G x CUBE_B` = 6x9x4 (216) where PAL_K is 222, 6x7x4 elsewhere. Host, median-cut mse 168 -> 222:
+  HGFXHAM8 photos 146 -> 102, 88 -> 59, 29 -> 14, 25 -> 14, 5 -> 1; HAMCOLOR's gradient 285..422 -> 210..319, which
+  crossed the old `HAM_MAX_MSE` 230 and flipped palette/cube, so the threshold is 160 on 222 slots. Bench knob
+  `PICOSPECCY_HAM_K=<n>` caps the boxes (with `PICOSPECCY_HAMLOG=1`). `pal[]` moved off the stack into `s_hot->hist`.
+  Cost: the cut makes 222 boxes instead of 168 (HAMCOLOR's re-check was 15-18 ms at 168: re-measure on hw),
+  `hamNearest` scans up to 222; `.bss` +48 B (`s_cube`), heap +216 B (`Ham::rgb`). Still dithered: HAM8 is 18-bit.
+  The host config folder follows PORT_VERSION (`.config/pico-speccy/1.1.6-host/host/storage.nvs`, not 1.1.0).
+  **Owner on hw 2026-12-18: no visible difference 168 vs 222. Measured why (host, `tools/ham_quant_model.py` over the 12
+  HGFXHAM8 slides dumped with `PICOSPECCY_HAMDUMP=<dir>`; the model's cut mse equals the firmware's on every slide).**
+  Error of the drawn pixel against the true HAM colour, mean of 12, `raw` per pixel / `tone` after a 4x4 box mean:
+  168 slots 253 / 74.8; 222 slots 245 / 73.9 (so the slot count is not the limit); 222 with dither 0: 142 / 74.3 (the
+  +-10 dither doubles the grain and buys no tone); slots set to the mean of the TRUE colours of their box instead of the
+  mean of 4-bit bin centres ("true-mean", one more pass over the sampled rows, no RAM): 197 / 43.6 at dither 10,
+  132 / 43.0 at dither 5 (168 slots: 138 / 45.3); a 4-5-4 bin table (+4 KB heap) with true-mean and dither 5/3/5:
+  107 / 34.2; 5-5-5 (32 KB, does not fit): 88 / 27; no table at all (nearest slot of the true colour): 85 / 18.
+  MSE does not see banding, which is what the dither was chosen for by eye (2026-11-02).
+  **Built the same day (host-tested, NOT hw-tested, `debug/UVp2w-pio222-ham2-1.1.6`, build 13:00:08):** HAM back on 168
+  slots (`HAM_K`; the cube stays 6x9x4); slot colour = mean of the true colours of its box (`hamSample` walks the sampled
+  rows a second time, sums in a ScopedHeap of 2.7 KB, falls back to the bin means without it; `HAM_MAX_MSE` still judges
+  the bin-mean error); `HAM_DITHER` 10 -> 5; and a picture that stands still (the same cut twice running) is dealt with
+  `HAM_STICK` 0. That last one was the big loss and the model did not have it: `HAM_STICK` (a slot within 16 levels is
+  kept) is right for video, but a slide show drew every slide after the first on the previous slide's near colours.
+  Real bench screenshots against the true colours, 13 frames of HGFXHAM8, raw / tone / colours on screen:
+  before 396 / 126 / 92; true-colour means alone 364 / 122 / 85; with the settle pass 137 / 47 / 153 (the model's
+  138 / 45). The firmware's palette equals the model's on all slides (`pal_<n>bins.txt` from `PICOSPECCY_HAMDUMP`).
+  Bench knobs: `PICOSPECCY_HAM_BINMEAN=1`, `PICOSPECCY_HAM_NOSETTLE=1` bring the old behaviour back.
+  To watch on hw: the settle pass redraws a static picture once, ~0.5 s after it appeared (slots move by <= 16
+  levels, should not flash); bands on HGFXHAM8 at dither 5; re-check time (+ one sampled walk, ~1.3 ms); PF2026's HAM
+  video must behave as before (its palette changes every re-check, so it never settles).
+  **Owner on hw (ham2): the settle pass shows, "as if after the fact". Reworked the same day into WHEN the palette is
+  dealt (`debug/UVp2w-pio222-ham3-1.1.6`, build 13:17:16, host-tested, NOT hw-tested):** (1) the frame in which the guest
+  stops drawing (`s_fbDirty` set since the last pass, clear now, >= 5 frames after the last pass) runs the pass at
+  once and exact, so palette and redraw land in one frame; (2) a timer pass that falls into a burst of writes shorter
+  than 25 frames waits for that quiet frame (longer = a video, timer as before); (3) a lone colour-table write
+  (`need`, none in the 25 frames before: a slide show loading its 64 colours) is exact too - this one was the cause on
+  HGFXHAM8, 4 slides of 12 got a sticky pass from the table write and the exact one 0.5 s later; (4) more than 32
+  colours without a slot within `HAM_STICK` = a new picture, exact. The same-cut-twice rule stays as the fallback.
+  Host: one `HAM refresh` per slide on all 12 (was two on 4), error 136 / 44. PF2026 was not re-run on the host.
+  **Owner on hw (ham3): HGFXHAM8 right - one change per slide; PF2026 sound fine, the picture "snows" now and then.**
+  OpenOCD on the running board (read-only `mdb` of `s_hamHold` / the dirty run at ~470 samples/s for 12 s): PF2026 writes
+  the screen 18-20 frames running and rests ONE, so rule (1) fired at every rest - 33 passes in 12 s, each exact (all 168
+  slots rewritten, the table cleared, a full redraw) against the old picture's indices: palette misses, the class fixed
+  for this demo before (`hamLiveSlots`). No colour-table writes in the video (`s_hamNeedGap` stayed 255), so (3) was not
+  in it. **ham4 (`debug/UVp2w-pio222-ham4-1.1.6`, build 13:31:24, hw-confirmed 2026-12-18 on DVp2 PIO: PF2026 no snow,
+  OpenOCD 37 passes in 20 s, all 37 on the timer, clean-frame counter never above 1; HGFXHAM8 one change per slide on ham3):** (1) needs `HAM_QUIET` = 3 clean frames running;
+  (2) and (4) removed - an exact pass is never a reaction to "many colours changed". Host: HGFXHAM8 still one visible
+  change per slide, error 136 / 44. PF2026 did not start on the host (launcher tape `GO TO "/E/PF2026": LOAD *"PF2026.BAS"`).
 - Side find (not this bug): `MachineSwitch::commit` sets `Config::arch` before `Config::requestMachine`, so the latter's
   "eLeMeNt always reboots" clause (`newArch == A_ELM && arch != A_ELM`) never fires from the menu; only the page-count
   test reboots. A 128-page strip (Scorpion GMX / Phoenix) -> eLeMeNt therefore skips the boot-time layout.

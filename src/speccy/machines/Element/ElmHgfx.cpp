@@ -201,12 +201,18 @@ static uint8_t* s_col;              // the colour table, PSRAM
 // palette entries until then (168 slots, kSlots; the TV / TFT display builds still do).
 // So 54 more are free: 184..243 and 245..254. Still out: 0..15 (the ZX colours),
 // 152..167 (the nm:: UI block), 244 (the HSTX scanline grey) and 255 (the fill outside
-// the framebuffer). HAM and the cube stay on 168.
+// the framebuffer). HAM's picture palette stays on 168 (HAM_K: 222 was tried 2026-12-18
+// and bought 1-3 % of picture error, see hamProgram); the fallback cube grew from 6x7x4
+// to 6x9x4 (CUBE_*). Both go through palSlot.
 #if defined(VGA_HDMI) || HOST_BUILD
 enum { PAL_K = 222 };
+enum { CUBE_R = 6, CUBE_G = 9, CUBE_B = 4 };
 #else
 enum { PAL_K = 168 };
+enum { CUBE_R = 6, CUBE_G = 7, CUBE_B = 4 };
 #endif
+enum { HAM_K = 168, CUBE_N = CUBE_R * CUBE_G * CUBE_B };
+static_assert(CUBE_N <= PAL_K, "the cube lives on palSlot's slots");
 static struct Hot {                 // read per pixel: heap
     uint8_t map[256], pidx[256], zxp[16], line[720], line2[720], slots[720];
     uint32_t pal[16], nib[16];      // nib: a nibble of pixel bits as a byte mask, left pixel low
@@ -223,18 +229,23 @@ static struct Hot {                 // read per pixel: heap
     bool lutOn;
     uint32_t colRgb[64];            // HAM: the table's first 64 colours as RGB, taken per frame (s_col is PSRAM)
 }* s_hot;
-static uint8_t s_cube[168];
+static uint8_t palSlot(int k);
+static uint8_t s_cube[CUBE_N];
 // HAM8 colours (owner's choice 2, 2026-11-02): a median-cut palette of the picture on
-// the 168 slots plus a light 4x4 ordered dither; the fixed 6x7x4 cube with a strong
+// the HAM_K slots plus a light 4x4 ordered dither; the fixed CUBE_R x G x B cube with a strong
 // 2x2 dither stays as the fallback. The histogram (RGB 4:4:4 bins, every fourth row)
 // is taken on core0 twice a second; the bin -> slot table fills on core1 as bins turn
 // up (0xFF = not yet), so a new palette costs no full nearest-colour pass.
 // HAM_MAX_MSE on the level-split median cut (2026-11-22): photos (HGFXHAM8) 29..146,
 // HAMCOLOR's gradient 335..422 (the sort cut gave 34..166 and 447..537, threshold 300).
-enum { HAM_BINS = 4096, HAM_DITHER = 10, HAM_MAX_MSE = 230, HAM_STICK = 3 * 16 * 16 };   // a slot keeps its colour within 16 levels a channel
+// On 222 slots (2026-12-18, host): photos 14..102, HAMCOLOR 210..319 (it crossed the old 230
+// on one frame in twelve and flipped to the palette and back), so the threshold follows HAM_K.
+// HAM_DITHER 10 -> 5 the same day: at 10 the grain doubled the per-pixel error and bought
+// no tone (model: 245 / 74 at 10, 142 / 74 at 0; with the true-colour slot means 132 / 43 at 5).
+enum { HAM_BINS = 4096, HAM_DITHER = 5, HAM_MAX_MSE = HAM_K >= 222 ? 160 : 230, HAM_STICK = 3 * 16 * 16 };   // a slot keeps its colour within 16 levels a channel
 static struct Ham {
     uint8_t lut[HAM_BINS];
-    uint32_t rgb[168];                  // the colour of each slot
+    uint32_t rgb[HAM_K];                // the colour of each slot
     uint8_t n;                          // slots in use, 0 = the cube
 }* s_ham;
 static volatile bool s_hamCubeLut;      // lut holds the cube tables (hamCubeLutBuild), n = 0
@@ -354,7 +365,7 @@ void pairPushPoll() {
 // one visible change, at a scene change).
 static uint8_t s_hamSlotK[256];          // hardware slot -> HAM index k, 0xFF none
 static void hamLiveSlots(bool* live) {    // live[k]: a drawn pixel maps to slot k
-    for (int k = 0; k < 168; k++) live[k] = false;
+    for (int k = 0; k < HAM_K; k++) live[k] = false;
     const uint8_t* lut = s_ham->lut;
     for (int b = 0; b < HAM_BINS; b++) { const uint8_t k = s_hamSlotK[lut[b]]; if (k != 0xFF) live[k] = true; }
 }
@@ -1510,7 +1521,7 @@ uint32_t chunkyRowsCheck(const uint32_t* offs, const uint8_t* p, uint32_t len, u
 // Hardware slots: 0..15 stay the ZX colours (the layer under index 0), the UI block
 // and the HDMI Data Island words are out, the rest takes the table's colours.
 static uint8_t kSlots(int i) { return (uint8_t)(i < 136 ? 16 + i : i < 152 ? 168 + i - 136 : 200 + i - 152); }
-// paletteProgram's slots: kSlots' 168 first (HAM and the cube share them), then PAL_K's rest.
+// paletteProgram's, HAM's and the cube's slots: kSlots' 168 first, then PAL_K's rest.
 static uint8_t palSlot(int k) {
     if (k < 168) return kSlots(k);
     k -= 168;
@@ -2384,19 +2395,19 @@ static inline int cubeLvl(int v, int n, int b) {
 }
 static inline uint8_t cubeSlot(uint32_t rgb, int x, int y) {
     const int b = kBayer4[(y & 3) * 4 + (x & 3)];
-    return s_cube[cubeLvl((int)(rgb >> 16), 6, b) * 28 + cubeLvl((int)((rgb >> 8) & 255), 7, b) * 4 + cubeLvl((int)(rgb & 255), 4, b)];
+    return s_cube[cubeLvl((int)(rgb >> 16), CUBE_R, b) * (CUBE_G * CUBE_B) + cubeLvl((int)((rgb >> 8) & 255), CUBE_G, b) * CUBE_B + cubeLvl((int)(rgb & 255), CUBE_B, b)];
 }
 // The cube in s_ham->lut while no picture palette uses it (n = 0): three tables of
-// [Bayer step 16][v >> 2 64], R pre-scaled by 28, G by 4, B by 1 - their sum is the
+// [Bayer step 16][v >> 2 64], R pre-scaled by CUBE_G * CUBE_B, G by CUBE_B, B by 1 - their sum is the
 // s_cube index (HAMCOLOR: a whole-screen HAM gradient every frame, hw 2026-11-22).
 static void hamCubeLutBuild() {
     s_hamCubeLut = false;
     if (!s_ham || s_ham->n) return;
     uint8_t* l = s_ham->lut;
     for (int b = 0; b < 16; b++) for (int i = 0; i < 64; i++) {
-        l[b * 64 + i]        = (uint8_t)(cubeLvl(i * 4, 6, b) * 28);
-        l[1024 + b * 64 + i] = (uint8_t)(cubeLvl(i * 4, 7, b) * 4);
-        l[2048 + b * 64 + i] = (uint8_t)cubeLvl(i * 4, 4, b);
+        l[b * 64 + i]        = (uint8_t)(cubeLvl(i * 4, CUBE_R, b) * (CUBE_G * CUBE_B));
+        l[1024 + b * 64 + i] = (uint8_t)(cubeLvl(i * 4, CUBE_G, b) * CUBE_B);
+        l[2048 + b * 64 + i] = (uint8_t)cubeLvl(i * 4, CUBE_B, b);
     }
     s_hamCubeLut = true;
 }
@@ -2422,7 +2433,7 @@ static uint8_t hamNearest(uint32_t bin) {
         const uint32_t d = dist(s_ham->rgb[k], c);
         if (d < bd) { bd = d; best = k; }
     }
-    return kSlots(best);
+    return palSlot(best);
 }
 // 0..255 of a dithered channel: USAT on the M33 (one instruction for the two compares).
 static inline uint32_t sat8(int v) {
@@ -2629,7 +2640,7 @@ static bool s_hamWrote;                 // hamProgram: slots were (re)written - 
 static void hamLutUpdate(const uint32_t* nrgb, int on, int nn) {
     uint8_t* lut = s_ham->lut;
     if (!on) { memset(lut, 0xFF, HAM_BINS); return; }   // from the cube or empty: lut is not a slot map
-    uint8_t chg[32]; bool changed[168];
+    uint8_t chg[32]; bool changed[HAM_K];
     int nc = 0;
     for (int k = 0; k < nn; k++) {
         changed[k] = k >= on || nrgb[k] != s_ham->rgb[k];
@@ -2648,47 +2659,17 @@ static void hamLutUpdate(const uint32_t* nrgb, int on, int nn) {
             const uint32_t d = dist(nrgb[k], c);
             if (d < bd || (d == bd && k < best)) { bd = d; best = k; }
         }
-        if (best != k0) lut[b] = kSlots(best);
+        if (best != k0) lut[b] = palSlot(best);
     }
 }
 
-#if HOST_BUILD
-static uint64_t hamNs() { return time_us_64() * 1000u; }   // host: summed over many calls
-static uint64_t s_hamT[8], s_hamTn;
-#define HAMT(k) do { const uint64_t t_ = hamNs(); s_hamT[k] += t_ - s_hamT0; s_hamT0 = t_; } while (0)
-#else
-#define HAMT(k) do {} while (0)
-#endif
-static bool hamProgram(bool force) {
-#if HOST_BUILD
-    uint64_t s_hamT0 = hamNs();
-#endif
-    if (!s_ham && (s_ham = (Ham*)tryMalloc(sizeof(Ham))) != nullptr) s_ham->n = 0;
-    // The PSRAM fallback: counts, then the packed bins (4 B each), then the boxes.
-    if (s_ham && !s_hamTmp)
-        s_hamTmp = (uint16_t*)Buffer::palloc(HAM_BINS * sizeof(uint16_t) + HAM_BINS * sizeof(uint32_t) + 168 * sizeof(HamBox),
-                                             Buffer::NEED_POINTER | Buffer::PREFER_PSRAM);
-    if (!s_ham || !s_hamTmp) { s_hamCubeLut = false; drain(); free(s_ham); s_ham = nullptr; return false; }
-    // The scratch in SRAM for this one call when the heap has it (8 KB of counts, then
-    // ~6 KB of bins + 2.7 KB of boxes): in PSRAM every pass read h[idx[i]] at random
-    // through the XIP cache the flash code shares - the level cut still took 6.6 ms of
-    // the 8.9 ms re-check (hw HAMCOLOR 2026-11-22).
-    ScopedHeap hS(HAM_BINS * sizeof(uint16_t));
-    uint16_t* h = hS ? hS.as<uint16_t>() : s_hamTmp;
-#if PERF_TRACE
-    // Where the 15-18 ms of a re-check go (HAMCOLOR's 5 s spike, 2026-11-22): logged each call.
-    const uint32_t tp0 = time_us_32();
-    uint32_t tp1 = 0, tp2 = 0, tp3 = 0;
-#endif
-    memset(h, 0, HAM_BINS * sizeof(uint16_t));
-    const int n0 = s_r[REG_VP] & 1;
+// The picture's colours as hamProgram samples them (every fourth row), f(rgb) per pixel:
+// the histogram pass and the slots' true-colour means walk the same pixels.
+template <class F> static inline __attribute__((always_inline)) void hamSample(int n0, F f) {
     if (hrcGiga()) for (int y = 0; y < HEIGHT; y += 4) {
         uint32_t* c = s_hot->hist;       // core0 scratch; the frame is drained (frameEnd)
         hrcMixRow(y, c, false);
-        for (int x = 0; x < WIDTH; x++) {
-            uint16_t& v = h[rgbBin((int)(c[x] >> 16), (int)((c[x] >> 8) & 255), (int)(c[x] & 255))];
-            if (v != 0xFFFF) v++;
-        }
+        for (int x = 0; x < WIDTH; x++) f(c[x]);
     } else {
         // hamWalk's colours from a table taken once (tableRgb read three bytes of s_col in
         // PSRAM per table pixel: the histogram was 1.3-1.4 ms of PF2026's re-check, hw 2026-11-24).
@@ -2705,11 +2686,46 @@ static bool hamProgram(bool force) {
                 case 2:  c = (c & 0x03FFFF) | (v << 16);  break;
                 default: c = (c & 0xFF03FF) | (v << 8);   break;
                 }
-                uint16_t& hv = h[(c >> 20) << 8 | ((c >> 12) & 15) << 4 | ((c >> 4) & 15)];   // rgbBin
-                if (hv != 0xFFFF) hv++;
+                f(c);
             }
         }
     }
+}
+
+#if HOST_BUILD
+static uint64_t hamNs() { return time_us_64() * 1000u; }   // host: summed over many calls
+static uint64_t s_hamT[8], s_hamTn;
+#define HAMT(k) do { const uint64_t t_ = hamNs(); s_hamT[k] += t_ - s_hamT0; s_hamT0 = t_; } while (0)
+#else
+#define HAMT(k) do {} while (0)
+#endif
+static bool hamProgram(bool force, bool exact) {
+#if HOST_BUILD
+    uint64_t s_hamT0 = hamNs();
+#endif
+    if (!s_ham && (s_ham = (Ham*)tryMalloc(sizeof(Ham))) != nullptr) s_ham->n = 0;
+    // The PSRAM fallback: counts, then the packed bins (4 B each), then the boxes.
+    if (s_ham && !s_hamTmp)
+        s_hamTmp = (uint16_t*)Buffer::palloc(HAM_BINS * sizeof(uint16_t) + HAM_BINS * sizeof(uint32_t) + HAM_K * sizeof(HamBox),
+                                             Buffer::NEED_POINTER | Buffer::PREFER_PSRAM);
+    if (!s_ham || !s_hamTmp) { s_hamCubeLut = false; drain(); free(s_ham); s_ham = nullptr; return false; }
+    // The scratch in SRAM for this one call when the heap has it (8 KB of counts, then
+    // ~6 KB of bins + 2.7 KB of boxes): in PSRAM every pass read h[idx[i]] at random
+    // through the XIP cache the flash code shares - the level cut still took 6.6 ms of
+    // the 8.9 ms re-check (hw HAMCOLOR 2026-11-22).
+    ScopedHeap hS(HAM_BINS * sizeof(uint16_t));
+    uint16_t* h = hS ? hS.as<uint16_t>() : s_hamTmp;
+#if PERF_TRACE
+    // Where the 15-18 ms of a re-check go (HAMCOLOR's 5 s spike, 2026-11-22): logged each call.
+    const uint32_t tp0 = time_us_32();
+    uint32_t tp1 = 0, tp2 = 0, tp3 = 0;
+#endif
+    memset(h, 0, HAM_BINS * sizeof(uint16_t));
+    const int n0 = s_r[REG_VP] & 1;
+    hamSample(n0, [h](uint32_t c) {
+        uint16_t& hv = h[(c >> 20) << 8 | ((c >> 12) & 15) << 4 | ((c >> 4) & 15)];   // rgbBin
+        if (hv != 0xFFFF) hv++;
+    });
 #if HOST_BUILD
     static const bool hamRef = getenv("PICOSPECCY_HAMREF") != nullptr;   // bench: the old passes alongside
     static uint32_t s_refCalls, s_refBad;
@@ -2731,8 +2747,24 @@ static bool hamProgram(bool force) {
     int n = 0;
     for (int b = 0; b < HAM_BINS; b++) n += h[b] != 0;
     if (!n) return false;
+#if HOST_BUILD
+    // bench: the screen's true HAM colours (every row, R G B bytes) whenever the picture
+    // changes, for tools/ham_quant_model.py (what the slots / the bin table / the dither cost).
+    if (const char* dd = getenv("PICOSPECCY_HAMDUMP")) {
+        static int s_dumpBins = -1, s_dumpSeq;
+        if (n != s_dumpBins && n > 1 && !hrcGiga()) {
+            s_dumpBins = n;
+            char fn[512]; snprintf(fn, sizeof fn, "%s/ham_%02d_%dx%d_%dbins.rgb", dd, s_dumpSeq++, (int)WIDTH, (int)s_h, n);
+            if (FILE* f = fopen(fn, "wb")) {
+                for (int y = 0; y < s_h; y++)
+                    hamWalk(rowOf(n0, y), WIDTH, [f](int, uint32_t c) { fputc((int)(c >> 16), f); fputc((int)((c >> 8) & 255), f); fputc((int)(c & 255), f); });
+                fclose(f);
+            }
+        }
+    }
+#endif
     // A bin is one word from here on: bits 0-11 the bin (R 8-11, G 4-7, B 0-3), 16-31 its weight.
-    ScopedHeap itS(n * sizeof(uint32_t) + 168 * sizeof(HamBox));
+    ScopedHeap itS(n * sizeof(uint32_t) + HAM_K * sizeof(HamBox));
     uint32_t* idx = itS ? itS.as<uint32_t>() : (uint32_t*)(s_hamTmp + HAM_BINS);
     HamBox* box = (HamBox*)(idx + (itS ? n : HAM_BINS));
     n = 0;
@@ -2762,7 +2794,12 @@ static bool hamProgram(bool force) {
     };
     int nb = 1;
     box[0].lo = 0; box[0].hi = (uint16_t)n; fit(box[0]);
-    while (nb < 168) {
+#if HOST_BUILD
+    static const int hamCap = getenv("PICOSPECCY_HAM_K") ? atoi(getenv("PICOSPECCY_HAM_K")) : HAM_K;   // bench: mse at fewer slots
+#else
+    enum { hamCap = HAM_K };
+#endif
+    while (nb < hamCap) {
         int pick = -1; uint32_t score = 0; int axis = 0;
         for (int k = 0; k < nb; k++)
             if (box[k].score > score) { score = box[k].score; pick = k; axis = box[k].axis; }
@@ -2804,7 +2841,25 @@ static bool hamProgram(bool force) {
     tp2 = time_us_32();
 #endif
     HAMT(1);
-    uint32_t pal[168];
+    // The slots' colours from the picture's TRUE colours, not from the 4-bit bin centres
+    // (2026-12-18, tools/ham_quant_model.py over HGFXHAM8: the error left after the eye
+    // averages the dither 74 -> 44, the slot count itself moved it by 1 %). One more walk
+    // of the sampled rows: h[] turns into bin -> box, then R, G, B sums and a count per box.
+    // Before pal[] is written: the Gigascreen walk uses s_hot->hist as its row.
+    ScopedHeap smS(nb * 4 * sizeof(uint32_t));
+    uint32_t* sm = smS ? smS.as<uint32_t>() : nullptr;
+#if HOST_BUILD
+    if (getenv("PICOSPECCY_HAM_BINMEAN")) sm = nullptr;   // bench: the old bin-centre means
+#endif
+    if (sm) {
+        for (int k = 0; k < nb; k++) for (int i = box[k].lo; i < box[k].hi; i++) h[idx[i] & 0xFFF] = (uint16_t)k;
+        memset(sm, 0, nb * 4 * sizeof(uint32_t));
+        hamSample(n0, [h, sm](uint32_t c) {
+            uint32_t* q = sm + h[(c >> 20) << 8 | ((c >> 12) & 15) << 4 | ((c >> 4) & 15)] * 4;
+            q[0] += c >> 16; q[1] += (c >> 8) & 255; q[2] += c & 255; q[3]++;
+        });
+    }
+    uint32_t* pal = s_hot->hist;         // core0 scratch, 256 words (off the 8 KB stack; the pair path is not this one)
     uint64_t err = 0, tw = 0;
     for (int k = 0; k < nb; k++) {
         uint32_t s3[3] = { 0, 0, 0 }, w = 0;
@@ -2822,7 +2877,18 @@ static bool hamProgram(bool force) {
     }
     // A picture the 168 colours do not hold (a smooth HAM gradient) keeps the cube: its
     // steps show as bands without a full dither. Mean squared error per pixel, RGB.
+    // (Over the bins and their own means, as before: HAM_MAX_MSE was tuned on that.)
     const uint32_t mse = tw ? (uint32_t)(err / tw) : 0;
+    if (sm) for (int k = 0; k < nb; k++) {
+        const uint32_t* q = sm + k * 4;
+        if (q[3]) pal[k] = (q[0] / q[3]) << 16 | (q[1] / q[3]) << 8 | (q[2] / q[3]);
+    }
+#if HOST_BUILD
+    if (const char* dd = getenv("PICOSPECCY_HAMDUMP")) {   // the palette of this picture, for the model to compare
+        char fn[512]; snprintf(fn, sizeof fn, "%s/pal_%dbins.txt", dd, n);
+        if (FILE* f = fopen(fn, "w")) { for (int k = 0; k < nb; k++) fprintf(f, "%06X\n", (unsigned)pal[k]); fclose(f); }
+    }
+#endif
     HAMT(2);
     const bool useCube = mse > HAM_MAX_MSE;
 #if PERF_TRACE
@@ -2840,32 +2906,54 @@ static bool hamProgram(bool force) {
     s_hamCubeLut = false;                // before the drain: core1 leaves the cube tables
     drain();                             // core1 maps through the table being rewritten
     static bool s_slotKInit;
-    if (!s_slotKInit) { s_slotKInit = true; memset(s_hamSlotK, 0xFF, sizeof s_hamSlotK); for (int k = 0; k < 168; k++) s_hamSlotK[kSlots(k)] = (uint8_t)k; }
+    if (!s_slotKInit) { s_slotKInit = true; memset(s_hamSlotK, 0xFF, sizeof s_hamSlotK); for (int k = 0; k < HAM_K; k++) s_hamSlotK[palSlot(k)] = (uint8_t)k; }
     uint32_t* nrgb = s_hot->rgb;         // core0 scratch (frameSetup's pair path is not this one)
-    uint8_t* ord = (uint8_t*)s_hot->h; bool* live = (bool*)(ord + 168); bool* taken = live + 168;
+    uint8_t* ord = (uint8_t*)s_hot->h; bool* live = (bool*)(ord + HAM_K); bool* taken = live + HAM_K;
+    static_assert(3 * HAM_K <= sizeof s_hot->h, "ord + live + taken in s_hot->h");
     const int on = s_ham->n;
-    for (int k = 0; k < 168; k++) { nrgb[k] = k < on ? s_ham->rgb[k] : 0; taken[k] = false; }
+    for (int k = 0; k < HAM_K; k++) { nrgb[k] = k < on ? s_ham->rgb[k] : 0; taken[k] = false; }
     HAMT(3);
-    if (on) hamLiveSlots(live); else for (int k = 0; k < 168; k++) live[k] = false;
+    if (on) hamLiveSlots(live); else for (int k = 0; k < HAM_K; k++) live[k] = false;
     HAMT(4);
     for (int j = 0; j < nb; j++) ord[j] = (uint8_t)j;
     std::sort(ord, ord + nb, [&](uint8_t a, uint8_t b) { return box[a].w > box[b].w; });
     int nn = on, written = 0, moved = 0;
+    // HAM_STICK is for video, where a slot within 16 levels of the new colour is not
+    // worth a rewrite and a redraw (PF2026 drifts by 1-7 slots a re-check) - but a slide
+    // show then drew every slide after the first on the previous slide's near colours
+    // (83-145 colours on screen of 168, and the true-colour means above barely showed).
+    // Exact colours, stick 0, when the picture stands: `exact` (frameSetup knows why),
+    // or the same cut twice running - whatever a sticky pass left inexact. On its own
+    // that second rule showed as a late change of every slide (owner on hw 2026-12-18),
+    // hence `exact`; after an exact pass it finds every colour in place.
+    // NOT for "many colours changed": an exact pass rewrites every slot, clears the
+    // table and redraws the screen, and on a video that is snow (see frameSetup).
+    static uint32_t s_palSum; static int s_palNb;
+    uint32_t sum = 0;
+    for (int k = 0; k < nb; k++) sum = sum * 31 + pal[k];
+    const uint32_t stick = (exact || (!force && nb == s_palNb && sum == s_palSum)) ? 0 : HAM_STICK;
+#if HOST_BUILD
+    static const bool noSettle = getenv("PICOSPECCY_HAM_NOSETTLE") != nullptr;   // bench: always sticky, as before
+    const uint32_t stickUse = noSettle ? (uint32_t)HAM_STICK : stick;
+#else
+    const uint32_t stickUse = stick;
+#endif
+    s_palSum = sum; s_palNb = nb;
     for (int i = 0; i < nb; i++) {
         const int j = ord[i];
         // Near enough to a slot we have (live or not): that slot serves the colour.
         int best = -1; uint32_t bd = ~0u;
         for (int k = 0; k < nn; k++) { const uint32_t d = dist(pal[j], nrgb[k]); if (d < bd) { bd = d; best = k; } }
-        if (best >= 0 && bd <= HAM_STICK) { taken[best] = true; continue; }
+        if (best >= 0 && bd <= stickUse) { taken[best] = true; continue; }
         // A slot nobody on screen uses: an unused one first, then a free one, then the
         // nearest live slot not yet claimed by this pass.
         int k = -1;
         for (int c = 0; c < nn && k < 0; c++) if (!live[c] && !taken[c]) k = c;
-        if (k < 0 && nn < 168) k = nn++;
+        if (k < 0 && nn < HAM_K) k = nn++;
         if (k < 0) { bd = ~0u; for (int c = 0; c < nn; c++) if (!taken[c]) { const uint32_t d = dist(pal[j], nrgb[c]); if (d < bd) { bd = d; k = c; } } if (k >= 0) moved++; }
         if (k < 0) continue;
         nrgb[k] = pal[j]; taken[k] = true; live[k] = true; written++;
-        VIDEO::elmPaletteSet(kSlots(k), pal[j]);
+        VIDEO::elmPaletteSet(palSlot(k), pal[j]);
     }
     HAMT(5);
     s_hamWrote = written || force;       // no slot moved: the mapping stands, nothing to redraw
@@ -2899,10 +2987,10 @@ static bool hamProgram(bool force) {
 static void cubeProgram() {
     s_palAll = true;                     // the slots are the cube's now
     int k = 0;
-    for (int r = 0; r < 6; r++) for (int g = 0; g < 7; g++) for (int b = 0; b < 4; b++, k++) {
-        const uint8_t s = kSlots(k);
+    for (int r = 0; r < CUBE_R; r++) for (int g = 0; g < CUBE_G; g++) for (int b = 0; b < CUBE_B; b++, k++) {
+        const uint8_t s = palSlot(k);
         s_cube[k] = s;
-        VIDEO::elmPaletteSet(s, (uint32_t)(r * 255 / 5) << 16 | (uint32_t)(g * 255 / 6) << 8 | (b * 255 / 3));
+        VIDEO::elmPaletteSet(s, (uint32_t)(r * 255 / (CUBE_R - 1)) << 16 | (uint32_t)(g * 255 / (CUBE_G - 1)) << 8 | (b * 255 / (CUBE_B - 1)));
     }
     hamCubeLutBuild();
 }
@@ -3499,11 +3587,41 @@ static void frameSetup() {
         static const bool forceBehind = getenv("PICOSPECCY_ELM_BEHIND") != nullptr;   // bench: the hw's always-late frame
         if (forceBehind) behind = true;
 #endif
-        if (!need && !s_hamHold && behind && s_hamLate < HAM_LATE_MAX) { s_hamLate++; return; }
-        if (need || !s_hamHold) {
+        // The guest has stopped drawing: it wrote the screen since the last pass and has
+        // not for HAM_QUIET frames running. The palette of the finished picture then, at
+        // once and exact, in the same frame as its redraw - not whenever the half-second
+        // timer comes round. THREE clean frames, not one: PF2026's video writes 18-20
+        // frames and rests one (OpenOCD on hw, 2026-12-18), and with one the rule fired
+        // at every rest - 33 exact passes in 12 s, every slot rewritten and the screen
+        // redrawn each time: the picture "snowed". A video never rests three frames and
+        // stays on the timer and its wait for slack below.
+        enum { HAM_QUIET = 3 };
+        static bool s_hamWr;                 // screen writes since the last palette pass
+        static uint8_t s_hamClean;           // frames without a screen write, running
+        static uint8_t s_hamNeedGap = 255;   // frames since the last forced pass
+        if (s_hamNeedGap < 255) s_hamNeedGap++;
+        if (s_fbDirty) { s_hamWr = true; s_hamClean = 0; } else if (s_hamClean < 255) s_hamClean++;
+        bool quiet = s_hamWr && s_hamClean == HAM_QUIET;
+#if HOST_BUILD
+        static const bool noQuiet = getenv("PICOSPECCY_HAM_NOSETTLE") != nullptr;   // bench: the timer alone, as before
+        if (noQuiet) quiet = false;
+#endif
+        if (!need && !quiet && !s_hamHold && behind && s_hamLate < HAM_LATE_MAX) { s_hamLate++; return; }
+        if (need || quiet || !s_hamHold) {
             s_hamHold = 25; s_hamLate = 0;
+            s_hamWr = s_fbDirty || (s_hamClean < HAM_QUIET && !quiet);   // a timer pass inside the rest: the quiet one is still due
             s_palDirty = false; s_palValid = true;
-            if (hamProgram(need)) {
+            // A colour-table write on its own (a slide show loads the next slide's 64
+            // colours: HGFXHAM8, 4 slides of 12 got a sticky pass from it and the exact
+            // one half a second later) is a new picture too. A table rewritten within
+            // half a second of the last time is a video's: sticky.
+            const bool lone = need && s_hamNeedGap >= 25;
+            if (need) s_hamNeedGap = 0;
+#if HOST_BUILD
+            if (hamProgram(need, quiet || (lone && !noQuiet))) {
+#else
+            if (hamProgram(need, quiet || lone)) {
+#endif
                 s_hamCubeOn = false;
                 if (s_hamWrote) s_fullDraw = true;   // slots were dealt: every row through the new mapping
             } else {
@@ -4135,7 +4253,7 @@ void paletteLost() {
     // preview hands its slots back that way) stayed the G3R3B2 ramp: PF2026 in wrong
     // colours after a walk through the Video menu (owner 2026-11-23). Put them back now.
     if (s_ham && s_ham->n && !s_hamCubeOn && (hrcGiga() || (mode >= 3 && s_r[REG_FEATURE] == 2)))
-        for (int k = 0; k < s_ham->n; k++) VIDEO::elmPaletteSet(kSlots(k), s_ham->rgb[k]);
+        for (int k = 0; k < s_ham->n; k++) VIDEO::elmPaletteSet(palSlot(k), s_ham->rgb[k]);
 }
 
 }

@@ -64,3 +64,19 @@ OUT). Now masks `data & 0x07`.
   - Disassembly: `FPGA48all_disasm.txt`
   - Loader at 0x5E00, screen at 0x4000, main code at 0x6200
   - Main code starts with `CALL 0x817E` (IM 2 setup); exercises the ULA via port `0x01FE`
+
+- `tools/hdmi_conv_test.c` — **host model of the HDMI PIO converter programs**
+  (2026-12-18): a small PIO interpreter runs the instruction arrays of
+  `src/drivers/hdmi/hdmi_conv_prog.h` over the line streams `hdmi_cv_layout` builds and
+  checks every address the converter would push (page, slot, phase, count per line).
+  `gcc -O2 -Wall -Wextra -Isrc/drivers/hdmi -o /tmp/hdmi_conv_test tools/hdmi_conv_test.c`;
+  expect `ok: 293641 checks, 0 failed`. Run it after ANY change to the header.
+- `tools/ham_quant_model.py` — **model of the eLeMeNt HAM picture-palette path** (median cut, bin
+  table, Bayer dither) over true-colour dumps from the host bench (`PICOSPECCY_HAMDUMP=<dir>`):
+  prints the cut's mse (must equal the firmware's `HAM check` line: the self-check), the per-pixel
+  error and the error after a 4x4 mean for a list of variants (slots, bin bits, dither, slot colour).
+  Needs numpy (not installed system-wide: `pip3 install --target <dir> numpy`, `PYTHONPATH=<dir>`).
+- `tools/hdmi_line_order_sim.py` — **the HDMI PIO line ISR's buffer bookkeeping**: prints every
+  write that changes a line buffer's kind (blank <-> active) while that buffer transmits, per
+  line count, with and without scanlines. Must print `fix []` on every row; run it after any
+  change to the ISR's parity rules (the counted converter has no line sync).
