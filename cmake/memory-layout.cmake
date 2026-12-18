@@ -137,6 +137,11 @@ if (TSOVL_WIN_SIZE STREQUAL "AUTO")
     if (PERF_TRACE)
         math(EXPR _TSOVL_BYTES "${_TSOVL_BYTES} + 3072")
     endif()
+    # TS_VIDEO_TRACE ([TSPAL] / [TSYGC] counters inside the renderer and the tick):
+    # .tsovl 17 380 B against 15 444 plain (UVp2w 16 MB, 2026-12-18) = +1936 B.
+    if (TS_VIDEO_TRACE)
+        math(EXPR _TSOVL_BYTES "${_TSOVL_BYTES} + 2048")
+    endif()
     # TS-Conf-only DATA rides in the window too and is NOT gated by either
     # option above (the TS_OVL_BSS/TS_OVL_DATA macros are unconditional), hence
     # a flat term: .tsovl_bss 10 060 B (TsConf 2600 = the DRAM-cache tags and

@@ -3349,6 +3349,14 @@ static inline bool tsCramBurstLive() {
 }
 static uint32_t ts256_reduce_gen = 0xFFFFFFFFu; // CRAM generation the current map was REDUCED for
 static uint8_t  ts256_reduce_bs = 0;
+// One ts256Reduce per release (2026-12-18). The EndFrame pre-assign only pays off
+// when CRAM stays put until the release; a writer that keeps going (3BM invitro:
+// 40-110 CRAM writes a frame) made it a wasted run, the release's own being a
+// cache miss anyway. ts256_pre_gen = the CRAM generation at EndFrame, compared at
+// the release: equal -> the pre-assign is (or would have been) a hit, keep doing it.
+// Self-correcting (one release late), so no reset on a mode change.
+static uint32_t ts256_pre_gen = 0;
+static bool     ts256_pre_wasted = false;
 static constexpr uint16_t TS_REINDEX_MIN_CELLS = 32;
 static constexpr uint16_t TS_REINDEX_EXH_CELLS = 4;    // ...or this many on a pool that has already run out of slots (nb == 1)
 // ...but only when those cells arrived as a BURST. A whole-palette change is
@@ -3440,6 +3448,8 @@ static uint32_t ts_rel_assign_max_us = 0, ts_rel_post_max_us = 0, ts_rel_flush_m
 static uint32_t ts_dbg_rel_inburst = 0;  // releases that fired while the guest was still writing CRAM (diagnostic only)
 static uint32_t ts_dbg_rel_blank = 0;    // releases taken on the blanking path (flush first, no drain)
 static uint32_t ts_dbg_sticky_pre = 0;   // sticky (non-held) Assign runs with a partial (<32 cells) CRAM window, nb == 1
+static uint32_t ts_dbg_reduces = 0;      // ts256Reduce runs that got past the CRAM-generation cache (target: == rel)
+static uint32_t ts_dbg_pre_skip = 0;     // EndFrame pre-assigns skipped: the last one was wasted (CRAM moved before the release)
 #endif
 
 // TsConf::dmaStart, every bulk DMA: destination inside the base bitmap or a
@@ -3582,6 +3592,9 @@ static void ts256Reduce() {
     // would only recompute the identical map.
     if (ts256_valid && ts256_reduce_gen == ts_cram_gen && ts256_reduce_bs == (uint8_t)bs) return;
     ts256_reduce_gen = ts_cram_gen; ts256_reduce_bs = (uint8_t)bs;
+#if TSPAL_DBG
+    ts_dbg_reduces++;
+#endif
     // Cost matters here: this runs INSIDE the beam-out window of a held
     // release, and a continuous CRAM writer (ppal.spg) defeats the EndFrame
     // pre-assign, so the release pays it every frame. The first version was
@@ -4149,12 +4162,13 @@ static void tsPalDbgPrint() {
                (unsigned long)ts_late_rows, (unsigned long)ts_late_max, (unsigned long)ts_dbg_hold_blit, (unsigned long)ts_dbg_hold_wide, (unsigned long)ts_dbg_hold_spread,
                (unsigned long)ts_dbg_rel, (unsigned long)ts_dbg_rel_dirty, (unsigned long)ts_dbg_rel_forced, (int)VIDEO::tsReindexReady, (int)ts_reindex_hold,
                (unsigned long)ts_dbg_sticky_pre);
-    Debug::log("[TSPAL] rel: beamStartMax=%d beamIn=%lu beamAfterMax=%d assign=%luus post=%luus drain=%luus flush=%luus total=%luus | blank=%lu forced=%lu inBurst=%lu",
+    Debug::log("[TSPAL] rel: beamStartMax=%d beamIn=%lu beamAfterMax=%d assign=%luus post=%luus drain=%luus flush=%luus total=%luus | blank=%lu forced=%lu inBurst=%lu reduce=%lu preSkip=%lu",
                ts_rel_beam_start_max, (unsigned long)ts_rel_beam_in, ts_rel_beam_after_max,
                (unsigned long)ts_rel_assign_max_us, (unsigned long)ts_rel_post_max_us, (unsigned long)ts_rel_drain_max_us,
                (unsigned long)ts_rel_flush_max_us, (unsigned long)ts_rel_total_max_us,
-               (unsigned long)ts_dbg_rel_blank, (unsigned long)ts_dbg_rel_forced, (unsigned long)ts_dbg_rel_inburst);
-    ts_dbg_rel_inburst = ts_dbg_rel_blank = 0;
+               (unsigned long)ts_dbg_rel_blank, (unsigned long)ts_dbg_rel_forced, (unsigned long)ts_dbg_rel_inburst,
+               (unsigned long)ts_dbg_reduces, (unsigned long)ts_dbg_pre_skip);
+    ts_dbg_rel_inburst = ts_dbg_rel_blank = ts_dbg_reduces = ts_dbg_pre_skip = 0;
     ts_late_rows = 0; ts_late_max = 0; ts_dbg_sticky_pre = 0; ts_rel_drain_max_us = 0; ts_rel_beam_in = 0; ts_rel_beam_after_max = -1;
     ts_rel_beam_start_max = -1; ts_rel_assign_max_us = ts_rel_post_max_us = ts_rel_flush_max_us = ts_rel_total_max_us = 0;
     ts_dbg_hold_blit = ts_dbg_hold_wide = ts_dbg_hold_spread = ts_dbg_rel = ts_dbg_rel_dirty = ts_dbg_rel_forced = 0;
@@ -4288,6 +4302,7 @@ static void tsReindexRelease(bool beamOut) {
     // The map must match the CRAM of THIS moment: a change that landed after
     // the poll which reduced it (a palette animation writing at every frame's
     // top) would otherwise render with a map for the previous palette.
+    ts256_pre_wasted = (ts256_pre_gen != ts_cram_gen);   // did CRAM move since EndFrame?
     if (VIDEO::ts_pal256_live) { ts256Assign(false); ts_pal_assigned = true; }
 #if TSPAL_DBG
     const uint64_t tr1 = time_us_64();
@@ -4367,6 +4382,17 @@ static void tsReindexRelease(bool beamOut) {
 #endif
 }
 
+// EndFrame's pre-assign for a hold that has just become ready (see there).
+// Skipped while the last one was wasted: see ts256_pre_wasted.
+static void __attribute__((noinline)) tsReindexPreAssign() {
+    ts256_pre_gen = ts_cram_gen;
+    if (!VIDEO::ts_pal256_live || tsC1Pending()) return;
+    if (!ts256_pre_wasted) { ts256Assign(false); ts_pal_assigned = true; }
+#if TSPAL_DBG
+    else ts_dbg_pre_skip++;
+#endif
+}
+
 void VIDEO::tsPalettePoll(bool force) {
     PERF_BUCKET_SCOPE(PB_PALPOLL);
     const int beam0 = displayBeamRow();
@@ -4429,7 +4455,13 @@ void VIDEO::tsPalettePoll(bool force) {
 #if TSPAL_DBG
         if (ts256_valid && ts256_nb == 1 && !ts_reindex_hold && !ts_reindex_held_prev && ts_pal_ncells < TS_REINDEX_MIN_CELLS) ts_dbg_sticky_pre++;
 #endif
-        ts256Assign(false); ts_pal_assigned = true;
+        // While the hold is UP nothing is posted and the release (and every flush
+        // below) runs its own Assign against the CRAM of its moment, so a Reduce
+        // here is computed and thrown away: on a continuous writer that was one
+        // or two of the 3-4 runs a frame, ~330 us each (3BM invitro, hw log
+        // 2026-12-18). ts_pal_assigned stays false; held_prev alone (rows may be
+        // posted again) keeps the old behaviour.
+        if (!(ts256_valid && ts256_nb == 1 && ts_reindex_hold)) { ts256Assign(false); ts_pal_assigned = true; }
         if (ts256_nb > 1 && ts256_exhausted) {
             // The sticky path parked a cell on a nearest colour: this bank is
             // too small for the palette the title has grown into. Same answer
@@ -10890,7 +10922,9 @@ extern uint16_t g_brd_col_v[], g_brd_col_n[]; extern uint8_t g_brd_col_used;
                 // Nothing is posted while the hold is up, so a renumbered map
                 // can only reach rows the release re-renders anyway — but not
                 // while core1 still holds rows posted before the hold.
-                if (ts_pal256_live && !tsC1Pending()) { ts256Assign(false); ts_pal_assigned = true; }
+                // ...and only while that pays (tsReindexPreAssign, in flash:
+                // EndFrame is RAM-resident).
+                tsReindexPreAssign();
             }
         } else {
             ts_reindex_ready_seen = false;

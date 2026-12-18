@@ -2233,6 +2233,18 @@ not FPS. Verdict: a direct-colour SIO path would free ~0.1-0.8 ms of core0 for ~
   both transports alive in UVp2. A new HDMI driver, with the hw rounds that implies.
 - Pure speed found on the way: `ts256Reduce` runs 3-4 times a frame on 3BM (every poll that
   sees new CRAM while the hold is on); once per release would give back ~0.7-1 ms of core0.
+  **Done, hw-confirmed 2026-12-18 (owner, UVp2w test image)** (`debug/UVp2w-ts256once-1.1.6`, trace twin
+  `debug/UVp2w-ts256once-tspal-1.1.6`): (1) `tsPalettePoll` no longer assigns while
+  `ts_reindex_hold` is UP (nothing is posted, the release and every flush run their own
+  Assign); `held_prev` alone is untouched. (2) EndFrame's pre-assign moved to
+  `tsReindexPreAssign()` (flash) and is skipped while the previous one was wasted
+  (`ts256_pre_wasted`: CRAM generation at EndFrame != at the release), so a burst writer
+  (Kolbass) still reduces off the release's critical path and a continuous one pays only the
+  release's own run, which was a cache miss before too. Meter in the `[TSPAL] rel:` line:
+  `reduce=` (runs past the generation cache) against `rel=`, target `reduce == rel`;
+  `preSkip=` = pre-assigns skipped. RAM: `.data` -40 B (EndFrame 0x17f0 -> 0x17c8), `.bss`
+  +5 B, the 0x20040000 boundary still inside `sz53n_subTable`. `TS_VIDEO_TRACE` got its own
+  `.tsovl` AUTO term (+2048, measured +1936): the trace build did not link without it.
 
 **The owner's actual goal (2026-12-18): 256 colours on HDMI PIO (eLeMeNt NETHER: 254-256
 distinct, 168 slots on PIO, 222 on HSTX), at no speed cost. Design idea, NOT built, NOT
