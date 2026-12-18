@@ -80,3 +80,10 @@ OUT). Now masks `data & 0x07`.
   write that changes a line buffer's kind (blank <-> active) while that buffer transmits, per
   line count, with and without scanlines. Must print `fix []` on every row; run it after any
   change to the ISR's parity rules (the counted converter has no line sync).
+
+- **`tools/bench/`** (2026-12-18): `mkroot.sh` (private card root for the host bench), `mktap.py` (autostart BASIC
+  launcher tape with `{TOKEN}` keywords), `run.sh` (headless run with shots and keys), `sheet.py` (contact sheet).
+  The how-to lives in `docs/recipes/`.
+- **`tools/ocd_pcsample.py`** (2026-12-18): PC profile of a running board through OpenOCD's telnet port, no halt
+  (DWT_PCSR; needs CYCCNTENA, which it sets): `sample` / `report` / `diff`. ~2500 samples a second per core.
+  hw-used 2026-12-18 on DVp2w (WOWDEMO). The ELF must match the board (docs/recipes/board-profiling.md).

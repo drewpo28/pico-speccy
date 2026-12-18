@@ -131,5 +131,8 @@ Each rule cost at least one hardware round; the story is in the notes file named
 | `ui.md` | nm:: UI behaviour, notify, LEDs, input/keyboard, profiles, debugger, game |
 | `tools-tests.md` | tools/, test files, host simulations |
 
+**How to launch a demo or a game for a check** (bench root, esxDOS launcher tapes, per-title settings, board
+profiling through OpenOCD) is in `docs/recipes/`: read it before starting anything, add what a new title needed.
+
 Plans for work in progress stay in `docs/*-plan.md`. `docs/cores-and-video-modes.md` is the
 map of what runs on which core (host video modes, per-machine render path, GS, SD, audio).
