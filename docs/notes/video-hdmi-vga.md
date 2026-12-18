@@ -2139,12 +2139,13 @@ Idea from zxray.win (closed Windows emulator: Scale2x "Remaster", Real-ESRGAN, b
   (host frame bit-identical). -O2 (cmake/source-flags.cmake): no calls in line(). RAM: EndFrame
   +36 B, a veneer, 4 B .bss; tables 512 B heap while on.
 
-## SIO TMDS encoder: feasibility bench on TS-Conf rows (2026-12-18, NOT hw-tested)
+## SIO TMDS encoder: feasibility bench on TS-Conf rows (2026-12-18, bench hw-run; no SIO output path exists)
 
 The RP2350 has a per-core TMDS encoder in SIO (`tmds_encode_hw`, SIO + 0x1C0), separate
 from HSTX: WDATA takes a 16-bit pixel (RGB565 via the L0/L1/L2 ROT/NBITS fields), PEEK/
-POP_DOUBLE_Ln give two 10-bit symbols of one lane, PEEK/POP_SINGLE one pixel as
-`ch0 | ch1<<10 | ch2<<20` (the HSTX RAW word), with real running disparity; CLEAR_BALANCE
+POP_DOUBLE_Ln give two 10-bit symbols of one lane, PEEK/POP_SINGLE one pixel as 30 bits
+in the HSTX shift order (5 chunks of 3 lanes x 2 bits, NOT `ch0 | ch1<<10 | ch2<<20`: see
+the re-check below), with real running disparity; CLEAR_BALANCE
 once per line, PIX2_NOSHIFT = pixel doubling. The owner's other project (pico-mm, PicoMite
 HDMI on PIO, Stage 8-11 docs) replaced its exact software encoder with it: 19 us vs 30 us per
 640-px line at 252 MHz, all three modes clean at 378 MHz. That gain is against THEIR per-pixel
@@ -2166,3 +2167,97 @@ Built with xPack GCC 14.2.1 + SDK 2.3.1 (apt GCC 13.2 overflows `.gsovl`; SDK 2.
 lacks POWMAN/btstack names the tree uses). Kernels in RAM (`.data`, +~1.5 KB, `.bss`
 start +616 B: a test build only). `sio3` is 10 instructions per source pixel, no calls.
 Test image `debug/UVp2w-siobench-1.1.6.uf2`.
+
+**hw-run 2026-12-18 (UVp2 16 MB, `debug/UVp2-siobench-1.1.6`, owner's board, 504 MHz, TS-Conf
+fishbone, fb 360x288, ~282 of 288 rows distinct, 3 runs agree within 1 %):** cycles per source
+row avg/max: `copy 280/1299`, `lut64 2985/3778`, `sio3 4312/5088`, `sioraw 3224/3601`,
+`sw 483218/500012`; ns/row: copy 555, lut64 5922, sio3 8555, sioraw 6396. **`sio3` errors 0
+on every row**: the SIO encoder is bit-exact with the DVI reference (RGB565 window,
+PIX2_NOSHIFT doubling, per-lane PEEK/PEEK/POP_DOUBLE). `sioraw` mismatched on all 288 rows:
+the bench's EXPECTED word is wrong, not the encoder (re-check below); its timing stands. Reading:
+sio3 is ~12 cycles per source pixel, ~15x the PIO path's CPU share and 1.45x the HSTX LUT.
+No speed gain for our palette modes; what SIO would buy is exact DC balance and per-pixel
+colour without the ts256 slot remap, at ~8.5 us per source row at 504 (~11.4 us at 378,
+once per row pair) plus a 4-SM planar transport and 12 B per source pixel of line buffer.
+The UVp2w image of the same build showed no picture and UART noise on this board (both cores
+running, console off, `g_board` = MURM2): not investigated.
+
+**ts256 cost on core0, hw-run 2026-12-18 (`debug/UVp2-siobench2-1.1.6`, 504 MHz, `[TSPAL]` =
+DWT cycles per 50 frames in the ts256 functions, `src/app/SioPalProbe.h`):** fishbone ~0 (one
+7 us poll per frame); Ninja Gaiden assign 10-16 + flush (incl. program) 60-195 us/frame;
+TMNT (bank exhausted -> one bank) assign/reduce 90-290, flush 140-230, release 100-290
+us/frame, one window release 1.2 ms/frame. Real palette work therefore 0.1-0.8 ms of a 20 ms
+frame. `poll` itself showed 0.3-3.2 ms/frame at 1000-7500 calls/frame, but those are the
+ESPectrum frame-pacing wait loops calling tsPalettePoll while the beam travels: idle time,
+not FPS. Verdict: a direct-colour SIO path would free ~0.1-0.8 ms of core0 for ~2.5 ms
+(504) / ~3.3 ms (378) of new core1 work: no performance case. What it would buy is quality
+(no 46-slot bank exhaustion, no nearest-colour fallback, no re-index hold), not speed.
+
+**Re-check of the logs against the above (2026-12-18, `logs/devttyACM0_2026_12_18.09.53*` and
+`.10.10*`, both `build: Dec 18 2026 09:45:22`):**
+- `[SIOB]` holds: 128 + 52 runs, per-run averages `copy 253-406`, `lut64 2966-2989`,
+  `sio3 4276-4327`, `sioraw 3199-3231` cycles/row, worst single row sio3 6090. The bit-exact
+  claim rests on the 09:53 log only (128 runs x 288 rows, every one compared, 0 errors); in
+  the 10:10 build the reference runs on the first run only, so `err rows sio3=0` on runs #2+
+  says nothing. One `hdmi: TMDS FIFO underrun` line per boot (boot time), none during the
+  bench runs: the IRQs-off rows did not disturb the scanout.
+- **`sioraw` is a bench bug.** SDK 2.3.1 `hardware/regs/sio.h`: POP/PEEK_SINGLE pack "5 chunks
+  of 3 lanes times 2 bits", the order HSTX shifts out, and PEEK also advances the DC balance.
+  The bench compared against `ch0 | ch1<<10 | ch2<<20`. Not fixed (no consumer: a PIO SM
+  cannot shift that packing, HSTX has its own encoder). PIX_SHIFT = 0 is "no shift".
+- **The `[TSPAL]` verdict left out the worst title in the log: 3BM_2014_invitro** (lines
+  629-676, 256c part, `bank of 46 slots exhausted - back to one bank`, CRAM written ~40-110
+  times a frame). Per frame: assign 0.9-1.5 ms in 3-4 calls (all of it `ts256Reduce`, ~330 us
+  a call), flush 0.35-0.47 ms (program), release 1.4-2.3 ms. The scopes NEST (release holds
+  one assign, the flush, the drain wait and the 240-row re-post), so they must not be summed:
+  palette work proper is >= assign + program = **1.4-1.9 ms/frame**, at most ~3.5 ms with the
+  release counted whole. Fishbone ~0, Ninja Gaiden 0.06-0.2, TMNT 0.1-0.8 (one window 1.5)
+  stand. 5 of 311 `[TSPAL]` lines are garbled by UART drops.
+- The 09:40 capture (the UVp2w image) is 9.7 KB of only `00 26 66` bytes: a periodic signal
+  on the pin, not text at a wrong baud rate. Still not investigated.
+
+**What follows for "better picture at no speed cost" (analysis, NOT hw-tested):**
+- sio3 is 12 cycles per source pixel (one WDATA store, three lane reads, three stores, the
+  palette load): no cheaper kernel exists. On a line ISR that is 8.5 us of every 64 us line
+  pair at 504 MHz (13 %), 11.4 us at 378 (18 %); the PIO path spends ~0 there. Core1 is the
+  paced core exactly where more colours would matter (fishbone `c1=14.4 ms`, Next 20-23 ms,
+  eLeMeNt HGFX 18.5 ms), so on PIO boards SIO costs FPS there. Only a 3BM-class title pays
+  for it out of the remap it removes (core0 -1.4..3.5 ms against core1 +2.5..3.3 ms).
+- What it would buy is 256 exact colours per LINE (a 512 B RGB565 table per palette version,
+  no slots reserved for sync/island words, no assign/reduce/program, no re-index hold). It is
+  NOT true colour: that needs a 16-bit fb (+104 KB at 360x288) whatever the encoder is.
+- It does not improve the signal: the real encoder on 0x00/0xFF emits the worst swing/run
+  patterns (the HSTX expander lesson, 2026-09-23), so LEVEL_CLAMP stays.
+- Transport cost on top: 3 lane SMs + their DMA instead of conv + out, sync and Data Islands
+  rebuilt as planar lane words, 2 x 4.3 KB line buffers, the encode loop in SCRATCH/RAM, and
+  both transports alive in UVp2. A new HDMI driver, with the hw rounds that implies.
+- Pure speed found on the way: `ts256Reduce` runs 3-4 times a frame on 3BM (every poll that
+  sees new CRAM while the hold is on); once per release would give back ~0.7-1 ms of core0.
+
+**The owner's actual goal (2026-12-18): 256 colours on HDMI PIO (eLeMeNt NETHER: 254-256
+distinct, 168 slots on PIO, 222 on HSTX), at no speed cost. Design idea, NOT built, NOT
+hw-tested:** SIO is not needed for that. The PIO path loses 56 slots only because sync,
+preamble, guard and Data Island words are palette entries of the SAME pages as the pixels
+(240..254, and 184..199 + 216..239 with HDMI audio). The converter's page field is 5 bits
+(32 pages of 4 KB in the 128 KB block), so those words can live in a third "control" page
+if the converter picks the page by POSITION in the line: a counted program (X = counter,
+page constants from `in null,5` = 0 and `in y,5` = 1, since Y = 0x1001) with the counts as
+header bytes in the line buffer, written by the ISR: `[n blank bytes][blank...][n pixel
+pairs][pixels...]`, a vblank line = blank records only. Zero CPU per line, like today.
+Known obstacles: (1) PIO instruction memory: a straight version is ~23 instructions + the
+10 of the output program > 32 where both share one PIO; (2) the line buffer must start at
+the front porch (the count has to precede the bytes it covers), which moves the island
+offsets and the line IRQ phase; (3) the DS80 row-palette loop and the x3 program need their
+own variants; (4) only bytes 184..255 of the control page are used, so it can overlay the
+line buffers' block: ~1.2 KB, not 4 KB. Model the program on the host before any hw round.
+That gives PIO what HSTX has (222 on eLeMeNt, 240 on TS-Conf). The last 34 are not HDMI's:
+0..15 ZX and 152..167 UI (overlays, LED panel, toasts), 244 scanline grey, 255 the fill
+outside the fb; they need a policy on BOTH back-ends (lend them to the game, overlays take
+the nearest game colour while shown).
+
+**Owner's decision 2026-12-18:** 222 slots are enough (the last 34 stay with ZX / UI /
+scanline / fill, no overlay policy wanted). The control-page converter is DEFERRED, an idea
+only. The SIO TMDS path is not needed and is closed: no speed case, no colour case.
+The `[TSPAL]` probe (`src/app/SioPalProbe.h`, the scopes in Video.cpp, the first-run-only
+reference in SioTmdsBench.c) was reverted the same day, never committed; the `[SIOB]` bench
+of 50111d80 stays behind `-DHDMI_SIO_BENCH=ON`.
