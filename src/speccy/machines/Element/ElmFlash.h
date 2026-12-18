@@ -25,7 +25,7 @@ uint8_t* page(uint8_t area, uint16_t page8k);    // the 8 KB page of the Area th
 const uint8_t* block(uint8_t area, uint8_t blk); // a 16 KB block
 bool blockBlank(uint8_t area, uint8_t blk);      // all #FF
 void write(uint32_t off, uint8_t v);             // a store into the flash window, off = image offset
-void framDirty();
+void framDirty(bool soft = false);   // soft: counters, written with the next real change or a forced flush
 void flush(bool force = false, bool calm = true);   // file write-back (per frame; force on reboot; calm = the frame has slack for an SD write)
 void bootFlush();                                // at boot: a missing flash.bin / fram.bin is created now, not 30 s later
 void windowClosed();                           // layout 6 left: the session's sectors go to the file now

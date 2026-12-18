@@ -175,7 +175,7 @@ static void framCount(uint16_t off) {
     if (v == 0xFFFFFFFFu) return;
     v++;
     f[off] = (uint8_t)v; f[off + 1] = (uint8_t)(v >> 8); f[off + 2] = (uint8_t)(v >> 16); f[off + 3] = (uint8_t)(v >> 24);
-    ElmFlash::framDirty();
+    ElmFlash::framDirty(true);
 }
 uint16_t slotPage[8];                 // HGFX Area: its 8K step in the Zone
 volatile uint8_t g_elm_split;         // chunky windows across the SRAM half's edge + the ROM wait slots (Element.h)

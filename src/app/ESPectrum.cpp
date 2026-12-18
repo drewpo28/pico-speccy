@@ -5001,7 +5001,21 @@ void ESPectrum::loop() {
         default: break;
     }
 
-    ts_start = time_us_64();
+    {   // The pacing debt is kept against the frame's START, i.e. over the whole period: the
+        // wait at the end of the loop is cut from an idle taken before the frame's tail, so
+        // every period came out 35-85 us over the target ([NEG3] period 20515-20566 of
+        // 20480, hw 2026-12-18). Nothing paid that back, the audio timer runs on the exact
+        // target, and the ring's one frame of lead leaked away in ~10 s: a write into a dry
+        // ring puts a frame of the last level in front, a 20 ms flat hole in the music (four
+        // in a minute of WOWDEMO on a capture; none on the bench). Short periods pay it back,
+        // a stall (over a frame) drops it, the debt never goes below zero.
+        const uint64_t now = time_us_64();
+        const int64_t slip = (int64_t)(now - (uint64_t)ts_start) - target;
+        if (s_debtDrop || slip > target) s_debt = 0;
+        else { s_debt += slip; if (s_debt < 0) s_debt = 0; else if (s_debt > target) s_debt = target; }
+        s_debtDrop = false;
+        ts_start = now;
+    }
 
     if (!CPU::paused) {
 #if HOST_BUILD
@@ -5887,7 +5901,7 @@ void ESPectrum::loop() {
         } else if (VIDEO::OSD == 2) {
           snprintf(OSD::stats_lin1, sizeof(OSD::stats_lin1),
                    "TST: %05d / IDL: %05d ", CPU::tstates_active,
-                   (int)s_idleShown);
+                   idleShownTake());
           // A rolling 50-frame window, redrawn every 10 frames (this block's period, which
           // the other F8 pages share): over 10 frames one 25-35 ms frame that the pacing
           // pays back over the next ones read as ~40 FPS (eLeMeNt, hw 2026-11-22).
@@ -5917,7 +5931,7 @@ void ESPectrum::loop() {
         } else if (VIDEO::OSD == 3) {
           snprintf(OSD::stats_lin1, sizeof(OSD::stats_lin1),
                    "TST: %05d / IDL: %05d ", CPU::tstates_active,
-                   (int)s_idleShown);
+                   idleShownTake());
 
           if (MB02::enabled) {
             snprintf(OSD::stats_lin2, sizeof(OSD::stats_lin2),
@@ -6346,10 +6360,10 @@ void ESPectrum::loop() {
     // never runs ahead; a machine that overruns every frame sees no change.
     if (!Config::loopVsync()) {
       const int64_t over = (int64_t)(time_us_64() - ts_start) - target;
-      if (maxSpeed || over > target) s_debt = 0;
-      else if (over > 0) { s_debt += over; if (s_debt > target) s_debt = target; }
-      else if (s_debt > 0 && idle > 0) { const int64_t pay = s_debt < idle ? s_debt : idle; idle -= pay; s_debt -= pay; }
-    } else s_debt = 0;
+      // The debt itself is counted at the top of the loop, from whole periods (see there).
+      if (maxSpeed || over > target) { s_debt = 0; s_debtDrop = true; }
+      else if (over <= 0 && s_debt > 0 && idle > 0) idle -= s_debt < idle ? s_debt : idle;
+    } else { s_debt = 0; s_debtDrop = true; }
     if (!maxSpeed) {
       // ZiFi over USB-CDC: the frame-pacing waits below are the longest no-pump
       // windows in the whole loop (up to ~13 ms busy-NOP) — long enough for a

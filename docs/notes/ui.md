@@ -1497,3 +1497,8 @@ CRT filter: what imitates the screen); Extended modes (Gigascreen, ULA+, Timex G
 DMA, 16col). Rows only moved: settings and their apply paths are the same.
 `moveLeft` (UiNav.cpp) passes over a heading in the direction of the move and keeps the
 heading of the top row's group on screen; any static K_ACTION without `fn` is a heading.
+
+- **F8 IDL is the mean since the box's last redraw (2026-12-18, NOT hw-tested).** It printed one frame in ten: a
+  program with a two-frame cycle read as a steady high or a steady low figure depending on the start (WOWDEMO on
+  the eLeMeNt, 4000 / 14000; docs/notes/other-machines.md "IDL jumps negative"). Late frames: `[NEG2]`.
+

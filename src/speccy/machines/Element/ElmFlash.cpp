@@ -98,7 +98,13 @@ bool blockBlank(uint8_t area, uint8_t blk) {
 }
 
 void write(uint32_t off, uint8_t v) { if (s_img) modelWrite(s_img, off, v, s_dirty); }
-void framDirty() { s_framDirty = true; }
+// soft: a counter moved (OnTime every minute, Reset, PowerUp...). It is written with the
+// next real change or on a forced flush (a menu opens), never on its own: the OnTime
+// minute made a 20 ms SD write once a minute for as long as the machine ran, a frame at
+// idle -10..-16 ms after every "FRAM ->" line (WOWDEMO and plain BASIC, hw 2026-12-18).
+// Power cut without a menu in between: the session's counters are lost.
+static bool s_framSoft;
+void framDirty(bool soft) { if (soft) s_framSoft = true; else s_framDirty = true; }
 
 // A file into PSRAM through an SRAM bounce (the SD driver may DMA into the target,
 // which the XIP cache would not see - MemESP::readFileToButter's rule).
@@ -229,8 +235,8 @@ static bool anyDirty() { return s_dirty[0] | s_dirty[1] | s_dirty[2] | s_dirty[3
 static uint32_t s_dirtyMs;             // when the pending write-back was first seen (0 = nothing pending)
 void flush(bool force, bool calm) {
     if (!FileUtils::fsMount) return;
-    const bool want = (s_img && (s_fileMissing || anyDirty())) || (s_fram && s_framDirty);
-    if (!want) { s_dirtyMs = 0; return; }
+    const bool hard = (s_img && (s_fileMissing || anyDirty())) || (s_fram && s_framDirty);
+    if (!hard && !(s_fram && s_framSoft && force)) { s_dirtyMs = 0; return; }
     const uint32_t now = to_ms_since_boot(get_absolute_time());
     if (!s_dirtyMs) s_dirtyMs = now ? now : 1;
     if (!force && s_flushMs && (now - s_flushMs) < 1500) return;
@@ -251,13 +257,13 @@ void flush(bool force, bool calm) {
             if (ok) { s_fileMissing = false; memset(s_dirty, 0, sizeof s_dirty); }
         }
     }
-    if (s_fram && s_framDirty) {
+    if (s_fram && (s_framDirty || s_framSoft)) {
         FIL* f = fopen2(ELM_FRAM_PATH, FA_WRITE | FA_CREATE_ALWAYS);
         if (f) {
             UINT bw = 0;
             const bool ok = f_write(f, s_fram, FRAM_SIZE, &bw) == FR_OK && bw == FRAM_SIZE;
             fclose2(f);
-            if (ok) s_framDirty = false;
+            if (ok) s_framDirty = s_framSoft = false;
             Debug::log("[ELM] FRAM -> " ELM_FRAM_PATH " %s", ok ? "ok" : "FAILED");
         }
     }

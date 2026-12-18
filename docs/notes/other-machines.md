@@ -902,6 +902,52 @@ Next in the middle of a batch and half the runs came out as the 128 Tape Loader.
   "bands" are gone), HGFXBIRD, HGFXHAM8, HRXCIMGS; games AWORLD (08 + AA-SRAM, to the access-code screen),
   HOLYTOW2 (menu, story), MAGMAGIC, NETHER, NEXTIPED, SHIPFIX, SLAMTRIS, TETRIS, HE2025, PARADISE (menu) reach play.
   Sound was not judged (dummy audio).
+- **WOWDEMO "IDL jumps negative", reported as a regression at 3346b412 (owner 2026-12-18). No code regression found;
+  the FRAM write once a minute fixed, NOT hw-tested, `debug/UVp2w-elmfram-1.1.6` 14:55:14.** Read from one UART log
+  (`...12_18.14.11.22.225`, `[NEG2]` / `[NEG3]` split per run, recipe in docs/recipes/board-profiling.md): late
+  frames per 60-frame window were 5.9 (URAM 2 MB), 4.3, 2.7, 3.0 on the 3346b412 build (14:19:03) and 0.9, 1.3, 1.0
+  on main (14:40:55, the counted converter + HAM commits), mean `loop` 10.5-11.6 ms on all of them. November's
+  accepted figure (wowperf14) was 1-4 with cpu median 11.6. The owner the same day: "after several starts it loaded
+  normally". PC profiles of both cores through OpenOCD (`tools/ocd_pcsample.py`, 30 000 samples each, 3346b412 at
+  3.0 against main at 1.0): the same within 1-2 points per function (core0: eLeMeNt loop 15-16 %, shared loop 8 %,
+  LDIR batch 5 %, idle polls ~30 %; core1: draw 9-11 %, NeoGS 24 %, SD read 9 %). So the heavy frames are the
+  demo's full 28 MHz frames at 20-22 ms against the 20.48 ms target, and which side of it they land on moves with
+  the build's layout and the start. What makes them move is NOT found (not tested: PSRAM cache placement of the
+  pair snapshot and URAM pages, the NeoGS share of core1 with `gs 0` in the FRAM settings).
+  **Cause found the same day (OpenOCD on a live run; fix NOT hw-tested, `debug/UVp2w-elmcow-1.1.6` 15:07:42):
+  the pair frame's copy-on-write fell back to the full copy.** The meter that separates the starts is not the
+  neg count but `ef` of the worst frames: 0.83-0.92 ms in the runs the owner calls normal, 1.2-2.3 ms (idle -2..-3.5
+  ms) in the slow ones, typically the first start after power-up; "F11 a couple of times and it runs at normal
+  speed". `s_cowBackoff` / `s_cowSavedN` sampled through OpenOCD: backoff up 21 % of the time in a middling run, each
+  episode after a capture that saved 23-32 blocks; the `[NEG2]` window of such a second reads `ef=2323 neg=11`. The
+  demo flips and unpacks into the screen it has just left; a flip landing right after a frame end rewrites ~8 KB of
+  the captured screen before core1's draw is done. COW_FALLBACK 24 treated that as "rewrites its shown screen" and
+  bought COW_BACKOFF = 50 frames of the full copy (+1.4 ms of frame end each) for < 1 ms of block saves; a start
+  whose flips stay in that phase lives on the full copy. COW_FALLBACK is now 96 (a screen is 120 blocks). The bench
+  cannot show it (it draws at the frame end: 0 blocks saved). Check on hw: `mdb <s_cowBackoff> 1` stays 00 in
+  WOWDEMO, `[NEG2]` ef ~0.9 on every start. Earlier in this entry "PSRAM cache placement" and "NeoGS share" were
+  guesses and are not the cause; the PC profiles could not see it (1.4 ms of 20 spread over flash helpers).
+  **hw 2026-12-18 15:1x (`elmcow` 15:07:42, first start after power-up, log `...12_18.15.00.52.741` from line
+  1883; OpenOCD):** `s_cowBackoff` 0 in 14 500 samples, `s_cowSavedN` 0-7, `g_cowOn` up 55 % of the time, `[NEG2]` ef
+  0.85-0.88 ms in every window: the fallback is gone. Late frames that remain follow the demo's scenes, not the
+  start: per 10 s along the run `48 0 7 22 0 0 0 33 32` (first start) and `50 0 1 0 1 2 0 21 11 13` (after a reset)
+  against `34 6 39 102 51 24 18 67 125 109` on the worst old run; the first bucket is the load. Those frames are
+  the Z80 busy for the whole 28 MHz frame, cpu 19-21 ms, late by 0.1-2 ms. Compare runs bucket by bucket: a short
+  run only sees the quiet opening scenes (the "0.1 a window" runs earlier in this entry were 8-70 s long).
+  Owner's verdict on the picture / IDL owed.
+  **What the owner was actually seeing (same day, after "nothing changed, it still starts at random with IDL 14000
+  or 4000"): the F8 box, not the machine.** The per-second `el` of five starts in the log is the same curve
+  (9-13 ms at the same places of the demo); 4000 and 14000 average to that. The box is redrawn every 10 frames and
+  printed the LAST frame's slack; WOWDEMO works in a two-frame cycle (unpack, wait), so an even redraw period always
+  lands on the same half, whichever the start gave it. Now the box prints the mean of the frames since its last
+  redraw (`idleShownTake`, ESPectrum.cpp; RAM +32 B, `.bss` groups unmoved). Inferred from the log, NOT confirmed by
+  a per-frame capture; `debug/UVp2w-elmcow2-1.1.6` 15:33:58, hw verdict owed: IDL ~9000 on every start, lower in
+  the heavy scenes. Lesson: ask which number on which screen before measuring; three hours went to the neg count.
+  Found on the way, in every eLeMeNt program and at the BASIC prompt: `[ELM] FRAM -> ... ok` once a minute, each
+  followed by one frame with `post` ~20 ms (idle -10..-16 ms). The OnTime minute counter marked the FRAM dirty and
+  the 30 s deadline of `ElmFlash::flush` forced the SD write. Counters are now soft dirt (`framDirty(true)`):
+  written with the next real FRAM change or on a forced flush (a menu opens), never on their own; a power cut
+  without a menu loses the session's counters. Expect on hw: no `FRAM ->` line while a demo runs.
 - **PF2026: green bars instead of the "PF 2026" title for the first ~70 s.** The APP launcher (PF2026.COD, on the
   power-up personality 07) loads the package into Protect pages #5F-#77, the demo then writes e_zxi_000 = 05 and
   copies pages #5F-#62 to the chunky window. On 07 the pool wrapped at 64 pages, on 05 at 128: the demo read pages

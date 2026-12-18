@@ -3110,7 +3110,15 @@ static void pairSnapWait() {            // core0, end of frameEnd: the machine m
 // g_cowRelease, core0 drops the kinds in c0Poll). A program that rewrites its shown screen
 // in the window pays per block on core0: past COW_FALLBACK blocks the next frames use the
 // full copy again for a while.
-enum { COW_BLOCKS = SNAP_BYTES / 256, COW_FALLBACK = 24, COW_BACKOFF = 50 };
+// COW_FALLBACK 24 -> 96 (2026-12-18, WOWDEMO "IDL jumps negative, depends on the start"):
+// the demo flips and then unpacks into the screen it has just left; when its flip lands
+// right after a frame end, 23-32 blocks are saved in the window (OpenOCD, s_cowSavedN).
+// That is 32 cold stores + 8 KB of copies, well under a millisecond, but it tripped the
+// limit and bought 50 frames of the full copy at +1.4 ms of frame end each ([NEG2] ef
+// 0.9 -> 2.3 ms, neg 7-13 in such a second; a start whose flips stay in that phase lived
+// on the full copy). The full copy is 120 blocks a screen: fall back near that, not at a
+// fifth of it.
+enum { COW_BLOCKS = SNAP_BYTES / 256, COW_FALLBACK = 96, COW_BACKOFF = 50 };
 volatile bool g_cowOn;
 #if HOST_BUILD
 uint32_t g_cowRetries;
