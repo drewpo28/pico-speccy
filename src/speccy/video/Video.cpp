@@ -626,8 +626,10 @@ void VIDEO::profiPaletteWrite(uint8_t index, uint8_t profi_color) {
 // Build profi_pair_lookup[ink][paper] → HDMI conv_color slot index.
 //
 // Slot budget (250 available):
-//   0..239:   free pair data slots (220..237 = audio range, suppressed in DS80 by DMA handler)
-//   240..244: BASE_HDMI_CTRL_INX + IDX_SCANLINE — NEVER pair data (sync/porch)
+//   0..239:   free pair data slots
+//   240..244: not handed out (they were the HDMI PIO sync / scanline slots until the
+//             counted converter, hdmi_conv_prog.h 2026-12-18; the merges below are
+//             tuned for 250 slots, so the five stay out)
 //   245..254: free pair data slots
 //   255:      border fill — NEVER pair data
 //
@@ -637,9 +639,6 @@ void VIDEO::profiPaletteWrite(uint8_t index, uint8_t profi_color) {
 //   → (8,8) gets its OWN slot → both pixels render as palette[8] → solid color, no stripes.
 //   → ink=8 is fully independent from ink=0 → changing palette[8] can't corrupt black pixels.
 // written[] guard in hdmi_set_profi_ds80_mode() ensures paper=0 TMDS wins for merged slots.
-#if defined(VGA_HDMI) && HDMI_HSTX < 2
-extern "C" bool hdmi_mode_uses_x3(int mode);
-#endif
 #if PERF_TRACE
 extern volatile uint32_t gmx_render_us, gmx_render_lines;   // defined with gmxRenderLine
 #endif
@@ -647,36 +646,23 @@ static uint32_t profi_pair_gen = 1;   // bumped whenever profi_pair_lookup is re
 // The slots a pair may use (safe[], returns how many; safe may be null = count only)
 // and the static table's merge knobs.
 static int pairSafeSlots(uint8_t* safe, int& p8_inks, bool& reserve_di) {
-    // safe[]: all slots except 240..244 (sync/scanline) and 255 (border) → 250 slots.
-    // With HDMI audio the Data Island machinery owns 40 more indices (184..199 =
-    // DI data set 2, 216..239 = preambles/guards/data set 0 — see hdmi.c), so
-    // pair_lut must avoid them → 210 slots; the bright-ink × bright-paper merges
-    // below free exactly the difference (40 extra merges). VGA video or any
-    // non-HDMI audio driver keeps the full 250-pair palette.
-    bool reserve_x3 = false;
+    // safe[]: all slots except 240..244 and 255 (border) → 250 slots, on every
+    // output. Until 2026-12-18 the HDMI PIO path kept its Data Islands in palette
+    // indices (184..199, 216..239: 210 slots with HDMI audio, reserve_di, and 40
+    // extra bright-ink × bright-paper merges) and the x3 modes their line structure
+    // in 245..249; both now live in the converter's control page (hdmi_conv_prog.h).
+    // reserve_di stays as the host bench's model of the old 210-slot diet.
     reserve_di = false;
-#if defined(VGA_HDMI) && HDMI_HSTX < 2
-    // The HSTX command-expander build keeps its islands in the line buffer, so the
-    // pair table has all 250 slots whatever the audio driver.
-    extern bool SELECT_VGA;
-    reserve_di = !SELECT_VGA && Config::hdmiAudio();
-    // The x3 modes (1280x720 / 1440x576 / 1024x768 x3 on the PIO/RAW path) keep
-    // line structure in slots 245..249 of their own palette page; a pixel on one of
-    // those is a control/preamble symbol in active video = lost sync (hw 2026-10-12).
-    // Five more merges: paper 8 -> 0 for inks 6..10 as well.
-    reserve_x3 = !SELECT_VGA && hdmi_mode_uses_x3(VIDEO::video_mode);
-#endif
 #if HOST_BUILD
     // Host bench: PICOSPECCY_PAIR_DI=1 models the board's HDMI-audio slot diet (210 slots).
     if (getenv("PICOSPECCY_PAIR_DI")) reserve_di = true;
     // PICOSPECCY_PAIR_STATIC=1: no palette-aware table (ds80PairPrepare), for A/B.
 #endif
-    p8_inks = reserve_x3 ? 10 : 5;
+    p8_inks = 5;
     int ns = 0;
     for (int i = 0; i < 256; i++) {
         if (i >= 240 && i <= 244) continue;
         if (i == 255) continue;
-        if (reserve_x3 && i >= 245 && i <= 249) continue;
         if (reserve_di && ((i >= 184 && i <= 199) || (i >= 216 && i <= 239))) continue;
         if (safe) safe[ns] = (uint8_t)i;
         ns++;            // ns == 250 (210 with reserve_di)
@@ -3253,10 +3239,12 @@ static void tsPairPaletteLoad() {
 }
 
 // ── 256c: CRAM → hardware palette slots ─────────────────────────────────────
-// The 8bpp framebuffer has 256 slots but not all are ours: 184..199 and
-// 216..239 are HDMI Data-Island words (audio), 240..244 sync/scanline, 255 the
-// border fill, and 152..167 the nm:: UI block (UI_PAL_BASE — the menu must keep
-// working over a 256c screen). That leaves 184 slots for 256 CRAM cells.
+// The 8bpp framebuffer has 256 slots but not all are ours: 152..167 are the nm:: UI
+// block (UI_PAL_BASE — the menu must keep working over a 256c screen), which leaves
+// 240 slots for 256 CRAM cells on VGA and HDMI. (The TV / TFT display builds, and the
+// HDMI PIO path until the counted converter of 2026-12-18, keep line structure in
+// palette entries: 184..199 and 216..239 Data-Island words, 240..244 sync/scanline,
+// 255 the border fill — 184 slots. The numbers in the history below are from then.)
 //
 // The assignment is STICKY (2026-09-13): a cell keeps its slot for as long as
 // it lives, and a colour change of a cell that owns its slot alone is written
@@ -3289,10 +3277,11 @@ static void tsPairPaletteLoad() {
 // must fit them all with headroom); nb == 1 is the old single-table scheme with
 // the beam rule below (256c titles with a full 256-colour palette land there).
 #define TS256_MAX_BANKS 4
-#if HDMI_HSTX >= 2
-// With the HSTX command expander (hdmi_tmds_line.h) sync, porches, preambles, guard
-// bands and the Data Islands are command-list words, not palette indices, so only
-// the nm:: UI block (152..167) is out of the pool: 240 slots.
+#if defined(VGA_HDMI) || HOST_BUILD
+// VGA and both HDMI back-ends: sync, porches, preambles, guard bands and the Data
+// Islands are not palette indices (HSTX: command-list words, hdmi_tmds_line.h; PIO:
+// the converter's control page, hdmi_conv_prog.h), so only the nm:: UI block
+// (152..167) is out of the pool: 240 slots.
 #define TS256_POOL      240
 #else
 #define TS256_POOL      184                      // usable hardware slots (see ts256PoolInit)
@@ -3505,7 +3494,7 @@ static void ts256PoolInit() {
     uint8_t n = 0;
     for (int i = 0; i < 256 && n < (int)sizeof(ts256_pool); i++) {
         if (i >= 152 && i < 168) continue;          // UI palette block
-#if HDMI_HSTX < 2
+#if !(defined(VGA_HDMI) || HOST_BUILD)
         if (i >= 184 && i < 200) continue;          // HDMI DI set 1
         if (i >= 216) continue;                     // DI set 0, sync, border
 #endif

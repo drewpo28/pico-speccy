@@ -194,13 +194,15 @@ static void dirtyMarkRun(uint32_t a, uint32_t n) {
     for (uint32_t u = a >> 8, ue = (a + n - 1) >> 8; u <= ue; u++) s_dirty[(u >> 5) & (BUF_SIZE / 256 / 32 - 1)] |= 1u << (u & 31);
 }
 static uint8_t* s_col;              // the colour table, PSRAM
-// The slots paletteProgram deals (PAL_K, palSlot below). The PIO / raw HDMI back-ends keep
-// sync, preambles and the Data Islands in palette entries: 168 (kSlots). The HSTX TMDS
-// back-end (HDMI_HSTX 2, the command expander) makes those command words, so every index
-// is a colour there (hdmi_palette_slot_writable) and 54 more are free: 184..243 and
-// 245..254. Still out: 0..15 (the ZX colours), 152..167 (the nm:: UI block), 244 (the
-// scanline grey) and 255 (the fill outside the framebuffer). HAM and the cube stay on 168.
-#if defined(HDMI_HSTX) && HDMI_HSTX >= 2
+// The slots paletteProgram deals (PAL_K, palSlot below). On VGA and on HDMI every index
+// is a colour (hdmi_palette_slot_writable): sync, preambles and the Data Islands are
+// command words on the HSTX TMDS back-end and, since the counted converter of
+// 2026-12-18 (hdmi_conv_prog.h), control-page slots on the PIO one, which kept them in
+// palette entries until then (168 slots, kSlots; the TV / TFT display builds still do).
+// So 54 more are free: 184..243 and 245..254. Still out: 0..15 (the ZX colours),
+// 152..167 (the nm:: UI block), 244 (the HSTX scanline grey) and 255 (the fill outside
+// the framebuffer). HAM and the cube stay on 168.
+#if defined(VGA_HDMI) || HOST_BUILD
 enum { PAL_K = 222 };
 #else
 enum { PAL_K = 168 };

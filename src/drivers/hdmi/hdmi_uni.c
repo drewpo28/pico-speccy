@@ -96,7 +96,6 @@ HDMI_UNI_DECL(void, hdmi_live_mode, (struct video_mode_t *out))
 HDMI_UNI_DECL(void, hdmi_lpal_base, (const uint32_t *pal))
 HDMI_UNI_DECL(bool, hdmi_lpal_enable, (bool on, const uint16_t *rows, const uint8_t *cnt, int nrows))
 HDMI_UNI_DECL(void, hdmi_lut_clear, (void))
-HDMI_UNI_DECL(bool, hdmi_mode_uses_x3, (int mode))
 HDMI_UNI_DECL(void, hdmi_set_clock_drive, (bool soft))
 HDMI_UNI_DECL(void, hdmi_set_crt, (uint8_t level))
 HDMI_UNI_DECL(void, hdmi_set_profi_ds80_mode, (bool active, const uint32_t *palette16_rgb888, const uint8_t *pair_lut))
@@ -146,7 +145,6 @@ void hdmi_lpal_base(const uint32_t *pal)               { HDMI_UNI_CALL(hdmi_lpal
 bool hdmi_lpal_enable(bool on, const uint16_t *rows, const uint8_t *cnt, int nrows) {
     return HDMI_UNI_CALL(hdmi_lpal_enable, on, rows, cnt, nrows);
 }
-bool hdmi_mode_uses_x3(int mode)                       { return HDMI_UNI_CALL(hdmi_mode_uses_x3, mode); }
 void hdmi_set_clock_drive(bool soft)                   { HDMI_UNI_CALL(hdmi_set_clock_drive, soft); }
 void hdmi_set_crt(uint8_t level)                       { HDMI_UNI_CALL(hdmi_set_crt, level); }
 void hdmi_set_profi_ds80_mode(bool a, const uint32_t *p, const uint8_t *l) { HDMI_UNI_CALL(hdmi_set_profi_ds80_mode, a, p, l); }

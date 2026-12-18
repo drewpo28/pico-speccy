@@ -2274,3 +2274,106 @@ The `[TSPAL]` probe (`src/app/SioPalProbe.h`, the scopes in Video.cpp, the first
 reference in SioTmdsBench.c) was reverted the same day, never committed. The `[SIOB]` bench
 itself (`HDMI_SIO_BENCH`, `src/app/SioTmdsBench.c`, the hooks in hdmi.c and TsConf.cpp) was
 removed from the tree as well; it is in git history at 50111d80.
+
+## HDMI PIO: counted converter, control page (2026-12-18, NOT hw-tested)
+
+Built the same day the idea was deferred (owner: "делаем"). The PIO back-end now deals
+the same slots as HSTX: **222 on eLeMeNt (`PAL_K`), 240 on TS-Conf (`TS256_POOL`)**, and
+`pairSafeSlots` no longer keeps the Data Island / x3 slots away. `hdmi_palette_slot_writable`
+is always true; `hdmi_mode_uses_x3` is gone. Still not HDMI's: 0..15 ZX, 152..167 UI, 244,
+255. Nothing is spent per line: the ISR writes a few header bytes, the PIO does the rest.
+
+- **Programs live in `src/drivers/hdmi/hdmi_conv_prog.h`** (instruction arrays, control
+  slot numbers, the line layout builder) so that the host model
+  `tools/hdmi_conv_test.c` runs the very words the firmware loads. Read the header's
+  comment before touching either. 19 instructions (2 px per byte) / 20 (x3) + the 10 of
+  the TMDS program on the same PIO.
+- **The line buffer is a stream of records** `[count][bytes]`, CONTROL and PIXEL records
+  alternating, a pixel count of 0 = "no pixels here". Control bytes are slot numbers of
+  the control page (`HDMI_CV_*`: 4 sync words, island preamble / guard / 2 x 16 data,
+  video preamble / guard, the scanline grey), pixel bytes are palette slots. X counts
+  down, Y is the block base. Counts: `out x,8` for control (1..256); `out x,9` for pixels
+  reads the replicated byte as b | (b&1)<<8, so a pixel record is odd 3..255 or even
+  258..512 (`hdmi_cv_pix_ok`) and the layout pads with one-byte control records
+  (`hdmi_cv_layout`: active `[c][hs+bp][p][pixels][c][post][0]...`, blank `[c][<=256][0]...`).
+- **The line starts at hsync, not at the active area**, so a count precedes what it
+  covers: the island sits at stream offset 1, the pixels at `hdmi_cv_L.pix`. Both line
+  kinds are `hdmi_cv_L.len` bytes (the DMA count is fixed per mode).
+- **The program has NO line sync.** A malformed stream slides every later line. Hence:
+  hdmi_init primes both buffers with whole blank lines before the chain starts, the ISR
+  stamps headers (`hdmi_cv_stamp`) only into the buffer that is not playing, a scanline
+  line is prepared complete before it is switched in (`hdmi_scanline_prepare`), and
+  `hdmi_cv_ok == false` (no layout for the geometry) makes the ISR draw nothing.
+- **Pages (2 px):** CRT grille page = the counter's bit 0 (`in x,1`), so the first pixel
+  byte reads page 1: `HDMI_PAGE_A` is physical page 1, `HDMI_PAGE_B` page 0, the control
+  page is page 2 (`HDMI_CTL`). The grille no longer rewrites the line buffer.
+- **DS80 row palette:** the per-line DMA word now overwrites ONE instruction
+  (`HDMI_CV2_PAGE_AT`): `in null,1` = page 0, `in y,1` = page 1, idle = the `in x,1`
+  already there. No `pio_sm_set_wrap` any more. The DS80 snapshot restore copies all 256
+  slots (it used to skip the island ones).
+- **x3 (3 px per byte):** address = (Y<<14) | ctl<<13 | byte<<5 | phase<<3; the block is
+  a 16 KB-aligned heap block, palette half + control half. Control bytes are ODD
+  (`HDMI_CV_X3_CTL(n)`), phase = counter bit 0 (`hdmi_cv_phase`), so a control slot is
+  written once per phase (`hdmi_x3_cput`). Extra x3 control slots: 4 x video preamble
+  tail, EDGE (the active end that falls inside a byte), FILL (an odd pixel count > 255
+  ends on a control byte showing slot 255). Slot 255 is mirrored into EDGE / FILL by
+  `hdmi_emit_slot` / `hdmi_x3_resync`.
+- **RAM (UVp2w 16 MB, against the build before the change):** `conv_color` block
+  0x2500 -> 0x2600 (fixed size; line buffer 0 and the layout sit in its tail, exactly up
+  to the vector table's ALIGN(512), so `.data` did not move), line buffer 1 in `.bss`,
+  the scanline line on the heap (only when scanlines are on). `.dispovl_p` 0xf0c ->
+  0xef0, `.dispbss_p` +16, **`.bss` +8 B**, the 0x20040000 boundary still inside
+  `sz53n_subTable` (0x2003ffa0 -> 0x2003ffa8). The first cut had `.bss` +200 B and the
+  table wholly above the boundary; what brought it back: converter arrays `const`
+  (flash), `hdmi_cv_stamp` in SCRATCH_X (4032 of 4096 used now, 64 left),
+  `hdmi_x3_mirror` in flash (its callers are flash), `hdmi_pa` / `hdmi_cw` always_inline
+  (out-of-line copies landed in flash behind veneers on the island path). No flash `bl`
+  from SCRATCH_X or the `.dispovl` window (checked with objdump).
+- **Host checks:** `tools/hdmi_conv_test.c` (a PIO interpreter over the header's arrays:
+  every 2-px geometry of the mode table, the 11 x3 layouts, grille, both row-palette
+  patches, active/blank sequences, phases, lengths): 293641 checks, 0 failed; 4 of 4
+  effective program mutations are caught. `hdmi_tmds_line_test` and `hdmi_hstx_test`
+  unchanged, pass.
+- **hw 2026-12-18 (DVp2, PIO, 720x576 + HDMI audio, build 11:39:58):** picture and
+  sound up, eLeMeNt HGFXHAM8 runs, 60/60 frames in time; the one-per-boot
+  `TMDS FIFO underrun ... isr gap max 1.2 s` line is the init pause and is in the logs of
+  the build before the change too. Everything below is still owed.
+- **What else rides on the freed slots** (surveyed 2026-12-18): TS-Conf 256c pool 240
+  and the pair modes (done above); VDAC2/FT812 follows the pool by itself
+  (`ft812PalLutInit`: 6x8x5 at 240 slots instead of 6x6x5, the adaptive palette too);
+  the eLeMeNt HAM cube 6x7x4 -> 6x9x4 (its picture palette went to 222 and back to 168: no gain, `other-machines.md`).
+  NOT moved: the Next's fixed RGB333 lattice (`NEXTVID::isSlot`, 6x7x4 minus black):
+  an exhaustive search over the level sets gives mean error 27.3 -> 23.6 at 6x7x5 (210)
+  or worst 63 -> 51 at 6x8x4 (192), a small gain for retuning a hw-checked table;
+  Enterprise (128 slots, 0..127), SAM, ULA+, Gigascreen blends (17..136) need no more.
+  The slot table in `src/ui/UiGfx.cpp` above `UI_PAL_BASE` describes the old layout.
+- **hw 2026-12-18, owner on DVp2 (PIO, 720x576, v_total 619):** CRT grille OK, DS80 +
+  Karabas Palette Test OK, the big x2/x3/x4 modes OK, eLeMeNt NETHER (222 slots) OK.
+  **Scanlines NOT OK - the "no line sync" risk, found by `tools/hdmi_line_order_sim.py`**
+  (the ISR's bookkeeping: which buffer it writes while which one transmits). With
+  scanlines and an ODD v_total (619, 625, 523, 627) line 0 plays for a third time the
+  buffer drawn on the last blanking line, and line 0's own draw goes into that very
+  buffer: a blank line turned active in mid-play, and the converter slid for good.
+  Without scanlines, or with an even v_total, no write ever lands in the transmitting
+  buffer (the sim prints `[]`). The old byte-per-pixel buffers did not care. **Fix
+  (hw-confirmed 2026-12-18, DVp2 PIO 720x576, owner: scanlines work; `debug/UVp2w-pio222-5-1.1.6`, build 13:48:33):** in that case line 0 only flips the
+  buffer and line 1, when it is free, draws it (`cv_late`); the sim then prints `[]`
+  for every line count. SCRATCH_X is at 4092 of 4096 after it: nothing more fits in
+  the ISR's bank, the next byte has to leave it (and anything moved to the `.dispovl`
+  window shifts `.bss`: the 0x20040000 margin is +8 of +96 used).
+- **Checked without hardware 2026-12-18 (the back-ends the owner did not run):**
+  HSTX TMDS: `hdmi.c` compiled with the MURM2-HSTX flags from HEAD and from the tree
+  disassembles identically, less the dead `hdmi_mode_uses_x3` stub - the expander copy
+  did not change. VGA: `vga.c` keeps a full 256-entry table and treats no index
+  specially, so the pool of 240 / PAL_K 222 it now gets on PIO-board images is what the
+  HSTX-board images already gave it. TS-Conf 256c on PIO: the slots are the ones NETHER
+  proved on hw, the pool-240 code is the one HSTX builds ran. HSTX RAW (`-DHDMI_HSTX=RAW`,
+  the only HSTX variant that uses the PIO converter): does NOT build at HEAD either
+  (`graphics.c`: `VMODE_630_BASE` undeclared under HDMI_HSTX == 1), so it was not
+  checked and is not this change's regression. Owner 2026-12-18: RAW is not needed, skip it.
+- **Owed on hw** (test build `debug/UVp2w-pio222-5-1.1.6`): any picture at all on PIO
+  (640x480, 720x576, 720x480), HDMI audio on and off + the `HDMIAU` dur/gap meter and
+  the TMDS stall meter, scanlines, CRT grille, DS80 + Karabas Palette Test (row palette),
+  the big x4/x3/x2 modes, video mode switches back and forth (the "no line sync" risk
+  shows as a picture shifted sideways after a switch), eLeMeNt NETHER (222 slots),
+  TS-Conf 256c (pool 240), VGA unchanged on the same image, HSTX boards unchanged.

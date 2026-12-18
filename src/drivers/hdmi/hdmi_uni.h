@@ -50,7 +50,6 @@
 #define hdmi_lpal_base              HDMI_UNI_N(hdmi_lpal_base)
 #define hdmi_lpal_enable            HDMI_UNI_N(hdmi_lpal_enable)
 #define hdmi_lut_clear              HDMI_UNI_N(hdmi_lut_clear)
-#define hdmi_mode_uses_x3           HDMI_UNI_N(hdmi_mode_uses_x3)
 #define hdmi_set_clock_drive        HDMI_UNI_N(hdmi_set_clock_drive)
 #define hdmi_set_crt                HDMI_UNI_N(hdmi_set_crt)
 #define hdmi_set_profi_ds80_mode    HDMI_UNI_N(hdmi_set_profi_ds80_mode)

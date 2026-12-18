@@ -1376,6 +1376,9 @@ Two reports, one line of code: "можно цвета получше?" on a 256c
   VGA the pool could be **240** — only the nm:: UI block 152..167 has to stay out.
   +30% slots, i.e. fewer CRAM cells merged to their nearest neighbour and more
   palette banks available to `ts256PickBanks`.
+  **Done 2026-12-18 for every VGA_HDMI build (`TS256_POOL` 240): the PIO converter got a
+  control page, `video-hdmi-vga.md` "HDMI PIO: counted converter". hw-confirmed 2026-12-18 on DVp2 PIO
+  (owner: kolbasa, fishbone, RobFgift, 3BM all right; log `[TSV] ts256 remap: 4 palette banks x 60 slots`, was 4 x 46).**
 
 ### TS-Conf DRAM model: CPU/video vs DMA contention + 14 MHz wait states (2026-09-13; hw-confirmed: Bomberman AND fishbone run on the final build)
 
