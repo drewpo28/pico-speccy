@@ -8,6 +8,12 @@
 # names the back-end and its clock prints unconditionally anyway.
 option(HDMI_HSTX_TRACE "HSTX: dump the pad map, the line rate and the Data Island at boot" OFF)
 
+# SIO TMDS encoder feasibility probe (src/app/SioTmdsBench.c): every 300 TS-Conf
+# frames core0 times the live framebuffer through the RP2350 SIO TMDS encoder and
+# the current paths, and checks the SIO words against a software encoder. A
+# ~10-60 ms stall per run; test builds only. Prints [SIOB] lines (UART + debug.log).
+option(HDMI_SIO_BENCH "TS-Conf: benchmark the RP2350 SIO TMDS encoder on live rows ([SIOB] lines)" OFF)
+
 # Per-subsystem port-access tracing toggles (debugging). OFF by default — when
 # ON, gated `#if XXX_TRACE` Debug::log() calls in the sources become active.
 # Add new toggles here following the same option(...) + compile-definition pattern.

@@ -2138,3 +2138,31 @@ Idea from zxray.win (closed Windows emulator: Scale2x "Remaster", Real-ESRGAN, b
   shade of a moving sprite. Fast path skips 4-px words with a flat 5-row neighbourhood
   (host frame bit-identical). -O2 (cmake/source-flags.cmake): no calls in line(). RAM: EndFrame
   +36 B, a veneer, 4 B .bss; tables 512 B heap while on.
+
+## SIO TMDS encoder: feasibility bench on TS-Conf rows (2026-12-18, NOT hw-tested)
+
+The RP2350 has a per-core TMDS encoder in SIO (`tmds_encode_hw`, SIO + 0x1C0), separate
+from HSTX: WDATA takes a 16-bit pixel (RGB565 via the L0/L1/L2 ROT/NBITS fields), PEEK/
+POP_DOUBLE_Ln give two 10-bit symbols of one lane, PEEK/POP_SINGLE one pixel as
+`ch0 | ch1<<10 | ch2<<20` (the HSTX RAW word), with real running disparity; CLEAR_BALANCE
+once per line, PIX2_NOSHIFT = pixel doubling. The owner's other project (pico-mm, PicoMite
+HDMI on PIO, Stage 8-11 docs) replaced its exact software encoder with it: 19 us vs 30 us per
+640-px line at 252 MHz, all three modes clean at 378 MHz. That gain is against THEIR per-pixel
+encoder. Ours does no per-pixel TMDS work on the PIO path (palette words built once,
+applied by DMA + the PIO address converter), so the open question is only what SIO costs per
+line against that, and against the HSTX expander's 64-bit page LUT.
+
+`-DHDMI_SIO_BENCH=ON` (`src/app/SioTmdsBench.c`) answers it on the board: every 300 TS-Conf
+frames `TsConf::endFrame` runs `sioBenchTick()` on core0 (its own encoder, unused otherwise),
+IRQs off per row, DWT cycle counter, over every live fb row with the live host palette
+(`sio_bench_pal`, shadowed in `graphics_set_palette`): `copy` (PIO path CPU share), `lut64`
+(`hdmi_fb_to_px` replica), `sio3` (planar, 3 lane words per source pixel), `sioraw` (RAW
+word per output pixel), `sw` (exact software encoder = the reference; every SIO word is
+compared, a mismatch is re-checked once so a guest write is not counted). Prints two
+`[SIOB]` lines to the UART, and the first 3 / every 10th run to debug.log. Core1 keeps
+running, so the bus contention is real but the numbers are core0's, not an ISR's.
+
+Built with xPack GCC 14.2.1 + SDK 2.3.1 (apt GCC 13.2 overflows `.gsovl`; SDK 2.2.0
+lacks POWMAN/btstack names the tree uses). Kernels in RAM (`.data`, +~1.5 KB, `.bss`
+start +616 B: a test build only). `sio3` is 10 instructions per source pixel, no calls.
+Test image `debug/UVp2w-siobench-1.1.6.uf2`.

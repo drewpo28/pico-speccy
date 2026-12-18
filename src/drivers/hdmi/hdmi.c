@@ -2718,7 +2718,13 @@ int hdmi_palw_verify(uint8_t i) {
 }
 #endif
 
+#if HDMI_SIO_BENCH
+extern uint32_t sio_bench_pal[256];   // src/app/SioTmdsBench.c: the host palette it encodes
+#endif
 void graphics_set_palette(uint8_t i, uint32_t color888) {
+#if HDMI_SIO_BENCH
+    sio_bench_pal[i] = color888 & 0x00ffffff;
+#endif
 #if ELM_PALW
     if (!g_palw_elm && ((g_palw_own[i >> 5] >> (i & 31)) & 1) && palette[i] != (color888 & 0x00ffffff))
         palw_note(i, color888 & 0x00ffffff, (uint32_t)__builtin_return_address(0));
