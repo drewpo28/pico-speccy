@@ -954,3 +954,24 @@ subtracts it from those words, and its compiler writes patterns*3+16+15 into byt
 in `PlayerAyZ80::open` before the length walk and in `tools/aytime_test.cpp`. This
 file: address 0, count 64, z80 == walk = 9925 frames (before: no end in 15 min); a
 synthetic copy relocated to #8000 gives the same. Test ELF `debug/DVp2w-stpfix2-1.1.4`.
+
+## Frame period over the audio tick: a 20 ms flat hole every ~10 s (hw-confirmed 2026-12-18, UVp2w, WOWDEMO + SAA)
+
+Report: WOWDEMO + SAA "loses volume, clicks", on HDMI and on I2S, 30-60 s of listening.
+Every counter on the board was clean (HDMI und/dup/skip 0, no clipping, `hold` 0-2).
+Found by comparing a capture of the board with the bench WAV (`PICOSPECCY_WAV`): same
+notes and levels, but the board stream fell behind the bench by ~640 samples at a time
+(7.9 s, 17.7 s, 28.1 s, 45.8 s), each step a 10-20 ms flat stretch in a loud passage.
+
+Cause: V-Sync off, each frame waited out an `idle` taken before the frame's tail, so the
+period (ts_start to ts_start) was 35-85 us over the target (`[NEG3] period=20515..20566
+paced=20480`), on every machine. The audio timer runs on the exact target, so the
+two-frame ring (2026-11-18) lost its one frame of lead in ~10 s; a write into a dry ring
+puts a frame of the last level in front (`pwm_audio_write`, `prime`). `hold` counts only
+the few ticks before that write, which is why the counter looked clean.
+
+Fix: `s_debt` is counted at the top of `ESPectrum::loop` from whole periods (slip =
+period - target, clamped to 0..target, dropped on a stall / max speed / V-Sync); the
+pacing block only spends it. Check: `[NEG3] period` must equal `paced` on average.
+Method worth keeping: record the board, align with the bench WAV per second by
+cross-correlation; a lag that steps by a frame is a ring refill.

@@ -424,7 +424,17 @@ int64_t ESPectrum::idle;
 // the V-Sync wait with it ON, and the deferred disk I/O - so the old figure read ~5 ms
 // lower without V-Sync for the same work (ANP2 on the Next: 12 000 vs 17 000, owner
 // 2026-12-01). One sampling point, the same for every machine and both modes.
-static int32_t s_idleShown;
+// The box is redrawn every 10 frames and showed the last frame alone. A program with a
+// two-frame cycle (WOWDEMO: unpack a picture, then wait; 4 and 14 ms of slack) then read
+// as a steady 4000 or a steady 14000 depending on which half the redraw fell on - "starts
+// at random with IDL 14000 or 4000" (owner 2026-12-18), same load both times. Shown now:
+// the mean of the frames since the last redraw. The late frames are the [NEG2] lines' job.
+static int32_t s_idleShown, s_idleSum;
+static uint8_t s_idleN;
+static __attribute__((noinline)) int idleShownTake() {
+    if (s_idleN) { s_idleShown = s_idleSum / s_idleN; s_idleSum = 0; s_idleN = 0; }
+    return s_idleShown;
+}
 uint8_t ESPectrum::multiplicator = 0;
 uint8_t ESPectrum::multUser = 0;
 uint32_t ESPectrum::lastBeeperTstates = 0;
@@ -4702,6 +4712,7 @@ void ESPectrum::netBackgroundTick() {
 // Frame pacing debt (V-Sync off): what the frames before this one overran, paid back
 // from the idle of short ones (loop, below). File scope for frameSkipDecide.
 static int64_t s_debt = 0;
+static bool s_debtDrop = true;   // the period that ends now does not count (V-Sync, max speed, a stall, the first)
 // frameSkipDecide: when this frame's EndFrame ran, and the last frame's work after it.
 static uint64_t s_efAt = 0;
 static int64_t  s_postLast = 0;
@@ -6028,7 +6039,7 @@ void ESPectrum::loop() {
     // frameSkipDecide's tail: this frame's work after its EndFrame (0 when none ran).
     s_postLast = s_efAt >= (uint64_t)ts_start ? (int64_t)(ts_start + elapsed - s_efAt) : 0;
     idle = target - elapsed;
-    s_idleShown = (int32_t)idle;
+    if (s_idleN < 64) { s_idleSum += (int32_t)idle; s_idleN++; }   // F8 IDL: the mean since the last redraw (idleShownTake)
     // [NXNEG] (machines/Next/NextNeg.cpp, flash): the worst overrun frame of each second
     if (__builtin_expect(Z80Ops::isNext, 0)) {
       NextNeg::frame((int32_t)idle, (uint32_t)elapsed, g_aud_write_us, g_mix_us, g_kbd_us);
