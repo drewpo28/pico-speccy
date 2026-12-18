@@ -37,14 +37,17 @@ extern "C" {
 #define BOARD_ID_PICO_PC  3
 #define BOARD_ID_PICO_DV  4
 #define BOARD_ID_ZERO2    5
-#define BOARD_ID_PICO_PC2 6
-#define BOARD_ID_COUNT    7
+#define BOARD_ID_PICO_PC2  6
+#define BOARD_ID_FRUIT_JAM 7
+#define BOARD_ID_COUNT     8
 
 // The board this image was BUILT for. A W/WS target defines its carrier too, so it
 // gets the carrier's id. BOARD_UNIVERSAL (cmake/board-pins.cmake) has none: its
 // board is g_board.id, chosen at boot (BoardSelect.cpp).
 #if defined(BOARD_UNIVERSAL) && BOARD_UNIVERSAL
 #define BOARD_ID_BUILD BOARD_ID_NONE
+#elif defined(FRUIT_JAM)
+#define BOARD_ID_BUILD BOARD_ID_FRUIT_JAM
 #elif defined(PICO_PC2)
 #define BOARD_ID_BUILD BOARD_ID_PICO_PC2
 #elif defined(ZERO2)

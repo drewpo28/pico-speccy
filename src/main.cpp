@@ -1535,6 +1535,13 @@ static void pio_usb_window(bool load) {
 #endif
 
 static bool zero2_pio_usb_host_init() {
+#if defined(USB_HOST_5V_POWER_PIN)
+    // Fruit Jam: enable 5V power to the onboard 2-port USB host hub before enumerating.
+    gpio_init(USB_HOST_5V_POWER_PIN);
+    gpio_set_dir(USB_HOST_5V_POWER_PIN, GPIO_OUT);
+    gpio_put(USB_HOST_5V_POWER_PIN, 1);
+    sleep_ms(20);
+#endif
     int dma_ch = -1;
     for (int ch = NUM_DMA_CHANNELS - 1; ch >= 0; --ch) {
         if (!dma_channel_is_claimed((uint)ch)) { dma_ch = ch; break; }
@@ -1781,7 +1788,7 @@ int main() {
 #endif
 
     #ifdef VGA_HDMI
-    #if defined(PICO_PC2)
+    #if defined(PICO_PC2) || defined(FRUIT_JAM)
     // HDMI-only board: the probe pair (VGA_BASE_PIN, +1) is the LIVE TMDS lane
     // D0+/D0-, and autodetect on it would read the differential pair's bias and
     // could flip the boot into VGA. Skip testPins (linkVGA01 stays 0) —

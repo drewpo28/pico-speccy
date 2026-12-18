@@ -166,10 +166,15 @@ if(PICOSPEC_PIO_USB)
     # hcd_* entry points renamed, and src/drivers/usbhost/usb_hcd_router.c dispatches by rhport. Do NOT
     # add hcd_pio_usb.c here as well — the wrapper is its only translation unit.
     target_link_libraries(${PROJECT_NAME} PRIVATE pico_pio_usb)
+    if(FRUIT_JAM)
+        set(_PIO_USB_DP_PIN 1)   # Adafruit Fruit Jam: D+ = GP1, D- = GP2 (onboard 2-port USB hub)
+    else()
+        set(_PIO_USB_DP_PIN 28)  # ZERO2: D+ = GP28, D- = GP29 (PIO_USB_PINOUT_DPDM)
+    endif()
     target_compile_definitions(${PROJECT_NAME} PRIVATE
         ZERO2_PIO_USB_HOST=1
         ZERO2_PIO_USB_PIO_NUM=2
-        PICO_DEFAULT_PIO_USB_DP_PIN=28   # D- is GP29 (PIO_USB_PINOUT_DPDM)
+        PICO_DEFAULT_PIO_USB_DP_PIN=${_PIO_USB_DP_PIN}
         # The 160-byte encoded packet out of the endpoint (32 of them): 4 shared by the
         # transmits pending (one control transfer at a time in TinyUSB, the rest are
         # OUT endpoints: MSC, CDC), 4.4 KB of SRAM less. From murr f5da1c85.
