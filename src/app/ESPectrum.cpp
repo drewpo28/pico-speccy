@@ -928,7 +928,7 @@ static void resolveVideoOutput() {
   extern bool SELECT_VGA;
   extern uint8_t linkVGA01;
   extern uint8_t video_driver;
-  #if defined(PICO_PC2)
+  #if defined(PICO_PC2) || defined(FRUIT_JAM)
   // Olimex RP2350pc: HDMI-only. The pin block is the HSTX TMDS lanes (clock pair
   // in the middle), there is no VGA connector path behind them, and the boot
   // autodetect never ran (testPins skipped in main) — so whatever Config::video_

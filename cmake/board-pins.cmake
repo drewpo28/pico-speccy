@@ -249,6 +249,67 @@ ELSEIF(PICO_PC2)
         DEFAULT_THROTTLING=0
         PICO_DEFAULT_LED_PIN=25
     )
+ELSEIF(FRUIT_JAM)
+    # Adafruit Fruit Jam (RP2350B, 16 MB flash, 8 MB APS6404 PSRAM on QMI CS1/GP47).
+    # HDMI-only via HSTX on GPIO 12-19: CKN=12, CKP=13, D0N=14, D0P=15, D1N=16,
+    # D1P=17, D2N=18, D2P=19 — matches hdmi.h's default (#else) layout directly.
+    # Dual USB-A host ports behind an onboard 2-port hub wired to PIO-USB (GP1=D+,
+    # GP2=D-, GP11=5V enable, PIO2). v1 audio uses HDMI Data Island audio; the
+    # onboard TLV320DAC3100 I2S codec (GP20-27) is left untouched.
+    target_compile_definitions(${PROJECT_NAME} PRIVATE
+        PORT_VERSION="${PORT_VERSION}" PORT_VERSION_LEN=${PORT_VERSION_LEN}
+        CPU_MHZ=${CPU_MHZ}
+
+        FRUIT_JAM=1
+
+        # No PS/2 port on Fruit Jam; park the idle Ps2Kbd SM on free header pins D6/D7 (<32).
+        KBD_CLOCK_PIN=6
+        KBD_DATA_PIN=7
+
+        # Debug > UART console: TX-only on GP44 (UART0 TX, free A4 header pin).
+        DBG_UART_TX_PIN=44
+
+        # Onboard 2-port USB host hub 5V power switch enable (active high).
+        USB_HOST_5V_POWER_PIN=11
+
+        # v1 audio: HDMI Data Island audio only; keep I2S disabled and TLV320DAC3100 untouched.
+        I2S_DATA_PIO=255
+        I2S_BCK_PIO=255
+        I2S_LCK_PIO=255
+
+        # No 595/AY shift-register chain wired on this board.
+        CLK_AY_PIN1=255
+        LATCH_595_PIN=255
+        CLK_595_PIN=255
+        DATA_595_PIN=255
+        CLK_AY_PIN2=255
+
+        # Unused fallback PWM pins parked on free header pins A2/A3.
+        PWM_PIN0=42
+        PWM_PIN1=43
+        BEEPER_PIN=42
+
+        # microSD slot on hardware SPI0 (default SDCARD_SPI_BUS=spi0).
+        SDCARD_PIN_SPI0_SCK=34
+        SDCARD_PIN_SPI0_MOSI=35
+        SDCARD_PIN_SPI0_MISO=36
+        SDCARD_PIN_SPI0_CS=39
+
+        # Butter QMI PSRAM on CS1/GPIO47 (BUTTER_PSRAM_PINS in cmake/board.cmake); PIO PSRAM off.
+        PSRAM_SPINLOCK=255
+        PSRAM_ASYNC=255
+        PSRAM_PIN_CS=255
+        PSRAM_PIN_SCK=255
+        PSRAM_PIN_MOSI=255
+        PSRAM_PIN_MISO=255
+
+        # HDMI via HSTX on GPIO 12-19 (HDMI-only; VGA_BASE_PIN unused).
+        VGA_BASE_PIN=12
+        HDMI_BASE_PIN=12
+
+        DEFAULT_THROTTLING=0
+        PICO_DEFAULT_LED_PIN=255
+    )
 ELSEIF(PICO_PC)
     target_compile_definitions(${PROJECT_NAME} PRIVATE
         PORT_VERSION="${PORT_VERSION}" PORT_VERSION_LEN=${PORT_VERSION_LEN}

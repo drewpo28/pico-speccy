@@ -1570,7 +1570,7 @@ void graphics_set_crt(uint8_t level) {
 uint8_t linkVGA01;
 void graphics_init_hdmi();
 void graphics_init() {
-#if defined(PICO_PC2)
+#if defined(PICO_PC2) || defined(FRUIT_JAM)
     // Olimex RP2350pc: HDMI-only (HSTX lanes, clock pair in the middle) — same
     // rule as resolveVideoOutput() on core0. No autodetect, no Config override.
     SELECT_VGA = false;

@@ -174,6 +174,11 @@ static const UartPair ZIFI_PAIRS[] = {
     {2, 3, "QWST1"},            // UART0 (free)
     {10, 11, ""},               // UART1 (free)
 };
+#elif defined(FRUIT_JAM)
+// Adafruit Fruit Jam — A4/A5 on the 2x16 header (UART0), clear of USB/SD/HSTX/DAC.
+static const UartPair ZIFI_PAIRS[] = {
+    {44, 45, ""},               // UART0 (header A4/A5)
+};
 #elif defined(PICO_PC2)
 // Olimex RP2350pc — the two UEXT connectors are the only places an ESP-01S goes:
 // UEXT1 = GPIO0/1 (UART0) + GPIO2-7 (I2C1/SPI0), UEXT2 = GPIO36-45 (I2C0/UART1/
@@ -363,6 +368,8 @@ const char* dbgUartNote() {
     return "off: WAV input";
 #elif defined(PICO_PC)
     return "KBD -> GP10/11";
+#elif defined(FRUIT_JAM)
+    return "";
 #elif defined(PICO_PC2)
     return "off: ZiFi (UEXT1)";   // GP0 is UEXT1's TX too
 #elif defined(ZERO2)
