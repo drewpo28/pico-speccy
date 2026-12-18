@@ -315,7 +315,11 @@ bool     Config::timex_video = true;
 uint8_t  Config::dma_mode = 0;
 bool     Config::mode16col_onoff = false;
 uint8_t  Config::palette = 0;
+#if defined(FRUIT_JAM)
+uint8_t  Config::audio_driver = 4; // HDMI Data Island audio (TLV320DAC3100 unused in v1)
+#else
 uint8_t  Config::audio_driver = 0;
+#endif
 extern "C" uint8_t  video_driver = 0;
 bool     Config::byte_cobmect_mode = false;
 

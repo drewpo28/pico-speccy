@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string[]]$Targets,
     [string]$BuildType = $env:BUILD_TYPE,
     [int]$JobsPerBuild = 0,
@@ -79,7 +79,7 @@ if (Get-Command ccache -ErrorAction SilentlyContinue) {
 # RP2350 only — the RP2040 targets (MURM_P1/MURM2_P1/ZERO) were dropped.
 # UNIVERSAL (one image for MURM/MURM2/PICO_PC/PICO_DV/ZERO2, board picked at boot) is
 # built only when named: .\build_all.ps1 UNIVERSAL — not part of "all" until hw-tested.
-$AllTargets    = @("MURM", "MURM2", "PICO_PC", "PICO_DV", "ZERO2", "PICO_PC2", "MURM_W", "MURM2_W", "PICO_DV_W", "PICO_PC_W", "MURM_WS", "MURM2_WS", "PICO_DV_WS", "PICO_PC_WS")
+$AllTargets    = @("MURM", "MURM2", "PICO_PC", "PICO_DV", "ZERO2", "PICO_PC2", "FRUIT_JAM", "MURM_W", "MURM2_W", "PICO_DV_W", "PICO_PC_W", "MURM_WS", "MURM2_WS", "PICO_DV_WS", "PICO_PC_WS")
 $TftTargets    = @("MURM", "MURM2")
 $TftStTargets  = @()
 $SofttvTargets = @("MURM", "MURM2")
@@ -89,7 +89,7 @@ $PiousbTargets = @("ZERO2")
 # Display on GPIO 12-19 (the RP2350 HSTX pins). Base names: _W/_WS count as their base
 # board. They ship ONLY the HSTX image (-DHDMI_HSTX=TMDS), which drives VGA too (owner
 # 2026-11-26; PICO_PC2 cannot run PIO at all). Other VGA_HDMI images are pinned to PIO.
-$HstxTargets   = @("PICO_PC", "MURM2", "PICO_PC2")
+$HstxTargets   = @("PICO_PC", "MURM2", "PICO_PC2", "FRUIT_JAM")
 
 if (-not $Targets -or $Targets.Count -eq 0) { $Targets = $AllTargets }
 
@@ -100,7 +100,7 @@ $WTargets = @("MURM_W", "MURM2_W", "PICO_DV_W", "PICO_PC_W", "MURM_WS", "MURM2_W
 $WsTargets = @("MURM_WS", "MURM2_WS", "PICO_DV_WS", "PICO_PC_WS")
 # Other boards that exist with 16 MB flash only: no 4 MB image either, but they
 # keep the -16MB build dir like any non-W 16 MB image.
-$Only16Targets = @("PICO_PC2")   # PICO_PC2 = Olimex RP2350pc, 16 MB on board. ZERO2 left 2026-11-11: some owners swap its flash for 4 MB
+$Only16Targets = @("PICO_PC2", "FRUIT_JAM")   # PICO_PC2 / FRUIT_JAM: 16 MB on board. ZERO2 left 2026-11-11: some owners swap its flash for 4 MB
 
 # Build list of (target, display) pairs, then expand each into its flash types
 $BasePairs = @()
