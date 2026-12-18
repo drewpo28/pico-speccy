@@ -1202,13 +1202,7 @@ TS_HOT bool TsConf::needsCheckedFrame() {
            ((r.intmask & 0x04) && (s_dma_busy || s_dma_pending));
 }
 
-#if HDMI_SIO_BENCH
-extern "C" void sioBenchTick(void);   // src/app/SioTmdsBench.c
-#endif
 TS_HOT void TsConf::endFrame() {
-#if HDMI_SIO_BENCH
-    sioBenchTick();
-#endif
 #if TS_VIDEO_TRACE
     if (frameIntEnabled() && !s_frm_acked) {
         static uint32_t miss_budget = 200;

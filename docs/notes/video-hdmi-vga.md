@@ -2259,5 +2259,6 @@ the nearest game colour while shown).
 scanline / fill, no overlay policy wanted). The control-page converter is DEFERRED, an idea
 only. The SIO TMDS path is not needed and is closed: no speed case, no colour case.
 The `[TSPAL]` probe (`src/app/SioPalProbe.h`, the scopes in Video.cpp, the first-run-only
-reference in SioTmdsBench.c) was reverted the same day, never committed; the `[SIOB]` bench
-of 50111d80 stays behind `-DHDMI_SIO_BENCH=ON`.
+reference in SioTmdsBench.c) was reverted the same day, never committed. The `[SIOB]` bench
+itself (`HDMI_SIO_BENCH`, `src/app/SioTmdsBench.c`, the hooks in hdmi.c and TsConf.cpp) was
+removed from the tree as well; it is in git history at 50111d80.
