@@ -2,6 +2,35 @@
 
 - **Beta-disk image at boot** (Pentagon, Scorpion, Sprinter ZX mode ...): in `storage.nvs`
   `drive0.file=/X.trd` (or `.scl`) and `drive0.wp=true`; no browser needed.
+- **Pentagon 128 + SCL / TRD from the 128 menu** (bench, 2026-12-18): `arch=Pentagon`,
+  `romSet=128Kp`, `esxdos=0` (with esxDOS on the machine lands in 48 BASIC), the image copied
+  into the private root (the owner's images are in `/home/drew/!SD`, games in `Soft/Games`).
+  Keys: `130:Down,160:Down,190:Down,220:Down,250:Return` = the TR-DOS entry (a `Down` before
+  frame ~120 is lost and the menu picks 48 BASIC), then `420:R,440:Return` = RUN: with
+  `trdosAutoBoot=true` a disk without `boot` gets the injected MAXBOOT list, `700:Return`
+  starts its first file. The config folder must be `<PORT_VERSION>-host`: copy the newest
+  one when the card only has an older version.
+- **The Addams Family** (`ADAMS_FA.SCL`, Ocean 128K): after the keys above
+  `4300:Space,4650:Return:10` (Enter skips the story to the control menu), `4800:1:10`
+  (keyboard), `5000:Return:10` (start). In play from frame ~4850; `P` right, `O` left,
+  `Space` jump. Clash fix check: frames 4880-5400, the skeleton and Gomez over the green gate.
+- **Action Force 2** (`AF2_DMAX.SCL`, Dr.Max 128 version): `1200:Space` leaves the intro,
+  `1900:C` opens the controls, `2050:2` = Sinclair, `2250:0:10` (fire) starts. In play from
+  frame ~2450. Clash fix check: frames 2440-2700, the hero and the crosshair on the wall.
+- **Clash fix on / off pairs**: `PICOSPECCY_DECLASH=1` / `=0` on two copies of the root (two
+  runs on one root fight over `storage.nvs`), the same keys, `PICOSPECCY_SHOTS_FROM` / `_TO`
+  with a step of 10-20, then compare the same frame numbers side by side.
+- **Clash fix tape set** (48K, `arch=48K`, `romSet=48K`, `esxdos=0`, `tape_file=/T.TAP` or
+  `/T.TZX`; `flashload` + `tape_autostart` in the owner's config load in ~300 frames;
+  `LOAD ""` = `200:J,220:Left Ctrl,220:P,240:Left Ctrl,240:P,260:Return`). Images in
+  `/home/drew/!SD/Soft/Games`. Manic Miner (`Manic Miner (1983)(Bug-Byte).tap`): `600:Return`,
+  `P` right, `O` left, `Space` jump. Treasure Island Dizzy (`Dizzy2-TreasureIslandDizzy.tzx`):
+  `600:Return`, `X` right, `Z` left, `Space` jump; the palm trunk is 2 s to the right.
+  `720:Z:36` stands Dizzy over the left trunk and the plant (masked sprite over scenery).
+  Chuckie Egg (`Chuckie Egg.tzx`): `1000:S:20` (not before the scroller runs, ~frame 770),
+  `1150:1:20` (one player); in play from ~1250 (the run pressed `0`, `2`, `9`, `M`; which
+  key does what was not checked: the hens on the ladders were the test).
+  Two launches are not frame-exact: compare by eye, not by pixel diff.
 - **Sprinter ZX mode keys**: `110:Escape:4` (boot screen to the 128 menu), `200:Return:4`
   = TR-DOS, then `R` + `Return` = RUN boot. The CMOS file `cmos_Sprinter.nvr` in the root
   persists between runs: delete it when the SETUP keys land elsewhere.

@@ -2120,6 +2120,63 @@ Idea from zxray.win (closed Windows emulator: Scale2x "Remaster", Real-ESRGAN, b
   why the board's frame end sees part-drawn sprites; harmless so far (a matched shape refreshes
   its `seen`, the churn evicts the idle ones). `build-all/DVp2w` reconfigured with
   `-DDECLASH_TRACE=OFF` afterwards.
+  **declash15** (2026-12-18, host-checked; on hw only together with declash16; `debug/UVp2w-declash15-1.1.6`, build
+  Dec 18 19:59:52). Owner: "the fix spoils the background", examples `ADAMS_FA.SCL` (Addams
+  Family, TR-DOS) and `AF2_DMAX.SCL` (Action Force 2); launch recipe in
+  `docs/recipes/disks-snapshots.md`. Seen on the host: AF2 has no clash at all (masked sprites
+  in the wall's ink) and the fix made the hero white WITH the wall bricks around him, left
+  white streaks of wall behind him and the crosshair, whitened the torch flame, the panel and
+  the "OUCH!" text; Addams: the gate's bars under a skeleton / Gomez white. Causes and rules:
+  (1) **masked sprites**: a sprite that also CLEARS background pixels (`compClr`, cleared >=
+  half of the set pixels to enter, an eighth to stay: `Cell::masked`, `compWasM`) is painted
+  by `rowSpan()`: the pixels CHANGED against the background on the row plus gaps of up to 3
+  between them; no column hull. The old hull (whole bytes between cells, 12 rows up and down)
+  stays for OR sprites (Dizzy over a trunk). Cells where the sprite only cleared pixels join
+  it after the colours are settled (`att`, two rings, no votes, no Mem slot).
+  (2) **background under a sprite**: "pixels only went away" is learnt in kQuick frames only
+  where no decided sprite was last frame (`body`), else kSlow; and a cell that returns to the
+  background it had before the last adoption (`Cell::oldHash`, 16 bits) is known at once -
+  a masked sprite that stood still leaves ADDED pixels behind, which were "sprite" for kSlow
+  frames (the streaks). One way only: the learnt pose is not kept.
+  (3) **animated in place is not a sprite**: `Cell::fgAge` (+2 a frame with foreground, -1
+  without, a new screen starts old); a component moves when half its pixels are in cells
+  younger than kMoveAge 60. The never-painted white (kAuto, heroAuto) needs a moving
+  component; a neighbour's colour memory counts only for a young cell; an old cell with no
+  colour of its own inside a sprite with young cells is `foreign` and takes nothing (the
+  flame under the crosshair; half of the Manic Miner conveyor - the other half was yellow
+  before too, Clash fix off shows it all green: OPEN).
+  (4) **painted over scenery**: an attribute changed lately to an ink the cell's background
+  does not have votes x8 and counts as painted (the green "OUCH!" drawn over the wall).
+  (5) **restore only while the background is there**: >= 3/4 of the cell's background pixels
+  still set, else the game redrew the cell (the box border got cyan specks).
+  (6) a fitting shape row is exact: no hull beside it.
+  Host: AF2 hero white on an untouched wall, flame / panel / OUCH in the game's colours;
+  Addams skeleton and Gomez white, gate green. Old set by eye (runs are not frame-exact
+  between two launches, a pixel diff of two runs is useless): Chuckie Egg hens on ladders,
+  Treasure Island Dizzy at the trunk, Manic Miner unchanged or better. Dizzy 7 and the tape
+  Addams NOT re-run. Left: a sprite that is on the screen when a new screen settles is learnt
+  as background and its place is "sprite" for kSlow frames after it moves (AF2: dashes by the
+  crosshair for 3 s after the start). Cost: State 31 -> ~35 KB heap (Cell 32 -> 36 B), flash
+  +1.9 KB (frameEnd 0x1dc0 -> 0x237c, line 0x664 -> 0x7f2), `.data` / `.bss` / `.zxovl`
+  sizes and every Declash RAM symbol address unchanged (UVp2w).
+  **declash16** (2026-12-19, **hw-confirmed 2026-12-19** by the owner with the UVp2w image,
+  "works"; `debug/UVp2w-declash16-1.1.6`, build Dec 19 15:34). Owner on hw with declash15 (`debug/2026-12-19 15-17-41.mp4`, Treasure Island
+  Dizzy start screen, Dizzy left of the plant, over the palm trunk): "the background comes
+  through the hero's sprite, not only in Dizzy; it was not so before the change". Cause:
+  Dizzy IS a masked sprite (eyes, mouth and outline clear pixels), so he took the declash15
+  `rowSpan()` path, and that one called every unchanged run longer than 3 pixels scenery:
+  the trunk and the leaves under his solid white body were repainted red / green. Found
+  with a host switch on the two declash15 rules in line() (masked path off = clean, exact
+  shape off = no change), then a per-pixel map of added / unchanged / cleared against the
+  off run. Fix, all in the masked path: (a) an unbroken run of set pixels that holds a pixel
+  the sprite added is the sprite all through (flood from the added pixels both ways, any
+  length); (b) gaps between changed pixels bridged up to 7 (was 3); (c) `colSpan()`: a
+  changed pixel within kColGap 3 rows above and below in the column (a leaf across the
+  cheek has no changed pixel on its row). Host: Dizzy white over trunk and plant in both
+  idle poses, a few single pixels left at the feet / cheek (as declash14 had); AF2 hero
+  white on an untouched wall, flame / panel / OUCH own colours; Addams skeletons white, gate
+  green. Bench recipe: `720:Z:36` after the start puts Dizzy on the trunk. Flash +568 B
+  (`Declash::line` 0x7f2 -> 0xa2c), `.data` / `.bss` / `.zxovl` unchanged.
 - **Video > Remaster** (host): Scale2x + 5 light/shade tones in host present().
 - **Video > Remaster = Tones on the board** (2026-12-02, host-checked, NOT hw-tested; test ELF
   `debug/DVp2w-remaster1-1.1.4`): `src/speccy/video/Remaster.cpp`, Config::host_remaster = 3

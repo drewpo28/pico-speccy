@@ -1,5 +1,5 @@
-// Video > Clash fix (Declash.h). Host-tested on Manic Miner, Chuckie Egg and Treasure
-// Island Dizzy (2026-12-02).
+// Video > Clash fix (Declash.h). Host-tested on Manic Miner, Chuckie Egg, Treasure Island
+// Dizzy (2026-12-02), The Addams Family and Action Force 2 (2026-12-18).
 //
 // Per 8x8 cell it learns a BACKGROUND (bitmap + attribute): the cell's contents once
 // they stayed the same for a while. Pixels set now but not in the background are the
@@ -11,6 +11,10 @@
 //  - a sprite cell in another ink gets the sprite's pixels in the sprite's ink;
 //  - a cell whose attribute differs from its background's while a sprite is there gets
 //    the background's pixels back in the background's ink.
+//
+// A sprite drawn with a mask (it clears background pixels too) is painted by the pixels
+// that changed against the background, not by a hull; scenery animated in place (a flame, a
+// conveyor) is no sprite; see docs/notes/video-hdmi-vga.md, declash15.
 //
 // Learning: a cell whose pixels only went away adopts the new contents after kQuick
 // frames, one that gained pixels after kSlow (a sprite standing still that long becomes
@@ -76,6 +80,10 @@ constexpr int kShapeMax = 32;         // pixels: the biggest shape, both ways
 constexpr int kMatches = 4;           // sprites per frame drawn from a remembered shape
 constexpr int kMems = 64;             // cells whose sprite colour is kept by content
 constexpr int kSearchMin = 16;        // fewest foreground pixels a sprite searched for has
+constexpr int kColGap = 3;            // rows: colSpan() looks this far up and down
+constexpr uint8_t kFgAgeMax = 250;    // Cell::fgAge: +2 a frame with foreground, -1 without
+constexpr uint8_t kMoveAge = 60;      // a sprite with a cell younger than this moves; one whose
+                                      //   cells are all older is animated in place (a torch flame)
 
 // A sprite's pixels as seen on empty background: bit 31 = its leftmost pixel.
 struct Shape {
@@ -101,6 +109,9 @@ struct Cell {
     uint8_t fixInk, restore;          // decisions for line(): ink or kNone, 0/1
     uint8_t quick;                    // changed while a new screen was being drawn, not learnt since
     uint8_t pad;                      // its slot in State::mem + 1, 0 = none
+    uint16_t oldHash;                 // bmpHash of the background this one replaced, 0 = none
+    uint8_t fgAge;                    // how long the cell has had foreground (kFgAgeMax)
+    uint8_t masked;                   // line(): its sprite clears pixels too (drawn with a mask or XOR)
 };
 
 struct Mem {
@@ -132,6 +143,12 @@ struct State {
     int16_t box[kMaxComps][4];        // shapes(): foreground box x0, y0, x1, y1
     uint8_t boxBg[kMaxComps];         // shapes(): a cell of it has background pixels
     uint8_t compNew[kMaxComps];       // cells no sprite coloured lately: the sprite moves
+    uint8_t compMove[kMaxComps];      // most of its pixels are in cells that got foreground lately
+    uint16_t compYoung[kMaxComps];    //   (Cell::fgAge): those pixels
+    uint16_t compClr[kMaxComps];      // background pixels it cleared
+    uint8_t compWasM[kMaxComps];      // a cell of it was a masked sprite's lately
+    uint32_t body[kRows];             // per cell row: cells of a decided sprite (no halo)
+    uint8_t att[kCells / 8];          // cells joined to a sprite for the pixels it cleared
     uint16_t frame, sceneAt, busyAt;
     uint32_t fixed;
     bool settling;
@@ -296,6 +313,14 @@ void dcmFlush(const State& s) {
 #else
 #define DCM_STAT(x) ((void)0)
 #endif
+
+// 16 bits of a cell's bitmap, never 0.
+uint16_t bmpHash(const uint8_t* b) {
+    uint32_t h = 2166136261u;
+    for (int r = 0; r < 8; r++) h = (h ^ b[r]) * 16777619u;
+    h ^= h >> 16;
+    return (uint16_t)h ? (uint16_t)h : 1;
+}
 
 uint32_t cellHash(const Cell& c) {
     uint32_t h = 2166136261u;
@@ -605,7 +630,8 @@ bool frameEnd(const uint8_t* scr, bool classic) {
 
     for (int i = 0; i < kCells; i++) {
         Cell& c = s.cell[i];
-        if (scene) { c.bgKnown = 0; c.lastWin = kNone; }
+        const int col = i % kCols;
+        if (scene) { c.bgKnown = 0; c.lastWin = kNone; c.oldHash = 0; }
         // Drawn with the new screen: learns quickly until it has, and its new attribute
         // is not "painted lately". Until then its background is what stayed set in every
         // frame since (a bush stays, Dizzy walking over it does not).
@@ -622,8 +648,24 @@ bool frameEnd(const uint8_t* scr, bool classic) {
         }
         bool removedOnly = true;
         for (int r = 0; r < 8; r++) if (c.prev[r] & ~c.bg[r]) { removedOnly = false; break; }
-        const uint16_t need = c.quick ? kNewCell : (!c.bgKnown || removedOnly) ? kQuick : kSlow;
+        // Back to the background this one replaced (a sprite that stood still was learnt,
+        // now it left): known at once. A masked sprite leaves ADDED pixels behind - the
+        // scenery it had cleared - and those would be "sprite" for kSlow frames (Action
+        // Force 2: white streaks of wall behind the hero). One way only: the pose that was
+        // learnt is not kept, the sprite may stand there again.
+        if (c.bgKnown && c.oldHash && !c.quick && memcmp(c.prev, c.bg, 8) && bmpHash(c.prev) == c.oldHash) {
+            memcpy(c.bg, c.prev, 8);
+            c.bgAttr = c.prevAttr;
+            c.oldHash = 0;
+            removedOnly = true;
+        }
+        // Pixels that only went away are learnt quickly, but not under a sprite: one drawn
+        // with a mask only clears pixels in some of its cells, and standing still for
+        // kQuick frames made it background there.
+        const bool wasBody = (s.body[i / kCols] >> col) & 1;
+        const uint16_t need = c.quick ? kNewCell : !c.bgKnown ? kQuick : (removedOnly && !wasBody) ? kQuick : kSlow;
         if (c.stable >= need) {
+            if (c.bgKnown && !c.quick && memcmp(c.bg, c.prev, 8)) c.oldHash = bmpHash(c.bg);
             memcpy(c.bg, c.prev, 8);
             c.bgAttr = c.prevAttr;
             c.bgKnown = 1;
@@ -640,7 +682,13 @@ bool frameEnd(const uint8_t* scr, bool classic) {
     for (int i = 0; i < kCells; i++) {
         s.parent[i] = (int16_t)i;
         s.comp[i] = -1;
-        if (!(s.attr[i] & 0x80) && anyFg(s, scr, i)) hasFg[i >> 3] |= (uint8_t)(1 << (i & 7));
+        Cell& c = s.cell[i];
+        const bool f1 = !(s.attr[i] & 0x80) && anyFg(s, scr, i);
+        if (f1) hasFg[i >> 3] |= (uint8_t)(1 << (i & 7));
+        // A new screen starts with what it shows as old: only cells entered later are young.
+        if (s.settling) c.fgAge = f1 ? kFgAgeMax : 0;
+        else if (f1) c.fgAge = (uint8_t)(c.fgAge + 2 > kFgAgeMax ? kFgAgeMax : c.fgAge + 2);
+        else if (c.fgAge) c.fgAge--;
     }
     auto fg = [&](int i) { return (hasFg[i >> 3] >> (i & 7)) & 1; };
     for (int i = 0; i < kCells; i++) {
@@ -666,6 +714,10 @@ bool frameEnd(const uint8_t* scr, bool classic) {
             s.compCells[k] = 0;
             s.compPix[k] = 0;
             s.compNew[k] = 0;
+            s.compMove[k] = 0;
+            s.compYoung[k] = 0;
+            s.compClr[k] = 0;
+            s.compWasM[k] = 0;
             s.hasAlone[k] = 0;
             s.painted[k] = s.paintMem[k] = s.autoMem[k] = 0;
             s.winInk[k] = -1;
@@ -684,6 +736,8 @@ bool frameEnd(const uint8_t* scr, bool classic) {
         for (int r = 0; r < 8; r++) n += __builtin_popcount(fgAt(s, scr, y0 + r, col));
         s.compPix[k] = (uint16_t)(s.compPix[k] + n);
         if (!winValid(c, f)) s.compNew[k] = 1;
+        else if (c.masked) s.compWasM[k] = 1;
+        if (c.fgAge < kMoveAge) s.compYoung[k] = (uint16_t)(s.compYoung[k] + n);
         bool bgEmpty = true;
         for (int r = 0; r < 8; r++) if (c.bg[r]) { bgEmpty = false; break; }
         if (c.bgKnown && bgEmpty) {
@@ -702,12 +756,22 @@ bool frameEnd(const uint8_t* scr, bool classic) {
             // other colour anywhere (a game that never paints for its sprites: The Addams
             // Family, where Gomez starts in the white cells and walks into the green).
             s.bgVotes[k][s.attr[i] & 7] += (uint16_t)n;
+            // ... unless the game just painted the cell in an ink the scenery there does
+            // not have: painted for the sprite (a message box drawn over the wall).
+            if ((uint16_t)(f - c.attrAt) < kAttrRecent && (s.attr[i] & 7) != (c.bgAttr & 7)) {
+                s.votes[k][s.attr[i] & 7] += (uint16_t)(n * 8);
+                s.painted[k] = 1;
+                s.hasAlone[k] = 1;
+            }
         }
         // This cell or a 4-neighbour (the sprite moved by up to a cell) remembers a colour.
         const int nb[5] = {i, col > 0 ? i - 1 : -1, col + 1 < kCols ? i + 1 : -1,
                            row > 0 ? i - kCols : -1, row + 1 < kRows ? i + kCols : -1};
         for (int j : nb) {
             if (j < 0) continue;
+            // A neighbour's colour only for a cell the sprite just moved into: something
+            // animated in place beside a sprite's path (a torch flame) is not that sprite.
+            if (j != i && c.fgAge >= kMoveAge) break;
             const Cell& o = s.cell[j];
             if (winValid(o, f)) {
                 if (o.lastWin & kWeak) s.weakVotes[k][o.lastWin & 7] += (uint16_t)n;
@@ -721,6 +785,7 @@ bool frameEnd(const uint8_t* scr, bool classic) {
             }
         }
     }
+    for (int k = 0; k < nComps; k++) s.compMove[k] = s.compYoung[k] * 2 >= s.compPix[k];
     for (int k = 0; k < nComps && !s.settling; k++) {
         int lb = 0;
         for (int q = 1; q < 16; q++) if (s.lastVotes[k][q] > s.lastVotes[k][lb]) lb = q;
@@ -743,7 +808,9 @@ bool frameEnd(const uint8_t* scr, bool classic) {
     // back to the region.
     for (int k = 0; k < nComps && !s.settling; k++) {
         if (s.winInk[k] < 0 || s.painted[k] || s.paintMem[k] || s.compCells[k] > kMaxSprite) continue;
-        if (s.compNew[k] || s.autoMem[k]) s.winInk[k] = (int8_t)kAutoInk;
+        // ... and only one that moves: a flame or a gauge animated in place keeps the
+        // colours the game gave it (Action Force 2: the torch and the panel went white).
+        if ((s.compNew[k] && s.compMove[k]) || s.autoMem[k]) s.winInk[k] = (int8_t)kAutoInk;
     }
 #if HOST_BUILD
     static const char* dlog = getenv("PICOSPECCY_DCLOG");
@@ -819,7 +886,7 @@ bool frameEnd(const uint8_t* scr, bool classic) {
         // red while a red-painted 124 px sprite was on the screen; the skeletons likewise).
         if (heroFresh && s.heroAuto) {
             for (int k = 0; k < nComps; k++)
-                if (s.winInk[k] < 0 && heroSized(k)) s.winInk[k] = (int8_t)kAutoInk;
+                if (s.winInk[k] < 0 && heroSized(k) && (s.compMove[k] || k == cand)) s.winInk[k] = (int8_t)kAutoInk;
         } else if (cand >= 0 && !sizedDecided) {
             s.winInk[cand] = (int8_t)s.heroInk;
 #if HOST_BUILD
@@ -891,21 +958,71 @@ bool frameEnd(const uint8_t* scr, bool classic) {
         }
     }
 #endif
+    // A sprite drawn with a mask (or XOR) also CLEARS background pixels; cells where it only
+    // cleared some have no foreground and are in no sprite. Joined here, after the colours
+    // are settled (they must not vote): two rings of cells around a decided sprite.
+    memset(s.att, 0, sizeof s.att);
+    for (int pass = 0; pass < 2 && nComps && !s.settling; pass++) {
+        for (int i = 0; i < kCells; i++) {
+            s.parent[i] = -1;
+            const Cell& c = s.cell[i];
+            if (s.comp[i] >= 0 || (s.attr[i] & 0x80) || !c.bgKnown || !memcmp(c.prev, c.bg, 8)) continue;
+            const int row = i / kCols, col = i % kCols;
+            const int nb[4] = {col > 0 ? i - 1 : -1, col + 1 < kCols ? i + 1 : -1,
+                               row > 0 ? i - kCols : -1, row + 1 < kRows ? i + kCols : -1};
+            for (int j : nb) {
+                if (j < 0) continue;
+                const int k = s.comp[j];
+                if (k >= 0 && s.winInk[k] >= 0 && s.compCells[k] <= kMaxSprite) { s.parent[i] = (int16_t)k; break; }
+            }
+        }
+        for (int i = 0; i < kCells; i++)
+            if (s.parent[i] >= 0) { s.comp[i] = (int8_t)s.parent[i]; s.att[i >> 3] |= (uint8_t)(1 << (i & 7)); }
+    }
+    for (int i = 0; i < kCells && nComps; i++) {
+        const int k = s.comp[i];
+        if (k < 0) continue;
+        const Cell& c = s.cell[i];
+        int n = 0;
+        for (int r = 0; r < 8; r++) n += __builtin_popcount(c.bg[r] & ~c.prev[r]);
+        s.compClr[k] = (uint16_t)(s.compClr[k] + n);
+    }
+    // Masked: it clears half as many pixels as it sets; once known, an eighth keeps it
+    // (over thin scenery there is little to clear). A sprite that was learnt with a new
+    // screen and walks off clears pixels too, for a few frames: the first test is strict.
+    auto maskedComp = [&](int k) {
+        return s.compClr[k] >= 8 && s.compClr[k] * (s.compWasM[k] ? 8 : 2) >= s.compPix[k];
+    };
+#if HOST_BUILD
+    if (dlog && f >= atoi(dlog))
+        for (int k = 0; k < nComps; k++)
+            if (s.winInk[k] >= 0 && s.compCells[k] >= 2)
+                fprintf(stderr, "  k%d clr=%u pix=%u move=%d young=%u\n", k, s.compClr[k], s.compPix[k], s.compMove[k], s.compYoung[k]);
+#endif
     // Decisions.
     uint32_t fixed = 0;
     memset(s.active, 0, sizeof s.active);
+    memset(s.body, 0, sizeof s.body);
     for (int i = 0; i < kCells; i++) {
         Cell& c = s.cell[i];
         const uint8_t a = s.attr[i];
         if (a & 0x80) continue;
         const int k = s.comp[i];
         const int row = i / kCols, col = i % kCols;
-        if (k >= 0 && s.winInk[k] >= 0) {
+        // Scenery animated in place that a moving sprite touches (one component for a
+        // moment) does not take its colour: a cell that has had foreground for long and no
+        // colour of its own, in a sprite with fresh cells (a torch flame under the
+        // crosshair, Action Force 2; the conveyor under Willy, Manic Miner).
+        const bool foreign = k >= 0 && s.winInk[k] >= 0 && s.compYoung[k] && c.fgAge >= kMoveAge &&
+                             !winValid(c, f) && !((s.att[i >> 3] >> (i & 7)) & 1);
+        if (k >= 0 && s.winInk[k] >= 0 && !foreign) {
             const int ink = s.winInk[k];
             c.lastWin = (uint8_t)(ink | (s.winWeak[k] ? kWeak
                                    : ((s.painted[k] || s.paintMem[k]) ? kPaint : ink == kAutoInk ? kAuto : 0)));
             c.lastWinAt = f;
-            if (!s.winWeak[k]) memRecord(s, i, (uint8_t)ink);
+            if (!s.winWeak[k] && !((s.att[i >> 3] >> (i & 7)) & 1)) memRecord(s, i, (uint8_t)ink);
+            c.masked = maskedComp(k);
+            s.body[row] |= 1u << col;
             // Kept even where the attribute is the sprite's own now: line() compares
             // with the attribute it draws with, and a game may repaint the cell every
             // frame (Chuckie Egg: Harry's and the ladder's colours by turns on a ladder).
@@ -932,9 +1049,15 @@ bool frameEnd(const uint8_t* scr, bool classic) {
         }
         // Whether the attribute line() draws with hides the background is its call.
         if (spriteHere && c.bgKnown && !(c.bgAttr & 0x80)) {
-            bool bgAny = false;
-            for (int r = 0; r < 8; r++) if (c.bg[r]) { bgAny = true; break; }
-            if (bgAny) { c.restore = 1; fixed++; }
+            // ... while the background is still there: a cell the game drew anew (a message
+            // box over the wall, Action Force 2) is not a sprite over scenery, and the few
+            // pixels it shares with what was there are its own.
+            int bgN = 0, kept = 0;
+            for (int r = 0; r < 8; r++) {
+                bgN += __builtin_popcount(c.bg[r]);
+                kept += __builtin_popcount(c.bg[r] & c.prev[r]);
+            }
+            if (bgN && kept * 4 >= bgN * 3) { c.restore = 1; fixed++; }
         }
         if (c.fixInk != kNone || c.restore) s.active[row] |= 1u << col;
     }
@@ -954,6 +1077,7 @@ bool frameEnd(const uint8_t* scr, bool classic) {
                 const uint8_t a = s.attr[j];
                 if (s.comp[j] >= 0 || o.fixInk != kNone || (a & 0x80) || !o.bgKnown) continue;
                 o.fixInk = (uint8_t)ink;
+                o.masked = maskedComp(k);
                 s.active[r2] |= 1u << c2;
             }
         }
@@ -989,6 +1113,67 @@ inline bool cellActive(const State& s, int row, int col) {
 
 // Pixels of row y in column col with a sprite pixel left and right of them on the row,
 // within the sprite's cells next to this one (up to 2 columns away).
+// The same for a sprite that clears pixels too: the CHANGED pixels (set or cleared against
+// the background) of the row, through the sprite's cells next to this one. The mask's edge
+// is the sprite's edge, to the pixel.
+uint8_t rowSpan(const State& s, const uint8_t* scr, int y, int col) {
+    const int row = y >> 3;
+    int lo = col, hi = col;
+    while (lo > col - 2 && cellActive(s, row, lo - 1)) lo--;
+    while (hi < col + 2 && cellActive(s, row, hi + 1)) hi++;
+    uint64_t v = 0, set = 0, add = 0;     // changed, set now, set now and not in the background
+    for (int c = lo; c <= hi; c++) {
+        const Cell& cl = s.cell[row * kCols + c];
+        if (!cl.bgKnown) continue;
+        const uint8_t cur = *bmpAt(scr, y, c), bg = cl.bg[y & 7];
+        const int sh = 8 * (col + 2 - c);
+        v |= (uint64_t)(uint8_t)(cur ^ bg) << sh;
+        set |= (uint64_t)cur << sh;
+        add |= (uint64_t)(uint8_t)(cur & ~bg) << sh;
+    }
+    // Not the whole span: the changed pixels and the gaps of up to 3 between them. Under
+    // a mask the scenery is cleared or replaced, so a longer unchanged run is scenery
+    // outside the mask (the gate's bars between a skeleton's legs and its staff, The
+    // Addams Family), a short one is a sprite pixel that fell on a scenery pixel (the
+    // dithered wall of Action Force 2).
+    const uint64_t near = ((v >> 1) | (v >> 2) | (v >> 3) | (v >> 4)) & ((v << 1) | (v << 2) | (v << 3) | (v << 4));
+    // ... and a solid body: an unbroken run of set pixels with the sprite's own pixels on
+    // both sides of it is the sprite all through, however long (Dizzy's white body over
+    // the palm trunk, Treasure Island Dizzy: the trunk showed red through him). Scenery
+    // beside a mask is parted from the sprite by the mask's cleared edge.
+    uint64_t l = add, r = add, ml = set, mr = set;
+    for (int d = 1; d <= 8; d <<= 1) {
+        l |= (l << d) & ml;
+        r |= (r >> d) & mr;
+        ml &= ml << d;
+        mr &= mr >> d;
+    }
+    return (uint8_t)((v | near | l | r) >> 16);
+}
+
+// ... and down the column: pixels with a changed pixel within kColGap rows above and below,
+// through the sprite's cells. A thin strip of scenery the body covers whole (a leaf across
+// Dizzy's cheek) has no changed pixel on its row for longer than rowSpan() bridges.
+uint8_t colSpan(const State& s, const uint8_t* scr, int y, int col) {
+    uint8_t up = 0, dn = 0;
+    for (int d = 1; d <= kColGap; d++) {
+        const int yy = y - d;
+        if (yy < 0 || ((yy & 7) == 7 && !cellActive(s, yy >> 3, col))) break;
+        const Cell& cl = s.cell[(yy >> 3) * kCols + col];
+        if (!cl.bgKnown) break;
+        up |= (uint8_t)(*bmpAt(scr, yy, col) ^ cl.bg[yy & 7]);
+    }
+    if (!up) return 0;
+    for (int d = 1; d <= kColGap; d++) {
+        const int yy = y + d;
+        if (yy >= 192 || ((yy & 7) == 0 && !cellActive(s, yy >> 3, col))) break;
+        const Cell& cl = s.cell[(yy >> 3) * kCols + col];
+        if (!cl.bgKnown) break;
+        dn |= (uint8_t)(*bmpAt(scr, yy, col) ^ cl.bg[yy & 7]);
+    }
+    return (uint8_t)(up & dn);
+}
+
 uint8_t rowHull(const State& s, const uint8_t* scr, int y, int col, uint8_t f0) {
     const int row = y >> 3;
     bool L = false, R = false;
@@ -1041,11 +1226,15 @@ void line(uint8_t* row, const uint8_t* scr, int y) {
         // sides on this row, or above and below in this pixel column - across the cells
         // of the sprite, not just this one (Dizzy's edge over the trunk).
         const uint8_t f0 = fgAt(s, scr, y, col);
-        const uint8_t hull = (uint8_t)(rowHull(s, scr, y, col, f0) | colHull(s, scr, y, col));
+        // A masked sprite's row span is exact; the column hull would take the scenery
+        // between its parts (the wall around the hero, Action Force 2).
+        const uint8_t hull = c.masked ? (uint8_t)(rowSpan(s, scr, y, col) | colSpan(s, scr, y, col))
+                                      : (uint8_t)(rowHull(s, scr, y, col, f0) | colHull(s, scr, y, col));
         const uint8_t cur = *bmpAt(scr, y, col);
         // A remembered shape found here: its pixels are the sprite's, and the gaps inside
         // it (Willy's eye over the ledge) show the paper, as with the sprite in front.
         uint8_t shape = 0, span = 0;
+        bool exact = false;               // a fitting shape row covers this cell
         for (int q = 0; q < s.nMatch; q++) {
             Match& m = s_st->match[q];
             const int r = y - m.y, sh = col * 8 - m.x;
@@ -1064,13 +1253,16 @@ void line(uint8_t* row, const uint8_t* scr, int y) {
                 m.ok = m.bad * kMatchBad <= m.h ? 1 : 2;
             }
             if (m.ok != 1 || !((m.fit >> r) & 1)) continue;
+            exact = true;
             const uint32_t sr = m.row[r];
             const uint32_t sp = (0xFFFFFFFFu >> __builtin_clz(sr)) & ~((1u << __builtin_ctz(sr)) - 1);
             shape |= (uint8_t)((((uint64_t)sr) << 8) >> (32 - sh));
             span |= (uint8_t)((((uint64_t)sp) << 8) >> (32 - sh));
         }
         const uint8_t hole = (uint8_t)(span & ~shape & ~f0);
-        const uint8_t sprite = (uint8_t)(f0 | (cur & ((hull & ~hole) | shape)));
+        // The shape is the sprite to the pixel: no hull guess beside it (the gate's bars
+        // under a skeleton, The Addams Family).
+        const uint8_t sprite = (uint8_t)(f0 | (cur & (exact ? shape : (uint8_t)((hull & ~hole) | shape))));
         const uint8_t spr = doSpr ? sprite : 0;
         const uint8_t gap = doSpr ? (uint8_t)(cur & hole) : 0;
         const uint8_t back = doBack ? (uint8_t)(cur & c.bg[y & 7] & ~sprite & ~gap) : 0;
