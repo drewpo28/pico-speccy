@@ -25,7 +25,12 @@ inline bool wanted() { return g_wanted; }
 // Returns whether line() runs this frame.
 bool frame(bool ok, uint8_t paletteGen);
 // One paper line: fb = the framebuffer row table, frow = its row, off = the paper's
-// uint32_t offset in a row, line = 0..191.
-void line(uint8_t** fb, int frow, unsigned off, int line);
+// uint32_t offset in a row, line = 0..191, cur = the line's 256 pixels as drawn (the
+// row itself or a stage that is copied into it afterwards): toned in place.
+void line(uint8_t** fb, int frow, unsigned off, int line, uint8_t* cur);
+
+#if HOST_BUILD
+void lineChecked(uint8_t** fb, int frow, unsigned off, int line, uint8_t* cur);   // PICOSPECCY_RMCHECK
+#endif
 
 }  // namespace Remaster

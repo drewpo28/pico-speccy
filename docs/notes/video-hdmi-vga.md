@@ -2195,6 +2195,45 @@ Idea from zxray.win (closed Windows emulator: Scale2x "Remaster", Real-ESRGAN, b
   shade of a moving sprite. Fast path skips 4-px words with a flat 5-row neighbourhood
   (host frame bit-identical). -O2 (cmake/source-flags.cmake): no calls in line(). RAM: EndFrame
   +36 B, a veneer, 4 B .bss; tables 512 B heap while on.
+  **remaster2** (2026-12-19, host-checked bit-exact, **hw-confirmed 2026-12-19** by the owner; `debug/UVp2w-remaster2-1.1.6`,
+  build Dec 19 15:54). Owner on hw: "FPS / IDL drop with Remaster on". PC profile over
+  OpenOCD on `UVp2w-declash16` (Pentagon, a game from SCL, Clash fix on too): core0
+  `Remaster::line` 38.4%, MainScreen 12.5%, Z80 ~25%, `Declash::frameEnd` 7.0%,
+  `ESPectrum::loop` (idle) 1.5%; core1 idle. The old line() paid 5 table lookups a pixel and
+  its fast path took only words flat over 12 px x 5 rows, so a dithered screen went through
+  the slow path whole. New line(): the five rows around the line are kept decoded to ZX
+  colours in pixel order (`Tables::buf`, 5 x 264 B; the fb word rotated by 16 is the pixel
+  order; plain colours and tone slots decode four at a time, anything else by the table);
+  rows rotate line to line (the rows above are this frame's decodes, "one below" is the
+  last line's "two below"), so 2 rows are decoded a line; a word of 4 pixels equal to its
+  four diagonal words is skipped (flat areas AND a checkerboard dither), so is a pixel
+  equal to its four diagonal neighbours; the rest take 4 lookups + a 64-entry tone table.
+  Diagnostic kept: host `PICOSPECCY_RMCHECK=1` runs the old per-pixel rule (`lineRef`) on a
+  copy of every line and compares: 0 of 576 000 lines differ (Action Force 2, Treasure
+  Island Dizzy); host time per line 2.1x less (Dizzy: 120 of 256 pixels a line do need a
+  tone, that part is real work). RAM symbols, `.data` / `.bss` / `.zxovl` unchanged, line()
+  0x702 -> 0x580 in flash, tables 512 B -> ~2.2 KB heap while on. If the board still lacks
+  idle: the next lever is core1 (idle now), not more of this loop.
+  Owner on hw with remaster2: "better, can stay".
+  **remaster3** (2026-12-19, **hw-confirmed 2026-12-19** by the owner with the UVp2w image:
+  "works", the interference is gone; `debug/UVp2w-remaster3-1.1.6`, build Dec 19 16:06). Owner: "with Remaster on there is horizontal interference on HDMI at times,
+  on the capture card and on the monitor alike". Ruled out over OpenOCD: the tone slots are
+  not re-programmed on the run (`s_live` / `s_gen` constant over 6000 reads). Reasoned
+  cause, NOT measured on the board: the renderer writes a row plain into the framebuffer and
+  line() tones it when the line ends; the scan-out is not locked to the emulated frame
+  (Pentagon 48.8 Hz against 50), the emulation draws faster than the beam and passes it
+  about once a frame at a wandering row, and the beam spends 64 us in a row (two display
+  lines) against ~40 us between the first plain pixel and the tone: that row is shown
+  without tones for a frame. (The claim above "no line lag and no tearing" held for the
+  rows around, not for the row itself.) Fix: every paper line goes through the big-mode
+  stage while Remaster runs (`ovRecalc`: range = the paper, `ov_stage` allocated for it,
+  256 B), line() takes the stage as its `cur` argument, tones it there and `ovPutRow`
+  copies the toned row into the framebuffer: the beam sees last frame's toned row or this
+  frame's. Side gain: Remaster now works under the big-mode OSD rows too. Host: RMCHECK
+  0 of 864 000 lines differ, pictures by eye. RAM-resident symbols all unchanged, flash
+  +440 B. If the interference stays: build the counter first (beam row from
+  `hdmi_beam_row()` equal to the row at the hook), then look at `Remaster::install` in
+  EndFrame (64 slot writes mid-scan, once per palette change) and at Clash fix repaint.
 
 ## SIO TMDS encoder: feasibility bench on TS-Conf rows (2026-12-18, bench hw-run; no SIO output path exists)
 

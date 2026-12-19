@@ -8149,7 +8149,7 @@ void VIDEO::osdGeomRecalc() {
         Debug::log("[VID] big mode: no heap for the OSD row stage, overlays stay in the border");
     }
     osd_in_paper = false;
-    if (ov_stage) { free(ov_stage); ov_stage = nullptr; }
+    if (ov_stage && !rm_line) { free(ov_stage); ov_stage = nullptr; }   // Remaster stages its lines too (ovRecalc)
     osd_win_x0 = 0; osd_win_y0 = 0; osd_win_x1 = xr; osd_win_y1 = yr;
     // Bottom right, 8-aligned (OSD_BAR_W): 200..352 / 160..312, 2 rows above
     // the bottom edge.
@@ -8289,12 +8289,24 @@ int VIDEO::rowCarves(int row, int (*cx)[2]) {
 }
 
 void VIDEO::ovRecalc() {
-    if (!osd_in_paper || !ov_stage || bl_live) { ov_y0 = ov_y1 = 0; return; }
+    // Video > Remaster stages EVERY paper line: the renderer writes a row plain and
+    // Remaster::line tones it when the line ends, and the scan-out is not locked to the
+    // emulated frame (48.8 Hz Pentagon against a 50 Hz display), so several times a
+    // second the beam read a row between the two - a line without its tones for a frame
+    // ("horizontal interference", hw 2026-12-19). Through the stage the row reaches the
+    // framebuffer toned. rm_line changes in EndFrame only, ahead of the call from there.
+    const bool rm = rm_line && !bl_live;
+    if (rm && !ov_stage) ov_stage = (uint32_t*)tryMalloc(256);
+    if (!rm && !osd_in_paper && ov_stage) { ov_staging = false; free(ov_stage); ov_stage = nullptr; }
+    if (!(osd_in_paper || rm) || !ov_stage || bl_live) { ov_y0 = ov_y1 = 0; return; }
     int y0 = 1 << 30, y1 = 0;
     auto add = [&](int a, int b) { if (b > a) { if (a < y0) y0 = a; if (b > y1) y1 = b; } };
-    if ((OSD & 0x07) || osd_led_w) add(osd_bar_y, osd_bar_y + OSD_BAR_H);
-    add(ts_notice_y0, ts_notice_y1);
-    for (int i = 0; i < BL_CARVE_N; i++) add(ov_carve[i][1], ov_carve[i][3]);
+    if (rm) add((int)lin_end, (int)lin_end + 192);
+    if (osd_in_paper) {
+        if ((OSD & 0x07) || osd_led_w) add(osd_bar_y, osd_bar_y + OSD_BAR_H);
+        add(ts_notice_y0, ts_notice_y1);
+        for (int i = 0; i < BL_CARVE_N; i++) add(ov_carve[i][1], ov_carve[i][3]);
+    }
     if (y1 <= y0) { ov_y0 = ov_y1 = 0; return; }
     ov_y0 = y0; ov_y1 = y1;
 }
@@ -8334,10 +8346,18 @@ __attribute__((noinline, optimize("O2", "no-unroll-loops", "no-tree-loop-distrib
     // not blended are the plain ones, the blended ones (>= 16) are left alone.
     if (__builtin_expect(dc_line, 0))
         if (uint32_t* row = hookPaperRow(line, true)) Declash::line((uint8_t*)row, VIDEO::grmem, (int)line);
-    // Video > Remaster: after Declash, on the bordered framebuffer row only (it reads
-    // the rows around it); remasterFrame checked the rows exist.
-    if (__builtin_expect(rm_line, 0) && !bl_live && !ov_staging && hookPaperRow(line, false))
-        Remaster::line(vga.frameBuffer, (int)(line + lin_end), lineptr_offset, (int)line);
+    // Video > Remaster: after Declash. The line is in the stage (ovRecalc) and is toned
+    // there, against the framebuffer rows around it; the copy below puts it into its
+    // row. In the row itself only when there was no heap for the stage.
+    if (__builtin_expect(rm_line, 0) && !bl_live)
+        if (uint32_t* row = hookPaperRow(line, false)) {
+#if HOST_BUILD
+            static const bool rmCheck = getenv("PICOSPECCY_RMCHECK") != nullptr;
+            if (rmCheck) Remaster::lineChecked(vga.frameBuffer, (int)(line + lin_end), lineptr_offset, (int)line, (uint8_t*)row);
+            else
+#endif
+            Remaster::line(vga.frameBuffer, (int)(line + lin_end), lineptr_offset, (int)line, (uint8_t*)row);
+        }
     // ov_staging: bl_line_done is raised by len_glitch too, for lines no stage holds.
     if (!bl_live) { if (ov_staging) ovPutRow((int)(line + lin_end)); return; }
     if (!bl || line >= 192 || !vga.frameBuffer) return;
