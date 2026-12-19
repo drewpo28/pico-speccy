@@ -434,7 +434,12 @@ const char* romsetName(int32_t composite);
     X(SET_REMASTER,       AC_LIVE,   F_PREVIEW,             get_remaster,   put_remaster,  hook_remaster,  -1) \
     /* Video > Clash fix (Config::declash): sprites keep their own colour over       */ \
     /* background cells (src/speccy/video/Declash.h). APPEND ONLY.                    */ \
-    X(SET_DECLASH,        AC_LIVE,   F_PREVIEW,             get_declash,    put_declash,   hook_declash,   -1)
+    X(SET_DECLASH,        AC_LIVE,   F_PREVIEW,             get_declash,    put_declash,   hook_declash,   -1) \
+    /* Video > De-dither and TV soft (Config::fx_dedither / fx_soft): checkerboards   */ \
+    /* become the mean colour; a pixel is mixed with its left neighbour               */ \
+    /* (src/speccy/video/Remaster.h). APPEND ONLY.                                    */ \
+    X(SET_DEDITHER,       AC_LIVE,   F_PREVIEW,             get_dedither,   put_dedither,  hook_dedither,  -1) \
+    X(SET_TVSOFT,         AC_LIVE,   F_PREVIEW,             get_tvsoft,     put_tvsoft,    hook_tvsoft,    -1)
 
 #define NM_X_ENUM(id, cls, flags, g, p, h, f) id,
 enum SettingId : uint16_t {

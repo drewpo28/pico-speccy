@@ -178,8 +178,10 @@ static void core0_main() {
     if (const char* rm = getenv("PICOSPECCY_REMASTER")) {
         const uint8_t m = (uint8_t)atoi(rm);
         host_set_remaster(m <= 2 ? m : 0);
-        Remaster::setWanted(m == 3);
+        Remaster::setMode((uint8_t)((Config::pictureFx() & ~1) | (m == 3 ? 1 : 0)));
     }
+    // PICOSPECCY_FX=mask: the board's picture filters, 1 Tones | 2 De-dither | 4 TV soft (bench).
+    if (const char* fx = getenv("PICOSPECCY_FX")) Remaster::setMode((uint8_t)(atoi(fx) & 7));
     // PICOSPECCY_DECLASH=0/1 overrides Video > Clash fix (bench).
     if (const char* dc = getenv("PICOSPECCY_DECLASH")) Declash::setWanted(atoi(dc) != 0);
     // After setup(): the card scan runs here for seconds without blocking, and

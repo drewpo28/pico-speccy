@@ -5902,7 +5902,7 @@ void VIDEO::Init() {
     // needing a second walk of the whole palette.
     graphics_set_crt(Config::crt_filter);
     Declash::setWanted(Config::declash);   // the state itself comes with the first classic frame
-    Remaster::setWanted(Config::host_remaster == 3);   // tables + slots with the first plain frame
+    Remaster::setMode(Config::pictureFx());   // tables + slots with the first plain frame
 
     // Generate AluBytes table with palette indices (no sync bits)
     initAluBytes();
@@ -8254,8 +8254,8 @@ static __attribute__((noinline, optimize("O2", "no-unroll-loops", "no-tree-loop-
 }
 
 // Big mode: copy a staged paper line into its row, leaving the overlays alone.
-static __attribute__((noinline, optimize("O2", "no-unroll-loops", "no-tree-loop-distribute-patterns"))) void ovPutRow(int row) {
-    if (!ov_stage || row < 0 || row >= (int)VIDEO::vga.yres || !VIDEO::vga.frameBuffer) return;
+static __attribute__((noinline, optimize("O2", "no-unroll-loops", "no-tree-loop-distribute-patterns"))) void ovPutRow(int row, const uint32_t* src) {
+    if (!src || row < 0 || row >= (int)VIDEO::vga.yres || !VIDEO::vga.frameBuffer) return;
     uint32_t* dst = (uint32_t*)VIDEO::vga.frameBuffer[row];
     if (!dst) return;
     dst += lineptr_offset;
@@ -8272,7 +8272,7 @@ static __attribute__((noinline, optimize("O2", "no-unroll-loops", "no-tree-loop-
         const int x = xbase + (w << 2);
         bool skip = false;
         for (int i = 0; i < n; i++) if (x >= cx[i][0] && x < cx[i][1]) { skip = true; break; }
-        if (!skip) dst[w] = ov_stage[w];
+        if (!skip) dst[w] = src[w];
     }
 }
 
@@ -8289,12 +8289,12 @@ int VIDEO::rowCarves(int row, int (*cx)[2]) {
 }
 
 void VIDEO::ovRecalc() {
-    // Video > Remaster stages EVERY paper line: the renderer writes a row plain and
-    // Remaster::line tones it when the line ends, and the scan-out is not locked to the
+    // Video > Remaster (and De-dither, TV soft) stage EVERY paper line: the renderer wrote
+    // a row plain and Remaster::line toned it when the line ended, and the scan-out is not locked to the
     // emulated frame (48.8 Hz Pentagon against a 50 Hz display), so several times a
     // second the beam read a row between the two - a line without its tones for a frame
     // ("horizontal interference", hw 2026-12-19). Through the stage the row reaches the
-    // framebuffer toned. rm_line changes in EndFrame only, ahead of the call from there.
+    // framebuffer filtered. rm_line changes in EndFrame only, ahead of the call from there.
     const bool rm = rm_line && !bl_live;
     if (rm && !ov_stage) ov_stage = (uint32_t*)tryMalloc(256);
     if (!rm && !osd_in_paper && ov_stage) { ov_staging = false; free(ov_stage); ov_stage = nullptr; }
@@ -8346,20 +8346,22 @@ __attribute__((noinline, optimize("O2", "no-unroll-loops", "no-tree-loop-distrib
     // not blended are the plain ones, the blended ones (>= 16) are left alone.
     if (__builtin_expect(dc_line, 0))
         if (uint32_t* row = hookPaperRow(line, true)) Declash::line((uint8_t*)row, VIDEO::grmem, (int)line);
-    // Video > Remaster: after Declash. The line is in the stage (ovRecalc) and is toned
-    // there, against the framebuffer rows around it; the copy below puts it into its
-    // row. In the row itself only when there was no heap for the stage.
-    if (__builtin_expect(rm_line, 0) && !bl_live)
-        if (uint32_t* row = hookPaperRow(line, false)) {
-#if HOST_BUILD
-            static const bool rmCheck = getenv("PICOSPECCY_RMCHECK") != nullptr;
-            if (rmCheck) Remaster::lineChecked(vga.frameBuffer, (int)(line + lin_end), lineptr_offset, (int)line, (uint8_t*)row);
-            else
-#endif
-            Remaster::line(vga.frameBuffer, (int)(line + lin_end), lineptr_offset, (int)line, (uint8_t*)row);
-        }
+    // Video > Remaster / De-dither / TV soft: after Declash. The line is in the stage
+    // (ovRecalc); the filters take it and give back the line two above, which goes into
+    // its row here - a row is never in the framebuffer unfiltered.
+    if (__builtin_expect(rm_line, 0) && !bl_live && ov_staging && hookPaperRow(line, false)) {
+        bool direct;
+        if (const uint8_t* o = Remaster::line((int)line, (const uint8_t*)ov_stage, &direct))
+            ovPutRow((int)(line + lin_end) - 2, (const uint32_t*)o);
+        if (direct) ovPutRow((int)(line + lin_end), ov_stage);
+        if (line == 191)
+            for (int y = 192; y < 194; y++)
+                if (const uint8_t* o = Remaster::line(y, nullptr, &direct))
+                    ovPutRow(y + (int)lin_end - 2, (const uint32_t*)o);
+        return;
+    }
     // ov_staging: bl_line_done is raised by len_glitch too, for lines no stage holds.
-    if (!bl_live) { if (ov_staging) ovPutRow((int)(line + lin_end)); return; }
+    if (!bl_live) { if (ov_staging) ovPutRow((int)(line + lin_end), ov_stage); return; }
     if (!bl || line >= 192 || !vga.frameBuffer) return;
     const uint8_t* src = (const uint8_t*)bl->stage;
     uint32_t* o = bl->out;

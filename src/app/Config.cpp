@@ -272,6 +272,8 @@ uint8_t Config::scanlines = 0;
 uint8_t Config::crt_filter = 0;
 uint8_t Config::host_remaster = 0;
 bool Config::declash = false;
+bool Config::fx_dedither = false;
+bool Config::fx_soft = false;
 uint8_t Config::render = 0;
 bool Config::render_paper = true;
 bool Config::render_border = true;
@@ -1896,6 +1898,8 @@ void Config::load() {
         nvs_get_u8("host_remaster", Config::host_remaster, sts);
         if (Config::host_remaster > 3) Config::host_remaster = 0;
         nvs_get_b("declash", Config::declash, sts);
+        nvs_get_b("fx_dedither", Config::fx_dedither, sts);
+        nvs_get_b("fx_soft", Config::fx_soft, sts);
         nvs_get_u8("render", Config::render, sts);
         nvs_get_b("render_paper", Config::render_paper, sts);
         nvs_get_b("render_border", Config::render_border, sts);
@@ -2426,6 +2430,8 @@ void Config::writeKeys(NvsWriter& buf) {
     nvs_set_u8(buf,"crt_filter",Config::crt_filter);
     nvs_set_u8(buf,"host_remaster",Config::host_remaster);
     nvs_set_str(buf,"declash", Config::declash ? "true" : "false");
+    nvs_set_str(buf,"fx_dedither", Config::fx_dedither ? "true" : "false");
+    nvs_set_str(buf,"fx_soft", Config::fx_soft ? "true" : "false");
     nvs_set_u8(buf,"render",Config::render);
     nvs_set_str(buf,"render_paper", Config::render_paper ? "true" : "false");
     nvs_set_str(buf,"render_border", Config::render_border ? "true" : "false");

@@ -79,6 +79,8 @@
 #define TXT_VID_CRT         "CRT filter"
 #define TXT_VID_REMASTER    "Remaster"
 #define TXT_VID_DECLASH     "Clash fix"
+#define TXT_VID_DEDITHER    "De-dither"
+#define TXT_VID_TVSOFT      "TV soft"
 #define TXT_VID_VSYNC       "V-Sync"
 #define TXT_VID_HDMI        "HDMI"
 #define TXT_VID_CLKDRV      "Clock drive"

@@ -2234,6 +2234,35 @@ Idea from zxray.win (closed Windows emulator: Scale2x "Remaster", Real-ESRGAN, b
   +440 B. If the interference stays: build the counter first (beam row from
   `hdmi_beam_row()` equal to the row at the hook), then look at `Remaster::install` in
   EndFrame (64 slot writes mid-scan, once per palette change) and at Clash fix repaint.
+- **Video > De-dither and TV soft** (fx1, 2026-12-19, **hw-confirmed 2026-12-19** by the owner
+  with the UVp2w image: "works"; `debug/UVp2w-fx1-1.1.6`, build Dec 19). Owner asked for both "to see how it looks", and
+  whether they can run with Remaster. Two bool rows under Video > Picture
+  (`Config::fx_dedither`, `fx_soft`, NVS keys of the same names); `Remaster::setMode` takes
+  kTones | kDedither | kSoft (`Config::pictureFx()`), any together. De-dither: a pixel inside
+  a checkerboard of two ZX colours of at least 3x2 or 2x3 becomes their mean (a lone dot
+  and a 1-px diagonal line do not qualify: a 2x2 block alone was not taken). TV soft: a
+  pixel whose LEFT neighbour is another colour becomes the mean of the two. Per pixel the
+  first that applies wins: De-dither, TV soft, Tones - a mean has no tones, so with TV soft
+  on the tones survive only where the left neighbour is the same colour (most lit left
+  edges go). Slots: the 120 means of two ZX colours in 81..151 + 184..232 (free on the
+  plain ZX screen since the counted converter; 137..151 are the boot logo's), tones stay
+  17..80; with all three on 200 of 256 slots are spoken for, the UI's 152..183 untouched.
+  **The line path was rebuilt for this** (Remaster.cpp): the filters no longer read the
+  framebuffer at all. line() is fed the stage, keeps the last FIVE lines as drawn (ZX
+  colours, pixel order) and returns line y-2 filtered, which blExpandLine copies into
+  its row (`ovPutRow(row, src)`); after line 191 two more calls flush 190 and 191. So the
+  tones' "rows below" are this frame's now (the one-frame lag of the lower-right shade
+  is gone), nothing has to be decoded back from tone slots, and a line that holds
+  anything but the 16 colours goes to its row as it is. De-dither works on bit rows:
+  `checker()` makes a 256-bit row of 2x2 checkerboards per pair of lines (word compare
+  first), `ditherMask()` ANDs / shifts them. Host `PICOSPECCY_FX=mask` (1 | 2 | 4) and
+  `PICOSPECCY_RMCHECK=1` (now a pixel-by-pixel statement of the three rules, compared with
+  every row sent out): 0 rows differ in modes 1, 2, 4, 6, 7 on Dizzy and Action Force 2
+  (192 000 + 480 000 rows each). By eye: AF2's wall and Dizzy's sand lose the exact
+  checkerboards, random stipple stays; TV soft halves 1-px strokes (text dimmer, Dizzy's
+  face grey). Cost: `.bss` +8 B (2 Config bools, s_mode, 2 nm:: rows), `.data` / `.zxovl`
+  same, flash +704 B, heap ~2.6 KB while any filter is on. CPU on the board NOT measured:
+  De-dither adds a pass over two lines per line, expect more than Tones alone.
 
 ## SIO TMDS encoder: feasibility bench on TS-Conf rows (2026-12-18, bench hw-run; no SIO output path exists)
 

@@ -572,6 +572,11 @@ public:
     static uint8_t host_remaster;
     // Video > Clash fix: sprites keep their own colour (src/speccy/video/Declash.h).
     static bool declash;
+    // Video > De-dither / TV soft (src/speccy/video/Remaster.h), and the three picture
+    // filters as Remaster::setMode takes them (host_remaster 3 = Tones).
+    static bool fx_dedither;
+    static bool fx_soft;
+    static uint8_t pictureFx() { return (uint8_t)((host_remaster == 3 ? 1 : 0) | (fx_dedither ? 2 : 0) | (fx_soft ? 4 : 0)); }
     static uint8_t render;
     // Debug > Paper: false = the paper area is not rendered; the border state
     // machine paints straight through it (per-T-state, like top/bottom border),

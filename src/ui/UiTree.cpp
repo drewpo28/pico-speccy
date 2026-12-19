@@ -1768,6 +1768,8 @@ static const Node kVideo[] = {
     NM_RADIO(NM_IND TXT_VID_PALETTE,   SET_PALETTE,    opt_palette,    nullptr),
     NM_BOOL (NM_IND TXT_VID_DECLASH,   SET_DECLASH,    nullptr),
     NM_RADIO(NM_IND TXT_VID_REMASTER,  SET_REMASTER,   opt_remaster,   nullptr),
+    NM_BOOL (NM_IND TXT_VID_DEDITHER,  SET_DEDITHER,   nullptr),
+    NM_BOOL (NM_IND TXT_VID_TVSOFT,    SET_TVSOFT,     nullptr),
     NM_GROUP(TXT_VID_EFFECTS),
     NM_RADIO(NM_IND TXT_VID_SCANLINES, SET_SCANLINES,  opt_scanlines,  nullptr),
     NM_RADIO(NM_IND TXT_VID_CRT,       SET_CRT_FILTER, opt_crt,        nullptr),

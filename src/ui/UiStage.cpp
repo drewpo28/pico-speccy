@@ -834,9 +834,15 @@ static bool    hook_remaster(int32_t nv, int32_t) {
 #if HOST_BUILD
     host_set_remaster(nv <= 2 ? (uint8_t)nv : 0);
 #endif
-    Remaster::setWanted(nv == 3);
+    Remaster::setMode((uint8_t)((Config::pictureFx() & ~1) | (nv == 3 ? 1 : 0)));
     return true;
 }
+static int32_t get_dedither() { return Config::fx_dedither ? 1 : 0; }
+static void    put_dedither(int32_t v) { Config::fx_dedither = v != 0; }
+static bool    hook_dedither(int32_t nv, int32_t) { Remaster::setMode((uint8_t)((Config::pictureFx() & ~2) | (nv ? 2 : 0))); return true; }
+static int32_t get_tvsoft() { return Config::fx_soft ? 1 : 0; }
+static void    put_tvsoft(int32_t v) { Config::fx_soft = v != 0; }
+static bool    hook_tvsoft(int32_t nv, int32_t) { Remaster::setMode((uint8_t)((Config::pictureFx() & ~4) | (nv ? 4 : 0))); return true; }
 static int32_t get_declash() { return Config::declash ? 1 : 0; }
 static void    put_declash(int32_t v) { Config::declash = v != 0; }
 static bool    hook_declash(int32_t nv, int32_t) { Declash::setWanted(nv != 0); return true; }
