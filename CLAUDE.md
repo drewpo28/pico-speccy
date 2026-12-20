@@ -13,10 +13,8 @@ changing it**, and record new findings there, not here.
 - Side build dirs live in `build-all/` (`<TARGET>[-<DISPLAY>]`, logs in `build-all/logs`);
   only the VS Code `build/` is at the root. Notes that say `build-X/` mean `build-all/X/`.
 - `CMakeLists.txt` is the skeleton; the rest is `cmake/*.cmake`. Every ROM set is always in flash.
-- `src/app` firmware core, `src/drivers` hardware, `src/speccy` emulator
-  (`machines/<machine>`, `devices/`, `core/`, `video/`, `z80/`), `src/net`, `src/fs`,
-  `src/ui` (nm:: menu), `src/player`; vendored code in `external/`.
-  Full map and the cmake file list: `docs/notes/tree-and-build.md`.
+- `src/app` core, `src/drivers` hardware, `src/speccy` emulator (`machines/<machine>`),
+  `src/net`, `src/fs`, `src/ui`, `src/player`; `external/` vendored. Full map: `docs/notes/tree-and-build.md`.
 - Includes are spelled from `src/` or `external/`; a header in the same dir is spelled bare;
   driver libraries keep their own bare includes.
 - .c/.cpp basenames must stay unique across the tree: linker and overlay rules match
@@ -62,31 +60,13 @@ Each rule cost at least one hardware round; the story is in the notes file named
 - **Status words:** every finding is marked `hw-confirmed <date>` (and on what) or
   `NOT hw-tested`; keep that discipline in the notes.
 
-## Notes index (`docs/notes/`)
+## Notes index (`docs/notes/`, contents per file in `docs/notes/README.md`)
 
-| File | What |
-|---|---|
-| `next.md` | ZX Spectrum Next: machine, TBBLUE chain, VHDL checks, perf, per-title fixes |
-| `tsconf.md` | TS-Conf / ZX-Evo: machine, video, DMA, DRAM model, INT, palettes, VDOS, WC |
-| `tsconf-vdac2.md` | VDAC2 (FT812/EVE) model, renderer, MJPEG player |
-| `atm-evo.md` | ATM-Turbo 1/2+/3, ZX Evolution BaseConf |
-| `scorpion.md` | Scorpion ZS-256/1024, GMX, ProfROM, SMUC, KAY, Phoenix |
-| `pentagon.md` | Pentagon 1024SL turbo, 16col, Murmuzavr RAM, screen position |
-| `plus3.md` | +3 / +3e / +3 divIDE, uPD765, .dsk, IDEDOS, mouse |
-| `timex.md` | Timex SCLD, TC2048, TC2068 |
-| `other-machines.md` | Didaktik, Leningrad, Byte ROM test, Quorum, IF2, SAM Coupe, Enterprise, PK Hobbit, eLeMeNt, MGT Plus D, Opus Discovery, ZX Interface 1 / Microdrive, Multiface 128 |
-| `spec256.md` | Spec256 `.256` games (256 colours, eight plane CPUs): executor, format, self-check |
-| `neogs-gs.md` | General Sound / NeoGS, host interface, ZX-DMA, mixer |
-| `sound.md` | AY/TSFM, OPL3/OPLL/SN/CMS (VGM), SAA1099, MoonSound, PI-CARD MUSICA |
-| `video-hdmi-vga.md` | HDMI PIO/HSTX, VGA, TMDS, audio islands, Gigascreen, borders, 630 MHz |
-| `memory-sram-flash.md` | SRAM/heap budget, overlays, flash/GM.DLS, PSRAM, reset/VREG, chip temp |
-| `z80-core.md` | Z80 core speed-ups, Z80 DMA |
-| `storage-tape.md` | SD/DivSD/ZC paths, IDE, FDI, tapes, CSW, tape wear, RZX, web launch |
-| `network.md` | ZiFi NIC, AT emulator, FTP, USB stick, archive downloader |
-| `boards.md` | GPIO maps, W/WS modules, UART console, RTC |
-| `ui.md` | nm:: UI behaviour, notify, LEDs, input/keyboard, profiles, debugger, game |
-| `tools-tests.md` | tools/, test files, host simulations |
-| `tree-and-build.md` | build dirs, cmake/*.cmake files, full source tree, removed scope |
+- Machines: `next`, `tsconf`, `tsconf-vdac2` (VDAC2/FT812), `atm-evo`, `scorpion`, `pentagon`,
+  `plus3`, `timex`, `spec256`, `other-machines` (Didaktik, Leningrad, Quorum, SAM Coupe,
+  Enterprise, PK Hobbit, eLeMeNt, Plus D, Opus, IF1/IF2, Multiface 128, ...)
+- Devices: `neogs-gs`, `sound`, `z80-core` (+ Z80 DMA), `storage-tape`, `network`
+- Platform: `video-hdmi-vga`, `memory-sram-flash`, `boards`, `ui`, `tools-tests`, `tree-and-build`
 
 **How to launch a demo or a game for a check** (bench root, esxDOS launcher tapes, per-title settings, board
 profiling through OpenOCD) is in `docs/recipes/`: read it before starting anything, add what a new title needed.
