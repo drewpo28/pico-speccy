@@ -512,7 +512,7 @@ bool FileZ80::load(const string& z80_fn) {
 
     fseek(file,6,SEEK_SET);
 
-    if (mkword(readByteFile(file),readByteFile(file)) != 0) { // Version 1
+    if (readWordFileLE(file) != 0) { // Version 1
 
         z80version = 1;
         mch = 0;
@@ -521,7 +521,7 @@ bool FileZ80::load(const string& z80_fn) {
     } else { // Version 2 o 3
 
         fseek(file,30,SEEK_SET);
-        ahb_len = mkword(readByteFile(file),readByteFile(file));
+        ahb_len = readWordFileLE(file);
 
         // additional header block length
         if (ahb_len == 23)

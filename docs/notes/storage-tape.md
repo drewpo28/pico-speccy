@@ -840,6 +840,10 @@ Fuse's `rzx.c` / `z80.c` for the playback semantics.
   the fetch-count boundary once our raster has drifted from the recording's (the recorder
   had only `len - overshoot`), and the length is OURS, not the recording emulator's
   (libspectrum Pentagon/Scorpion 36 vs our Pentagon 32).
+- **`.z80` v2/v3 did not load on the PC build** (fixed 2026-12-19, host-checked): `FileZ80::load` read the
+  header words as `mkword(readByteFile(f), readByteFile(f))`; argument order is unspecified and x86 GCC
+  swapped the bytes ("ahb len 5888"), so an `.rzx` stayed in BASIC too. ARM read them right. Two reads in
+  one expression = `readWordFileLE`. The browser is the way to start an `.rzx` on the bench (F5, not `ram=`).
 - **RZX playback takes ONE interrupt per recorded frame, and never touches the user's ROMs**
   (2026-10-02; the INT fix hw-confirmed by the owner on `dizzymysticalletter.rzx` — rzxarchive,
   Spectaculator, Z80 **v2** header hw 9 = Pentagon, 60212 frames; the v2 switch takes codes 7+ like v3).
