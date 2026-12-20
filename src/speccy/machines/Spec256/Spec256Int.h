@@ -58,6 +58,8 @@ void frameHot();                          // what frame / renderLine point at, i
 void renderLineHot(uint32_t* dst, uint32_t line);
 
 void cpuReset();                          // the planes take the master's registers
+enum { CPU_REGS = 22 };
+void cpuRegs(uint64_t* v, bool set);      // the planes' registers, for a .pss
 
 S256_INLINE uint64_t bcast(uint8_t v) { return v * 0x0101010101010101ull; }
 

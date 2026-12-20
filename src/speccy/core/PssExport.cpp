@@ -60,7 +60,7 @@ struct Src {
     uint8_t scld[2] = {}; bool haveScld = false;
     uint8_t pltt[67] = {}; uint32_t plttSize = 0;
     uint8_t covx[4] = {}; bool haveCovx = false;
-    bool    hidden = false, joy = false;
+    bool    hidden = false, joy = false, s256 = false;
     FSIZE_t page[64] = {};                     // 0 = absent
     int16_t fill[64];                          // PSPF byte, -1 = none
     bool    sparse = false;                    // absent pages hold the power-on pattern
@@ -90,6 +90,7 @@ bool readSrc(const string& path, Src& s, string& err) {
         else if (idIs(id, "PLTT") && sz >= 66)    { s.plttSize = sz < sizeof(s.pltt) ? sz : sizeof(s.pltt); r.raw(s.pltt, s.plttSize); }
         else if (idIs(id, "COVX") && sz >= 4)     { r.raw(s.covx, 4); s.haveCovx = true; }
         else if (idIs(id, "PSCH"))                  s.hidden = true;
+        else if (idIs(id, "PS2S"))                  s.s256 = true;
         else if (idIs(id, "JOY ") && sz)            s.joy = true;
         else if (idIs(id, "RAMP") && sz == 3 + PG) {
             const uint16_t flags = r.u16();
@@ -394,6 +395,7 @@ bool exportTo(const string& src, const string& dst, ExportFmt fmt, string& dropp
     if (s.joy) addDrop(dropped, "joystick");
     if (anyMedia(s)) addDrop(dropped, "mounted media");
     if (s.ay2) addDrop(dropped, "2nd AY");
+    if (s.s256) addDrop(dropped, "Spec256 colours");
     if (s.hidden) addDrop(dropped, "hidden RAM");
     if (s.extra) addDrop(dropped, "Murmuzavr RAM");
     if (isHobbitRomset(rom)) addDrop(dropped, "Hobbit #0F / shadow RAM");

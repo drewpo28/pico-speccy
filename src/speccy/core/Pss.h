@@ -18,6 +18,8 @@
 // PSID (IDE/ATA register file + sector in flight), PSSD (DivMMC / Z-Controller SD SPI
 // machine), PSNS (NeoGS SD interface), PSMD (size + date of every mounted image, so a
 // load can say which media is missing or changed).
+// Spec256 game: PS2S (settings, the planes' registers), PS2P / PS2B / PS2R (planes of a
+// bank, a background, ROM colours); a 4 MB image skips them and says so.
 // Spectrum Next: PSNX (NextReg: registers, paging latches, MMU, config window, clock,
 // divMMC NMI flags), PSNM (Multiface flags), PSNV + PSNA (NEXTVID latches; palettes,
 // sprite attributes / patterns, copper program), PSNI (interrupts + CTC), PSNP (DACs,

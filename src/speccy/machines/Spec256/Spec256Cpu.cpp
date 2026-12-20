@@ -487,6 +487,15 @@ void cpuReset() {
     cfx = bcast(af & 1);
 }
 
+void cpuRegs(uint64_t* v, bool set) {
+    auto io = [&](uint64_t& q) { if (set) q = *v; else *v = q; v++; };
+    for (uint64_t& q : r) io(q);
+    for (uint64_t& q : rx) io(q);
+    for (uint64_t& q : ix) io(q);
+    for (uint64_t& q : iy) io(q);
+    io(cf); io(cfx);
+}
+
 S256_INLINE void before() {
     P.halted = Z80::isHalted();
     P.iff1 = Z80::isIFF1();

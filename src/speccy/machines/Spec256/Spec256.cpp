@@ -15,7 +15,9 @@
 #include "app/Config.h"
 #include "app/Debug.h"
 #include "app/ESPectrum.h"
+#include "app/SnapPack.h"
 #include "speccy/core/MemESP.h"
+#include "speccy/core/PssIo.h"
 #include "speccy/devices/sound/AySound.h"
 #include "speccy/video/Video.h"
 #include "speccy/z80/CPU.h"
@@ -1346,6 +1348,184 @@ bool load(const std::string& path) {
                s.bgNow, bgN, s.bgRuleN, (g_rom[0] != nullptr) + (g_rom[1] != nullptr), s.rules.n,
                s.rules.table[0], s.rules.table[1], s.rules.table[2], g_check ? ", SELF-CHECK" : "");
     return true;
+}
+
+// ── .pss ─────────────────────────────────────────────────────────────────────────────────
+// PS2S: the drawing settings, scene rules, read windows, the planes' registers, the palette.
+// PS2P: u8 bank, its planes. PS2B: u8 number, a background. PS2R: u8 ROM, its colours.
+// The hardware slots are not kept: they are dealt again as colours appear.
+enum { SNAP_VER = 1, SNAP_FIXED = 18 + 16 * 13 + 16 * 3 + 5 + 8 * 6 + CPU_REGS * 8, SNAP_BUF = 4096 };
+enum { SN_DOS = 1, SN_POLY = 2, SN_PAPER0 = 4, SN_HIDE = 8, SN_MONO = 16, SN_HOLES = 32, SN_PAL = 64 };
+static uint32_t romBytes() { return (0x4000u - g_romFrom) * 8; }
+
+#if HOST_BUILD
+// PICOSPECCY_S256HASH=1: a game saved and the same one loaded must give the same line.
+static void snapHash(const char* when) {
+    if (!getenv("PICOSPECCY_S256HASH")) return;
+    uint32_t v = 2166136261u;
+    auto add = [&](const void* p, size_t n) { for (const uint8_t* q = (const uint8_t*)p; p && n--; q++) v = (v ^ *q) * 16777619u; };
+    auto cut = [&]() { const uint32_t x = v; v = 2166136261u; return x; };
+    const State& s = *s_st;
+    for (const uint64_t* p : g_planes) add(p, 16384 * 8);
+    const uint32_t planes = cut();
+    uint64_t regs[CPU_REGS];
+    cpuRegs(regs, false);
+    add(regs, sizeof regs);
+    const uint32_t cpu = cut();
+    for (const uint8_t* p : s.bgs) add(p, BG_SIZE);
+    const uint32_t bgs = cut();
+    for (const uint64_t* p : g_rom) add(p, romBytes());
+    const uint32_t rom = cut();
+    for (int i = 0; i < 256; i++) { const uint32_t c = rgbOf((uint8_t)i); add(&c, 4); }
+    for (const BgPred& q : s.bgPreds) { add(&q.mask, 4); add(&q.want, 4); add(&q.off, 2); add(&q.bank, 1); add(&q.op, 1); add(&q.n, 1); }
+    for (const BgRule& q : s.bgRules) { add(&q.need, 2); add(&q.bg, 1); }
+    add(s.rules.table, 3); add(s.rules.rule, sizeof s.rules.rule);
+    const uint8_t k[] = { s.up, s.down, s.flags, s.dos, s.poly, s.paper0, s.hideSame, s.bgNow, s.bgDefault, s.bgRuleN,
+                          (uint8_t)s.rules.n, s.rules.noIndex, g_monoArith, g_romHoles, g_rules != nullptr, s.bg != nullptr };
+    add(k, sizeof k);
+    Debug::log("[S256H] %s: planes %08X cpu %08X backgrounds %08X rom %08X settings %08X, PC %04X T %u", when, planes, cpu, bgs, rom,
+               cut(), Z80::getRegPC(), (unsigned)CPU::tstates);
+}
+#else
+static void snapHash(const char*) {}
+#endif
+
+static void snapPut(Pss::W& w, uint8_t* buf, const char* id, int no, const void* src, uint32_t n) {
+    w.begin(id); w.u8((uint8_t)no);
+    for (const uint8_t* p = (const uint8_t*)src; n && w.ok; ) {     // by way of SRAM, as readInto
+        const uint32_t k = n < SNAP_BUF ? n : SNAP_BUF;
+        memcpy(buf, p, k);
+        w.raw(buf, k);
+        p += k; n -= k;
+    }
+    w.end();
+}
+
+void snapSave(Pss::W& w) {
+    if (!active || !w.ok) return;
+    uint8_t* const buf = (uint8_t*)Buffer::palloc(SNAP_BUF, Buffer::NEED_POINTER);
+    if (!buf) { w.ok = false; return; }              // a save without the colours would look like a good one
+    const State& s = *s_st;
+    uint8_t planes = 0, roms = 0;
+    uint16_t bgs = 0;
+    for (int i = 0; i < 8; i++) if (g_planes[i]) planes |= 1 << i;
+    for (int i = 0; i < 2; i++) if (g_rom[i]) roms |= 1 << i;
+    for (int i = 0; i < BG_MAX; i++) if (s.bgs[i]) bgs |= 1 << i;
+    uint64_t regs[CPU_REGS];
+    cpuRegs(regs, false);
+
+    SnapOut o(buf);
+    o.u8(SNAP_VER);
+    o.u8((s.dos ? SN_DOS : 0) | (s.poly ? SN_POLY : 0) | (s.paper0 ? SN_PAPER0 : 0) | (s.hideSame ? SN_HIDE : 0) |
+         (g_monoArith ? SN_MONO : 0) | (g_romHoles ? SN_HOLES : 0) | (s.pal ? SN_PAL : 0));
+    o.u8(s.up); o.u8(s.down); o.u8(s.flags);
+    o.u8(s.bgNow); o.u8(s.bgDefault); o.u8(s.bgRuleN);
+    o.u8(planes); o.u8(roms); o.u16(bgs); o.u16(g_romFrom); o.u32(0);
+    for (const BgPred& q : s.bgPreds) { o.u32(q.mask); o.u32(q.want); o.u16(q.off); o.u8(q.bank); o.u8(q.op); o.u8(q.n); }
+    for (const BgRule& q : s.bgRules) { o.u16(q.need); o.u8(q.bg); }
+    o.u8((uint8_t)s.rules.n); o.raw(s.rules.table, 3); o.u8(s.rules.noIndex);
+    for (const auto& q : s.rules.rule) { o.u8(q.lo); o.u8(q.hi); o.u8(q.op); o.u8(q.mask); o.u8(q.neg); o.u8(q.xorv); }
+    for (uint64_t v : regs) o.u64(v);
+    if (s.pal) for (int i = 0; i < 256; i++) o.u32(s.pal[i]);
+    w.begin("PS2S"); w.raw(buf, o.n); w.end();
+
+    for (int i = 0; i < 8; i++) if (g_planes[i]) snapPut(w, buf, "PS2P", i, g_planes[i], 16384 * 8);
+    for (int i = 0; i < BG_MAX; i++) if (s.bgs[i]) snapPut(w, buf, "PS2B", i, s.bgs[i], BG_SIZE);
+    for (int i = 0; i < 2; i++) if (g_rom[i]) snapPut(w, buf, "PS2R", i, g_rom[i], romBytes());
+    Buffer::pfree(buf);
+    snapHash("saved");
+}
+
+// Between the first block and snapLoadEnd. Blocks of one kind come in any order after PS2S.
+struct SnapLoad { uint64_t regs[CPU_REGS]; uint16_t bgs; uint8_t planes, roms; };   // what is still to come
+static SnapLoad* s_snap = nullptr;
+static const char* s_snapErr = nullptr;
+static const char* const ERR_SNAP = "the colours are damaged";
+
+static const char* snapState(Pss::R& r, uint8_t* buf, uint32_t size) {
+    if (s_st || size < SNAP_FIXED || size > SNAP_BUF) return ERR_SNAP;
+    r.raw(buf, size);
+    if (!r.ok) return ERR_READ;
+    SnapIn in(buf, size);
+    if (in.u8() != SNAP_VER) return "the colours need a newer firmware";
+    s_st = (State*)Buffer::palloc(sizeof(State), Buffer::NEED_POINTER);
+    s_snap = (SnapLoad*)Buffer::palloc(sizeof(SnapLoad), Buffer::NEED_POINTER);
+    if (!s_st || !s_snap) return ERR_MEM;
+    memset(s_st, 0, sizeof(State));
+    g_dirty = s_st->dirty;
+    State& s = *s_st;
+    const uint8_t f = in.u8();
+    s.dos = f & SN_DOS; s.poly = f & SN_POLY; s.paper0 = f & SN_PAPER0; s.hideSame = f & SN_HIDE;
+    g_monoArith = f & SN_MONO; g_romHoles = f & SN_HOLES;
+    s.up = in.u8(); s.down = in.u8(); s.flags = in.u8();
+    s.bgNow = in.u8(); s.bgDefault = in.u8(); s.bgRuleN = in.u8();
+    s_snap->planes = in.u8(); s_snap->roms = in.u8(); s_snap->bgs = in.u16(); g_romFrom = in.u16(); in.u32();
+    for (BgPred& q : s.bgPreds) {
+        q.mask = in.u32(); q.want = in.u32(); q.off = in.u16(); q.bank = in.u8(); q.op = in.u8(); q.n = in.u8();
+        if (q.bank > BG_TOP_BANK || q.n > 4 || q.off + q.n > 16384) return ERR_SNAP;
+    }
+    for (BgRule& q : s.bgRules) { q.need = in.u16(); q.bg = in.u8(); }
+    s.rules.n = in.u8(); in.raw(s.rules.table, 3); s.rules.noIndex = in.u8();
+    for (auto& q : s.rules.rule) { q.lo = in.u8(); q.hi = in.u8(); q.op = in.u8(); q.mask = in.u8(); q.neg = in.u8(); q.xorv = in.u8(); }
+    for (uint64_t& v : s_snap->regs) v = in.u64();
+    const uint8_t need = Z80Ops::is48 ? 0x25 : 0xFF;  // the banks the machine can page in
+    if (s.bgRuleN > 16 || s.rules.n > 8 || g_romFrom > 0x4000 || s_snap->roms > 3 || (s_snap->planes & need) != need) return ERR_SNAP;
+    if (f & SN_PAL) {
+        if (!(s.pal = (uint32_t*)psram(1024))) return ERR_MEM;
+        for (int i = 0; i < 256; i++) s.pal[i] = in.u32();
+    }
+    return in.ok ? nullptr : ERR_SNAP;
+}
+
+static const char* snapArea(Pss::R& r, uint8_t* buf, char kind, uint32_t size) {
+    if (!s_st || !s_snap || !size--) return ERR_SNAP;
+    const uint8_t no = r.u8();
+    uint32_t want;
+    if (kind == 'P')      { if (no > 7      || !(s_snap->planes >> no & 1)) return ERR_SNAP; want = 16384 * 8; }
+    else if (kind == 'B') { if (no >= BG_MAX || !(s_snap->bgs >> no & 1))   return ERR_SNAP; want = BG_SIZE; }
+    else                  { if (no > 1      || !(s_snap->roms >> no & 1))   return ERR_SNAP; want = romBytes(); }
+    if (size != want) return ERR_SNAP;
+    uint8_t* p = (uint8_t*)psram(want);
+    if (!p) return ERR_MEM;
+    if (kind == 'P')      { g_planes[no] = (uint64_t*)p;    s_snap->planes &= ~(1 << no); }   // stop() frees them
+    else if (kind == 'B') { s_st->bgs[no] = p;              s_snap->bgs &= ~(1 << no); }
+    else                  { g_rom[no] = (const uint64_t*)p; s_snap->roms &= ~(1 << no); }
+    while (want && r.ok) {
+        const uint32_t k = want < SNAP_BUF ? want : SNAP_BUF;
+        r.raw(buf, k);
+        memcpy(p, buf, k);
+        p += k; want -= k;
+    }
+    return r.ok ? nullptr : ERR_READ;
+}
+
+void snapLoad(Pss::R& r, const char id[4], uint32_t size) {
+    if (s_snapErr) return;                           // the first failure is the one to report
+    uint8_t* const buf = (uint8_t*)Buffer::palloc(SNAP_BUF, Buffer::NEED_POINTER);
+    s_snapErr = !buf ? ERR_MEM : id[3] == 'S' ? snapState(r, buf, size) : snapArea(r, buf, id[3], size);
+    if (buf) Buffer::pfree(buf);
+}
+
+const char* snapLoadEnd() {
+    const char* err = s_snapErr;
+    if (!err && (!s_st || !s_snap || s_snap->planes || s_snap->bgs || s_snap->roms)) err = ERR_SNAP;
+    if (!err) {
+        State& s = *s_st;
+        s.bg = s.bgNow < BG_MAX ? s.bgs[s.bgNow] : nullptr;
+        g_rules = s.rules.n || s.rules.table[0] ? &s.rules : nullptr;
+        cpuRegs(s_snap->regs, true);
+#if HOST_BUILD
+        g_check = getenv("PICOSPECCY_S256CHECK") != nullptr;   // of use if the save was made under it too
+#endif
+        repaintAll();
+        hotLoad();
+        active = true;
+        snapHash("loaded");
+    }
+    if (s_snap) Buffer::pfree(s_snap);
+    s_snap = nullptr; s_snapErr = nullptr;
+    if (err) stop();                                 // the game goes on in its ZX colours
+    return err;
 }
 
 } // namespace Spec256

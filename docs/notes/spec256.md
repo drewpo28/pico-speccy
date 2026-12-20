@@ -103,6 +103,16 @@ gets its read windows; the converter misses them). A 48K state may hold bank 7 a
 F1 in the file browser (`Spec256::describe`, hw-confirmed 2026-12-20): format, registers, drawing, backgrounds and rules, ROM font, read windows;
 for a `.SNA` with a `.GFX` the same lines after its own.
 
+**Snapshots (`.pss`, hw-confirmed by the owner 2026-12-20, `debug/UVp2w-spec256k-1.1.7.elf`).** Before this a save was silently a plain ZX one. Now `Spec256::snapSave / snapLoad /
+snapLoadEnd` add the colours to the file: `PS2S` (drawing settings, scene rules, read windows, the planes' 22 registers, palette),
+`PS2P` (planes of a bank, 128 KB), `PS2B` (a background), `PS2R` (ROM colours). Self-contained on purpose: a game opened from a ZIP or the
+catalog runs from `/tmp`, so its own file cannot be relied on. The file grows by 0.4 MB (48K) / 1 MB (128K) plus 48 KB a background. Palette slots are not
+kept, they are dealt again. Damaged colours, no memory or a 4 MB image: the game loads in ZX colours and the message says why. Conversion to
+`.sna` / `.z80` / `.szx` names "Spec256 colours" among what is dropped. `g_romFrom` is 4000 when a game has no ROM colours.
+Check: `PICOSPECCY_S256HASH=1`, the lines `[S256H] saved:` and `loaded:` must be equal. Done for nine games (MiSTer, Karabas 48K / 128K, SNA + GFX,
+`.ezx`), loaded in the same run and after a restart with the game's file deleted; the self-check stays at 0 bad after a load; a file with
+one bank of planes missing falls back to ZX colours. Cost: `.data` 0, `.bss` +8 B on 16 MB images.
+
 **Not done:** RUL1 master opcodes (Sabre Wulf, for "Colours: Original" only), ZX-Poly modes, RUL1 flags 2-5. The log line
 `[S256] not done` says which of these a game asks for.
 

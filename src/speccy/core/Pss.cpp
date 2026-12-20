@@ -47,6 +47,7 @@
 #include "speccy/machines/Alf.h"
 #include "speccy/machines/Quorum.h"
 #include "speccy/machines/Hobbit.h"
+#include "speccy/machines/Spec256/Spec256.h"
 #include "speccy/machines/Plus3/Plus3Fdc.h"
 #include "speccy/machines/Next/NextReg.h"
 #include "speccy/machines/Next/NextVideo.h"
@@ -557,6 +558,8 @@ bool save(const string& path, const string& name) {
         }
     }
 
+    if (Spec256::active) Spec256::snapSave(w);   // the planes: 384 KB on a 48K, 1 MB on a 128K
+
     if (GS::enabled && w.ok) GS::snapSave(w);   // freezes the card on core1 while it writes
 
     if (w.ok) w.ok = (f_sync(f) == FR_OK);
@@ -704,7 +707,7 @@ bool describe(const string& path, string& info, int& lines) {
     uint8_t z[37] = {}; bool haveZ = false;
     uint32_t pages = 0, stored = 0, fills = 0;
     uint8_t gsMode = 0; uint32_t gsSize = 0;
-    bool ay2 = false, ulap = false, covx = false, scld = false, dmmc = false, cache = false;
+    bool ay2 = false, ulap = false, covx = false, scld = false, dmmc = false, cache = false, s256 = false;
     while (r.ok && r.next(id, sz, at)) {
         if (idIs(id, "NAME") && sz == NAME_LEN) {
             char nb[NAME_LEN]; r.raw(nb, NAME_LEN); nb[NAME_LEN - 1] = 0; name = nb;
@@ -723,6 +726,7 @@ bool describe(const string& path, string& info, int& lines) {
         else if (idIs(id, "SCLD"))                scld = true;
         else if (idIs(id, "DMMC"))                dmmc = true;
         else if (idIs(id, "PSCH"))                cache = true;
+        else if (idIs(id, "PS2S"))                s256 = true;
         else if (idIs(id, "PSGS") && sz >= 6)   { r.u8(); gsMode = r.u8(); gsSize = r.u32(); }
         if (f_lseek(f, at + sz) != FR_OK) break;
     }
@@ -781,6 +785,7 @@ bool describe(const string& path, string& info, int& lines) {
     }
     add("Sound: " + snd);
     string ext;
+    if (s256)  ext += "Spec256 colours ";
     if (ulap)  ext += "ULA+ ";
     if (scld)  ext += "Timex ";
     if (dmmc)  ext += "DivMMC ";
@@ -1346,6 +1351,7 @@ bool load(const string& path) {
     auto& nxd = rc.nxd; uint32_t nxdSize = 0;
     uint8_t nxmf = 0; bool haveNxMf = false;
     uint16_t nxPages = 0;
+    bool haveS256 = false;     // a Spec256 game: the colours
     if (nxOn) { NEXTVID::snapLoadBegin(); MemESP::nextHotFlush(); }
 
     while (r.ok && r.next(id, sz, at)) {
@@ -1447,6 +1453,7 @@ bool load(const string& path) {
             uint8_t* p = nxPage(r.u16(), true);
             if (p && r.ok) { readBounced(r, p, NX_PAGE); if (r.ok) nxPages++; }
         }
+        else if (!memcmp(id, "PS2", 3))        { haveS256 = true; Spec256::snapLoad(r, id, sz); }
         else if (idIs(id, "PSGS"))             GS::snapLoadState(r, sz);
         else if (idIs(id, "PSGP") || idIs(id, "PSGF")) GS::snapLoadPage(r, id, sz);
         else if (idIs(id, "PSEF") && sz == 2048 && Atm::evo && EvoBase::font) r.raw(EvoBase::font, 2048);
@@ -1478,6 +1485,8 @@ bool load(const string& path) {
     if (!haveZ80 || !havePT || ptSize < 16 || (!fileSparse && loadedPages < pagesRequired(np)) ||
         (nxOn && (nxPages != NX_SNAP_PAGES || !nxrSize))) {
         if (ftOn) Ft812::snapLoadEnd();   // a reset chip, but the renderer un-parked
+        if (haveS256) Spec256::snapLoadEnd();
+        Spec256::stop();
         free(psfm);
         loadFail("PSS: damaged file (missing state)");
         return false;
@@ -1665,6 +1674,8 @@ bool load(const string& path) {
     if (tpSize && !Tape::snapLoad(tp, tpSize) && Tape::tapeFileType != TAPE_FTYPE_EMPTY)
         problems.push_back("Tape: " + baseName(Config::tape_file) + " - position lost (file changed)");
     mediaReport(lines, prints, problems);
+    if (haveS256)
+        if (const char* why = Spec256::snapLoadEnd()) problems.push_back(string("Spec256: ") + why);
     if (!problems.empty()) {
         string msg;
         for (const string& p : problems) {

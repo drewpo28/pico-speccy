@@ -23,6 +23,8 @@
 #define FLASH_16MB 0
 #endif
 
+namespace Pss { struct W; struct R; }
+
 namespace Spec256 {
 
 #if FLASH_16MB
@@ -32,6 +34,12 @@ bool load(const std::string& path);       // a .256, a .SNA with colours or an .
 bool hasColours(const std::string& path); // NAME.GFX lies beside NAME.SNA
 void describe(const std::string& path, std::string& info, int& lines);   // F1 in the file browser
 void stop();                              // ESPectrum::reset: planes freed, plain ZX again
+
+// .pss: the colours of a running game (blocks PS2S, PS2P, PS2B, PS2R), self-contained - the game's
+// own file is not needed to load them.
+void snapSave(Pss::W& w);
+void snapLoad(Pss::R& r, const char id[4], uint32_t size);   // one block; after resetForLoad
+const char* snapLoadEnd();                // after the master's registers; what went wrong, nullptr = running
 
 // The instructions of one frame, master and planes (CPU::loopSpec256). A pointer: the code is
 // copied to SRAM for the time a game runs (Spec256Int.h, S256_HOT).
@@ -48,6 +56,9 @@ inline bool load(const std::string&) { return false; }
 inline bool hasColours(const std::string&) { return false; }
 inline void describe(const std::string&, std::string&, int&) {}
 inline void stop() {}
+inline void snapSave(Pss::W&) {}
+inline void snapLoad(Pss::R&, const char*, uint32_t) {}
+inline const char* snapLoadEnd() { return "colours need a 16 MB image"; }
 inline void frame() {}
 inline void frameEnd() {}
 inline void renderLine(uint32_t*, uint32_t) {}
