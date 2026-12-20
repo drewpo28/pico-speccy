@@ -560,6 +560,7 @@ void __time_critical_func() dma_handler_VGA() {
         const uint8_t *in = getLineBuffer(fy);
         if (!in) { dma_channel_set_read_addr(dma_chan_ctrl, &lines_pattern[0], false); return; }
         in += vga_big_fbx;
+        if (vga_lpal_on && profi_ds80_active) vga_lpal_row(fy);   // DS80 row palette, as below
         void *pal_b;
         const vga_flat_pair_t *p  = (const vga_flat_pair_t *)vga_row_tables(screen_line & 1, &pal_b);
         const vga_flat_pair_t *pb = (const vga_flat_pair_t *)pal_b;
@@ -1387,7 +1388,7 @@ bool vga_lpal_enable(bool on, const uint16_t *rows, const uint8_t *cnt, int nrow
     }
     if (vga_lpal_on) return true;
     if (!profi_ds80_active || !vga_lp_pair_lut || !rows || !cnt || nrows <= 0
-        || !palette_vga_ds80 || vga_crt_level || vga_crt_phaseb || vga_big_scale)
+        || !palette_vga_ds80 || vga_crt_level || vga_crt_phaseb)
         return false;
     extern void* tryMalloc(size_t n);
     vga_lp_state_t *st = (vga_lp_state_t *)tryMalloc(sizeof *st);

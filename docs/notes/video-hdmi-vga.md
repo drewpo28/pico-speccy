@@ -1679,6 +1679,25 @@ The grey slot (244) is the same on both pages and outside pair_lut.
   so the ISR runs one line later than the first cut assumed. The data DMA is only a few
   bytes ahead of the pins, so its read address is a fair "what is on screen now".
 
+### DS80 row palette in the big modes (2026-12-20, `debug/UVp2w-lpalbig-1.1.7`, build 18:31:09)
+
+hw: x4 confirmed by the owner 2026-12-20 (output not stated); x2, x3 and the other outputs NOT hw-tested.
+
+The Palette Test fell back to two colours a frame in x2 / x3 / x4: all three drivers refused.
+- **HSTX, VGA: every big mode.** The pair table is read when a row is rendered, so the big
+  branch calls `hdmi_lpal_row_x(y)` / `vga_lpal_row(fy)` before its render.
+- **HDMI PIO: x4 and x2-pad.** `hdmi_lpal_line` has one schedule now: q = line - 2 (line - 1
+  with scanlines) is the active line whose row plays on line+1, row = vm[q] or q >> 1; the
+  page word comes from it, and the set is written when that row is new. The first shown row
+  also takes the entries of the rows cut off above it (v_offset). A model of the buffer /
+  page / set order (x4, x2, pairs, scanlines, odd and even v_total) had no race and no wrong row.
+- **HDMI PIO x3 (800x600 x3, 1024x768 x3, 1280x720, 1440x576) still refuses**: its 16 KB block
+  holds one palette set, the upper half is control slots, and the 20-word converter has no
+  page bit. Needs a second 8 KB set and a converter change.
+- CRT mask still refuses everywhere.
+- Three separate branches cost +116 B and moved the Z80 registers over 0x20040000; the one
+  formula is +4 B.
+
 ### DS80 pads striped after a hot key: clearDS80Padding (hw-confirmed 2026-12-15 by the owner, `debug/UVp2w-ds80pad-1.1.6`, linked 17:19)
 
 Owner video `debug/2026-12-15 16-50-58.mp4` (Palette Test, 720x576): each F9/F10 press

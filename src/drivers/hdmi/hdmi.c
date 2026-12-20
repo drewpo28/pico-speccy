@@ -1503,6 +1503,7 @@ static void __scratch_x("hdmi_driver") dma_handler_HDMI_body() {
 #endif
 #if HDMI_EXPANDER
         if (hdmi_big_scale) {
+            if (hdmi_lpal_on && y >= 0 && y < graphics_buffer_height) hdmi_lpal_row_x(y);
             tl_n = hdmi_big_line(wbuf, (y >= 0 && y < graphics_buffer_height) ? getLineBuffer(y) : NULL,
                                  (au_ok_now && au_video_guards) ? 1 : 0, &tl_chars);
             px_done = true;
@@ -3169,7 +3170,7 @@ void hdmi_set_profi_ds80_mode(bool active,
 // 2k+3, so the even ISR at line 2k switches X to row k-1 (starting now) and fills
 // set k & 1, which nothing shows until line 2k+2: race-free, and the even ISRs did
 // no work before. Sync, porch and island slots are in the control page, out of both sets.
-// Off: the CRT grille (pages differ), x3/x4/x2-pad modes, line maps. Scanlines: the
+// Off: the CRT grille (pages differ), the x3 modes (their own block, one set). Scanlines: the
 // sets are written by the odd ISRs instead (hdmi_lpal_line).
 // ============================================================
 #if !HDMI_EXPANDER
@@ -3256,8 +3257,9 @@ static void __not_in_flash_func(hdmi_lp_cell)(hdmi_lp_state_t *st, int s, int c,
 // From the line ISR (main RAM: SCRATCH_X is full), every line while the row palette runs.
 static void __attribute__((noinline)) __not_in_flash_func(hdmi_lpal_line)(uint line) {
     hdmi_lp_state_t *st = hdmi_lp;
-    if (!st || hdmi_vmap_cur) return;
+    if (!st) return;
     const struct video_mode_t *m = &hdmi_isr_mode;
+    const uint16_t *vm = hdmi_vmap_cur;
     // Row r is rendered by the odd ISR 2r+1 and PLAYS on lines 2r+3 and 2r+4 (the
     // render ISR reprograms the ctrl channel for line+1 with the buffer of the row
     // BEFORE, then renders into the other one; hw 2026-11-26: the first cut assumed
@@ -3276,19 +3278,17 @@ static void __attribute__((noinline)) __not_in_flash_func(hdmi_lpal_line)(uint l
     // set, so nothing on screen reads it. The first cut kept the pair formula here
     // and every row showed the row above's palette (owner: stripes out of step).
     // Set s is the block's page s (hdmi_lp_cell): `in null, 1` reads page 0, `in y, 1` page 1.
-    if (hdmi_scanlines) {
-        if (line >= 1 && line < (uint)m->v_active + 1)
-            hdmi_lp_instr = (((line - 1) >> 1) & 1) ? HDMI_CV_IN_Y1 : HDMI_CV_IN_NULL1;
-    } else if (line >= 2 && line < (uint)m->v_active + 2)
-        hdmi_lp_instr = (((line - 2) >> 1) & 1) ? HDMI_CV_IN_Y1 : HDMI_CV_IN_NULL1;
-    uint k;
-    if (hdmi_scanlines) {
-        if (!(line & 1)) return;
-        k = line >> 1;
-    } else {
-        if ((line & 1) || line < 2) return;
-        k = (line >> 1) - 1;
-    }
+    // Line map (x4 / x2-pad modes, a row on `scale` >= 2 lines; never with scanlines):
+    // the same schedule with vm[q] for q >> 1. ISR L renders row vm[L-1] if it is new,
+    // that buffer plays from line L+2 on: so the page of line L+1 is row vm[L-2], and
+    // the ISR after a render writes that row's set (the row before it is playing from
+    // the other set, the one before that has ended). 0x7FFF = background rows.
+    // All three in one: q = the active line whose row plays on line+1.
+    const uint q = line - (hdmi_scanlines ? 1u : 2u);
+    if (q >= (uint)m->v_active) return;      // before the first one (wraps) or past the last
+    const uint k = vm ? vm[q] : q >> 1;
+    hdmi_lp_instr = (k & 1) ? HDMI_CV_IN_Y1 : HDMI_CV_IN_NULL1;
+    if (q && (vm ? vm[q - 1] : (q - 1) >> 1) == k) return;   // its set is written already
     const uint rows = (uint)m->v_active >> 1;
     if (k >= rows) return;
     const uint32_t t0 = time_us_32();
@@ -3299,11 +3299,12 @@ static void __attribute__((noinline)) __not_in_flash_func(hdmi_lpal_line)(uint l
     const int y = (int)k + m->v_offset;
     const uint16_t *tab = hdmi_lp_rows;
     const uint8_t *cnt = hdmi_lp_cnt;
-    if (tab && cnt && y >= 0 && y < hdmi_lp_n) {
-        int n = cnt[y];
+    // The first shown row takes the entries of the rows cut off above it as well.
+    if (tab && cnt && y < hdmi_lp_n) for (int r = k ? y : 0; r <= y; r++) {
+        int n = cnt[r];
         if (n > LPAL_K) n = LPAL_K;
         for (int j = 0; j < n; j++) {
-            const uint16_t e = tab[y * LPAL_K + j];
+            const uint16_t e = tab[r * LPAL_K + j];
             st->run[(e >> 9) & 15] = (hdmi_lp_lv((e >> 3) & 7) << 16)
                                    | (hdmi_lp_lv((e >> 6) & 7) << 8) | hdmi_lp_lv(e & 7);
         }
@@ -3315,7 +3316,8 @@ static void __attribute__((noinline)) __not_in_flash_func(hdmi_lpal_line)(uint l
     const int s = (int)(k & 1);
     for (int c = 0; c < 16; c++)
         if (st->run[c] != st->rgb[s][c]) {
-            if (time_us_32() - t0 > 18) { hdmi_lp_late_ct++; break; }
+            // (14 under a line map: the 1024x768 lines are 21 us)
+            if (time_us_32() - t0 > (vm ? 14u : 18u)) { hdmi_lp_late_ct++; break; }
             hdmi_lp_cell(st, s, c, st->run[c]);
         }
 }
@@ -3339,7 +3341,7 @@ bool hdmi_lpal_enable(bool on, const uint16_t *rows, const uint8_t *cnt, int nro
     const struct video_mode_t *m = &hdmi_isr_mode;
     if (!profi_ds80_active || !hdmi_lp_pair_lut || !rows || !cnt || nrows <= 0
         || hdmi_conv_prog != &pio_program_conv_addr_HDMI || hdmi_x3_on
-        || m->x3 || m->x4_offset || m->x2_pad || hdmi_crt_level || !hdmi_cv_ok)
+        || m->x3 || hdmi_crt_level || !hdmi_cv_ok)
         return false;
     extern void* tryMalloc(size_t n);
     hdmi_lp_state_t *st = (hdmi_lp_state_t *)tryMalloc(sizeof *st);
@@ -3405,7 +3407,7 @@ void hdmi_lpal_base(const uint32_t *pal) {
 // itself, so the VGA scheme applies: no second set, no page switch, no encoding —
 // before fb row y is rendered its entries go into a running palette and the changed
 // cells' words are rewritten in place (hdmi_write_pair's expander form: level888).
-// Off: CRT mask (the pages differ), the big modes.
+// Off: CRT mask (the pages differ).
 typedef struct {
     uint16_t owner[256];      // (ink << 4) | paper that wrote the slot, 0xFFFF = none
     uint32_t cur[16];         // the colours the pages hold
@@ -3492,7 +3494,7 @@ bool hdmi_lpal_enable(bool on, const uint16_t *rows, const uint8_t *cnt, int nro
     }
     if (hdmi_lpal_on) return true;
     if (!profi_ds80_active || !hdmi_lp_pair_lut || !rows || !cnt || nrows <= 0
-        || hdmi_crt_level || hdmi_big_scale)
+        || hdmi_crt_level)
         return false;
     extern void* tryMalloc(size_t n);
     hdmi_lp_state_t *st = (hdmi_lp_state_t *)tryMalloc(sizeof *st);
