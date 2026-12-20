@@ -45,6 +45,13 @@ SECTIONS
          * rest of the object in SRAM: it is a named section, so the object-wide
          * RAM rule below never sees it. */
         *(.z80cold .z80cold.*)
+        /* Spec256's hot code: one run, copied to an SRAM heap block while a .256 game
+         * runs (Spec256.cpp hotLoad). */
+        . = ALIGN(8);
+        __s256hot_start = .;
+        *(.s256hot)
+        . = ALIGN(4);
+        __s256hot_end = .;
         *(EXCLUDE_FILE(*libgcc.a: *libc.a:*lib_a-mem*.o *libm.a: *FtInflate.c.o* @PSRAMROM_CODE_EXCLUDE@ @Z80_CORE_TEXT_EXCLUDE@) .text*)
         *(.fini)
         *crtbegin.o(.ctors)

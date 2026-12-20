@@ -8,6 +8,7 @@
 #if FLASH_16MB
 #include "Spec256Int.h"
 #include "speccy/z80/z80.h"
+#include "speccy/z80/CPU.h"
 #include "speccy/core/MemESP.h"
 #include "app/Debug.h"
 #include <string.h>
@@ -36,25 +37,25 @@ static struct {
     uint8_t op[8];
 } P;                                      // the master before the instruction
 
-static inline uint64_t add8(uint64_t a, uint64_t b, uint64_t cin, uint64_t& cout) {
+S256_INLINE uint64_t add8(uint64_t a, uint64_t b, uint64_t cin, uint64_t& cout) {
     const uint64_t s = ((a & L7F) + (b & L7F) + cin) ^ ((a ^ b) & L80);
     cout = (((a & b) | ((a | b) & ~s)) >> 7) & L01;
     return s;
 }
-static inline uint64_t sub8(uint64_t a, uint64_t b, uint64_t bin, uint64_t& bout) {
+S256_INLINE uint64_t sub8(uint64_t a, uint64_t b, uint64_t bin, uint64_t& bout) {
     uint64_t c;
     const uint64_t s = add8(a, ~b, bin ^ L01, c);
     bout = c ^ L01;
     return s;
 }
 
-static inline uint64_t* cell(uint16_t a) {
+S256_INLINE uint64_t* cell(uint16_t a) {
     const uint8_t bank = a < 0x8000 ? 5 : a < 0xC000 ? 2 : P.bank;
     return g_planes[bank] ? g_planes[bank] + (a & 0x3FFF) : nullptr;
 }
 // A read inside a game's windows (MiSTer spec256_core.vhd, rule_hit / addr_diverge): the first
 // rule that hits wins; every plane reads at its own address unless one of them is in the ROM.
-static __attribute__((noinline)) uint64_t rdRuled(uint16_t a, const uint64_t* pair, int d) {
+S256_HOT static __attribute__((noinline)) uint64_t rdRuled(uint16_t a, const uint64_t* pair, int d) {
     const uint8_t* o = P.op;                          // the last opcode byte fetched in an M1 cycle
     while (o < P.op + 4 && (*o == 0xDD || *o == 0xFD)) o++;
     const uint8_t op = (*o == 0xED || (*o == 0xCB && o == P.op)) ? o[1] : *o, page = a >> 8;
@@ -77,12 +78,12 @@ static __attribute__((noinline)) uint64_t rdRuled(uint16_t a, const uint64_t* pa
     return v;
 }
 // `pair` = the planes' register pair the address came from ([0] high, [1] low), d = the IX / IY offset.
-static uint64_t rd(uint16_t a, const uint64_t* pair = nullptr, int d = 0) {
+S256_HOT static uint64_t rd(uint16_t a, const uint64_t* pair = nullptr, int d = 0) {
     if (g_rules && a >= 0x4000) return rdRuled(a, pair, d);
     if (a >= 0x4000) if (const uint64_t* p = cell(a)) return *p;
     return bcast(MemESP::readbyte(a));    // ROM has no colour here
 }
-static void wr(uint16_t a, uint64_t v) {
+S256_HOT static void wr(uint16_t a, uint64_t v) {
     if (a < 0x4000) return;
     const uint8_t bank = a < 0x8000 ? 5 : a < 0xC000 ? 2 : P.bank;
     uint64_t* const pl = g_planes[bank];
@@ -91,18 +92,18 @@ static void wr(uint16_t a, uint64_t v) {
     pl[off] = v;
     if (off < 0x1B00 && (bank | 2) == 7) markScreen(off);
 }
-static inline void push16(uint16_t v) {
+S256_INLINE void push16(uint16_t v) {
     wr((uint16_t)(P.sp - 1), bcast(v >> 8));
     wr((uint16_t)(P.sp - 2), bcast((uint8_t)v));
 }
 
-static inline void step16(uint64_t& hi, uint64_t& lo, int d) {
+S256_INLINE void step16(uint64_t& hi, uint64_t& lo, int d) {
     uint64_t c;
     if (d > 0) { lo = add8(lo, L01, 0, c); hi = add8(hi, 0, c, c); }
     else       { lo = sub8(lo, L01, 0, c); hi = sub8(hi, 0, c, c); }
 }
 
-static void alu(unsigned y, uint64_t v) {
+S256_HOT static void alu(unsigned y, uint64_t v) {
     uint64_t c;
     switch (y) {
         case 0: r[A] = add8(r[A], v, 0, cf); break;
@@ -117,7 +118,7 @@ static void alu(unsigned y, uint64_t v) {
 }
 
 // RLC RRC RL RR SLA SRA SLL SRL
-static uint64_t shift(unsigned y, uint64_t v) {
+S256_HOT static uint64_t shift(unsigned y, uint64_t v) {
     const uint64_t top = (v >> 7) & L01, low = v & L01, in = cf;
     const uint64_t left = (v << 1) & LFE, right = (v >> 1) & L7F;
     switch (y) {
@@ -132,7 +133,7 @@ static uint64_t shift(unsigned y, uint64_t v) {
     }
 }
 // CB xx on a value; false = BIT, nothing to store
-static bool cbOp(uint8_t op, uint64_t& v) {
+S256_HOT static bool cbOp(uint8_t op, uint64_t& v) {
     const unsigned y = (op >> 3) & 7;
     switch (op >> 6) {
         case 0: v = shift(y, v); return true;
@@ -142,7 +143,7 @@ static bool cbOp(uint8_t op, uint64_t& v) {
     }
 }
 
-static void daa() {
+S256_HOT static void daa() {
     const bool n = P.f & 0x02, h = P.f & 0x10;
     uint64_t a = 0, c = 0;
     for (int i = 0; i < 64; i += 8) {
@@ -156,7 +157,7 @@ static void daa() {
     r[A] = a; cf = c;
 }
 
-static uint8_t masterReg(unsigned y) {
+S256_HOT static uint8_t masterReg(unsigned y) {
     switch (y) {
         case B: return Z80::getRegBC() >> 8;
         case C: return (uint8_t)Z80::getRegBC();
@@ -168,7 +169,7 @@ static uint8_t masterReg(unsigned y) {
     }
 }
 
-static void edOp(uint8_t op, const uint8_t* ip) {
+S256_HOT static void edOp(uint8_t op, const uint8_t* ip) {
     const unsigned y = (op >> 3) & 7, z = op & 7, p = y >> 1;
     const uint16_t nn = ip[0] | (ip[1] << 8);
     if ((op >> 6) == 2 && y >= 4 && z < 4) {          // block operations, one turn a call
@@ -229,7 +230,7 @@ static void edOp(uint8_t op, const uint8_t* ip) {
 
 // The opcodes after which a mono-arithmetic game takes the master's A (MiSTer writes_acc /
 // writes_acc_ed). AND / XOR / OR with a register are not among them: they move pixels.
-static bool writesAcc(uint8_t op) {
+S256_HOT static bool writesAcc(uint8_t op) {
     if (op >= 0x80 && op <= 0x9F) return true;
     switch (op) {
         case 0xC6: case 0xCE: case 0xD6: case 0xDE: case 0xE6: case 0xEE: case 0xF6:
@@ -237,11 +238,11 @@ static bool writesAcc(uint8_t op) {
     }
     return false;
 }
-static bool writesAccEd(uint8_t op) {
+S256_HOT static bool writesAccEd(uint8_t op) {
     return (op & 0xC7) == 0x44 || op == 0x57 || op == 0x5F || op == 0x78;
 }
 
-static void exec(uint16_t spAfter) {
+S256_HOT static void exec(uint16_t spAfter) {
     const uint8_t* ip = P.op;
     uint8_t op = *ip++;
     const uint64_t* idx = nullptr;                    // IX / IY in place of HL
@@ -253,9 +254,9 @@ static void exec(uint16_t spAfter) {
         op = *ip++;
     }
     uint64_t* const HL = idx ? const_cast<uint64_t*>(idx) : &r[H];     // [0] high, [1] low
-    auto reg = [&](unsigned n) -> uint64_t& { return (n == H || n == L) ? HL[n - H] : r[n]; };
-    auto mem = [&]() -> uint16_t { return idx ? (uint16_t)(idxM + (int8_t)*ip++) : P.hl; };
-    auto rdm = [&](uint16_t a) { return rd(a, HL, (int8_t)(a - (idx ? idxM : P.hl))); };
+    auto reg = [&](unsigned n) __attribute__((always_inline)) -> uint64_t& { return (n == H || n == L) ? HL[n - H] : r[n]; };
+    auto mem = [&]() __attribute__((always_inline)) -> uint16_t { return idx ? (uint16_t)(idxM + (int8_t)*ip++) : P.hl; };
+    auto rdm = [&](uint16_t a) __attribute__((always_inline)) { return rd(a, HL, (int8_t)(a - (idx ? idxM : P.hl))); };
 
     if (op == 0xCB) {
         const uint16_t a = mem();
@@ -469,7 +470,7 @@ void cpuReset() {
     cfx = bcast(af & 1);
 }
 
-void before() {
+S256_INLINE void before() {
     P.halted = Z80::isHalted();
     P.iff1 = Z80::isIFF1();
     P.sp = Z80::getRegSP();
@@ -493,7 +494,7 @@ void before() {
         for (int i = 4; i < 7; i++) P.op[i] = MemESP::readbyte((uint16_t)(P.pc + i));
 }
 
-void after() {
+S256_INLINE void after() {
     // The only way IFF1 drops by itself is an accepted interrupt (checkINT at the end of
     // execute()): it pushed the PC after this instruction.
     const uint16_t sp = Z80::getRegSP();
@@ -506,6 +507,14 @@ void after() {
 #if HOST_BUILD
     if (g_check) checkRegs();
 #endif
+}
+
+S256_HOT void frameHot() {
+    while (CPU::tstates < CPU::statesInFrame) {
+        before();
+        do { Z80::execute(); } while (!Z80::atInstrBoundary());
+        after();
+    }
 }
 
 } // namespace Spec256

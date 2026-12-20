@@ -47,9 +47,11 @@ set_source_files_properties(src/speccy/devices/sound/midi_wt.c PROPERTIES
 set_source_files_properties(src/speccy/video/Video.cpp PROPERTIES
     COMPILE_FLAGS "-O3 -funroll-loops")
 # Spec256: the plane executor runs after every guest instruction, the cell painter per pixel;
-# at -Os add8 / cell / plainSlot stayed calls into flash.
+# at -Os add8 / cell / plainSlot stayed calls into flash. -mlong-calls: their .s256hot section
+# runs from a heap copy (Spec256Int.h), so nothing in it may branch out relatively; a table of
+# absolute case labels would lead back into flash (tools/check_s256hot.sh).
 set_source_files_properties(src/speccy/machines/Spec256/Spec256Cpu.cpp src/speccy/machines/Spec256/Spec256.cpp PROPERTIES
-    COMPILE_FLAGS "-O2")
+    COMPILE_FLAGS "-O2 -mlong-calls -fno-jump-tables")
 # Clash fix (Declash): frameEnd once a frame and line() per paper line, both flash-
 # resident. At -Os bmpAt/fgAt/bits32 stayed out-of-line calls in every inner loop
 # (2026-12-02, declash6 -> 15 FPS in Manic Miner with the sprite-shape search).

@@ -6,6 +6,9 @@
 #include <string.h>
 #include <stdlib.h>
 #include "pico/time.h"
+#if !HOST_BUILD
+#include "hardware/sync.h"
+#endif
 #include "fatfs/ff.h"
 #include "app/Buffer.h"
 #include "app/Config.h"
@@ -104,8 +107,8 @@ static __attribute__((noinline)) uint8_t mixedNew(uint8_t i, uint8_t ink) {
     return s_st->mixed[ink][i] = slotFor((((p >> 16) + r) / 2) << 16 |
                                          (((p >> 8 & 255) + g) / 2) << 8 | ((p & 255) + b) / 2);
 }
-static inline uint8_t plainSlot(uint8_t i) { const uint8_t s = s_st->plain[i]; return s ? s : plainNew(i); }
-static inline uint8_t mixedSlot(uint8_t i, uint8_t ink) {
+S256_INLINE uint8_t plainSlot(uint8_t i) { const uint8_t s = s_st->plain[i]; return s ? s : plainNew(i); }
+S256_INLINE uint8_t mixedSlot(uint8_t i, uint8_t ink) {
     const uint8_t s = s_st->mixed[ink][i];
     return s ? s : mixedNew(i, ink);
 }
@@ -116,7 +119,7 @@ void paletteLost() {
 }
 
 // Eight plane bytes -> byte b of the result = the colour index of the pixel in bit b.
-static inline uint64_t transpose(uint64_t x) {
+S256_INLINE uint64_t transpose(uint64_t x) {
     uint64_t t = (x ^ (x >> 7)) & 0x00AA00AA00AA00AAull;  x ^= t ^ (t << 7);
     t = (x ^ (x >> 14)) & 0x0000CCCC0000CCCCull;          x ^= t ^ (t << 14);
     t = (x ^ (x >> 28)) & 0x00000000F0F0F0F0ull;          return x ^ t ^ (t << 28);
@@ -124,12 +127,12 @@ static inline uint64_t transpose(uint64_t x) {
 
 void repaintAll() { if (s_st) memset(s_st->dirty, 0xFF, sizeof s_st->dirty); }
 
-static inline uint64_t zeroBytes(uint64_t v) {       // 0x80 in some byte = a zero byte is there
+S256_INLINE uint64_t zeroBytes(uint64_t v) {       // 0x80 in some byte = a zero byte is there
     return (v - 0x0101010101010101ull) & ~v & 0x8080808080808080ull;
 }
 
 // The cells in `cells` of one paper line.
-static void renderCells(uint32_t* dst, uint32_t line, uint32_t cells) {
+S256_HOT static void renderCells(uint32_t* dst, uint32_t line, uint32_t cells) {
     const State& s = *s_st;
     const uint64_t* pl = g_planes[MemESP::videoLatch ? 7 : 5] + VIDEO::offBmp[line];
     const uint8_t* bm = VIDEO::grmem + VIDEO::offBmp[line];
@@ -175,7 +178,7 @@ static void renderCells(uint32_t* dst, uint32_t line, uint32_t cells) {
 // reads of planes and background (2026-12-19). The framebuffer keeps the rest, and what others
 // do to it (menu, banners, a mode change) is healed by a repaint: after a frame we were not
 // armed for, after a pause, and 1 line in 16 every frame whatever happens.
-void renderLine(uint32_t* dst, uint32_t line) {
+S256_HOT void renderLineHot(uint32_t* dst, uint32_t line) {
     State& s = *s_st;
     const uint8_t latch = MemESP::videoLatch ? 7 : 5;
     if (!g_planes[latch]) return;
@@ -211,8 +214,38 @@ void renderLine(uint32_t* dst, uint32_t line) {
     if (cells) renderCells(dst, line, cells);
 }
 
+// The hot section in SRAM. Too little heap = it stays in flash, as before.
+void (*frame)() = frameHot;
+void (*renderLine)(uint32_t*, uint32_t) = renderLineHot;
+#if !HOST_BUILD
+extern "C" { extern const uint8_t __s256hot_start[], __s256hot_end[]; }
+static uint8_t* s_hot = nullptr;
+static void hotLoad() {
+    const size_t n = __s256hot_end - __s256hot_start;
+    s_hot = (uint8_t*)Buffer::palloc(n, Buffer::NEED_POINTER | Buffer::HOT_SRAM);
+    if (s_hot && ((uintptr_t)s_hot >> 28) != 2) { Buffer::pfree(s_hot); s_hot = nullptr; }
+    if (s_hot) {
+        memcpy(s_hot, __s256hot_start, n);
+        __dsb(); __isb();
+        const uintptr_t d = (uintptr_t)s_hot - (uintptr_t)__s256hot_start;
+        frame = (void (*)())((uintptr_t)frameHot + d);
+        renderLine = (void (*)(uint32_t*, uint32_t))((uintptr_t)renderLineHot + d);
+    }
+    Debug::log("[S256] hot code %u B at %08X%s", (unsigned)n, (unsigned)(uintptr_t)frame, s_hot ? "" : " - no SRAM for it, slow");
+}
+static void hotFree() {
+    frame = frameHot; renderLine = renderLineHot;
+    if (s_hot) Buffer::pfree(s_hot);
+    s_hot = nullptr;
+}
+#else
+static void hotLoad() {}
+static void hotFree() {}
+#endif
+
 void stop() {
     active = false;
+    hotFree();
     for (auto& p : g_planes) { if (p) Buffer::pfree(p); p = nullptr; }
     if (s_bg) Buffer::pfree(s_bg);
     if (s_st) Buffer::pfree(s_st);
@@ -350,6 +383,7 @@ bool load(const std::string& path) {
         chips[0]->selectRegister(ay[4] & 15);
     }
 
+    hotLoad();
     cpuReset();
     active = true;
     Debug::log("[S256] %s: %s, %s render, %s arithmetic, mix %u/%u flags %02X, background %d of %d, read windows %d%s",

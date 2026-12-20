@@ -2,6 +2,19 @@
 #pragma once
 #include <stdint.h>
 
+// Code that runs per guest instruction or per pixel. It is linked into flash (.s256hot,
+// rp2350-memmap.ld); load() copies the section into an SRAM heap block and points frame /
+// renderLine there, stop() frees it - so a session without a .256 game pays nothing. It works
+// at any address because branches inside the section are relative and every call out of it is
+// absolute (-mlong-calls for these files, cmake/source-flags.cmake). Check after a change of
+// compiler or flags: tools/check_s256hot.sh.
+#if HOST_BUILD
+#define S256_HOT
+#else
+#define S256_HOT __attribute__((section(".s256hot")))
+#endif
+#define S256_INLINE static inline __attribute__((always_inline))
+
 namespace Spec256 {
 
 extern uint64_t* g_planes[8];             // per 16 KB bank, 16384 words; nullptr = bank not used
@@ -19,7 +32,7 @@ extern const ReadRules* g_rules;
 // Cells to repaint: a word a line, a bit a column. The executor marks every store to a screen
 // bank, renderLine takes a line's word. SRAM, inside the loader's State.
 extern uint32_t* g_dirty;
-static inline void markScreen(uint16_t off) {   // offset in the bank, < 0x1B00
+S256_INLINE void markScreen(uint16_t off) {   // offset in the bank, < 0x1B00
     const uint32_t bit = 1u << (off & 31);
     if (off < 0x1800) {
         g_dirty[((off >> 8) & 7) | ((off >> 2) & 0x38) | ((off >> 5) & 0xC0)] |= bit;
@@ -29,8 +42,11 @@ static inline void markScreen(uint16_t off) {   // offset in the bank, < 0x1B00
     }
 }
 
+void frameHot();                          // what frame / renderLine point at, in flash or in SRAM
+void renderLineHot(uint32_t* dst, uint32_t line);
+
 void cpuReset();                          // the planes take the master's registers
 
-static inline uint64_t bcast(uint8_t v) { return v * 0x0101010101010101ull; }
+S256_INLINE uint64_t bcast(uint8_t v) { return v * 0x0101010101010101ull; }
 
 } // namespace Spec256

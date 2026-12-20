@@ -1383,11 +1383,7 @@ void CPU::loopRzx(uint64_t _loop_t0) {
 // Spec256 frame: the ordinary checked core, and after every whole instruction the eight
 // colour planes take the same one (Spec256Cpu.cpp). No DMA, breakpoints or NMI here.
 void CPU::loopSpec256(uint64_t _loop_t0) {
-    while (tstates < statesInFrame) {
-        Spec256::before();
-        do { Z80::execute(); } while (!Z80::atInstrBoundary());
-        Spec256::after();
-    }
+    Spec256::frame();
     Spec256::frameEnd();
     flashFrameTail(_loop_t0);
 }

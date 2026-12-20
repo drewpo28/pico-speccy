@@ -49,8 +49,14 @@ default background stays), GRX1 ROM font, ZX-Poly modes. The log line `[S256] no
 `MemESP::readbyte` 19 % (seven opcode bytes fetched one call each), `before` 8 %, `after` + helpers ~11 %.
 Round 2 (`debug/UVp2w-spec256b-1.1.7.elf`, 50 FPS with a positive IDL, hw-confirmed by the owner 2026-12-20): the opcode is one 8-byte copy off
 the page; only cells that were written are painted (`g_dirty`, marked by the executor's `wr`); both files -O2.
-0-18 % of the cells change in the 33 games. Next levers if it is not enough: the executor in an overlay
-window (it runs from flash), the screen bank's planes in SRAM (48 KB).
+0-18 % of the cells change in the 33 games. Round 3, for 378 MHz (hw-confirmed by the owner 2026-12-20: faster, most games run at normal speed at 378 MHz;
+no FPS / IDL figures taken; `debug/UVp2w-spec256d-1.1.7.elf`): the hot code (`S256_HOT`, 11.5 KB: frame loop, executor, cell painter) runs from an
+SRAM heap block taken by `load()` and freed by `stop()`, so other machines pay 32 B (0 on 4 MB images). It is a plain copy of the flash
+section `.s256hot`: no relative branch may leave it (`-mlong-calls`) and no `.word` jump table may point into it
+(`-fno-jump-tables`; one did, and would have sent the frame loop back to flash for good). `tools/check_s256hot.sh
+<build dir>` checks both. The log says where it landed: `[S256] hot code ... at 2xxxxxxx`.
+Closed here by the owner: more speed is not worth the resources. The lever left: the screen bank's planes in SRAM
+(55 KB; the 48K heap has ~120 KB free).
 
 **Repaints**: the framebuffer keeps the cells that did not change. `repaintAll()` after a frame the line path was
 not armed for, after 200 ms without a frame (menu), on a new framebuffer row; a screen-bank flip repaints the

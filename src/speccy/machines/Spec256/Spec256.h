@@ -29,21 +29,20 @@ extern bool active;                       // a .256 game is running
 bool load(const std::string& path);       // shows its own message on failure
 void stop();                              // ESPectrum::reset: planes freed, plain ZX again
 
-// One master instruction (CPU::loopSpec256): capture, then the planes' turn.
-void before();
-void after();
+// The instructions of one frame, master and planes (CPU::loopSpec256). A pointer: the code is
+// copied to SRAM for the time a game runs (Spec256Int.h, S256_HOT).
+extern void (*frame)();
 void frameEnd();                          // host self-check report; nothing else
 
 // Paper line 0..191 into the framebuffer (VIDEO::col16DrawTick).
-void renderLine(uint32_t* dst, uint32_t line);
+extern void (*renderLine)(uint32_t* dst, uint32_t line);
 void repaintAll();                        // the framebuffer no longer holds our picture
 void paletteLost();                       // VIDEO::applyPalette rewrote the slots
 #else
 constexpr bool active = false;
 inline bool load(const std::string&) { return false; }
 inline void stop() {}
-inline void before() {}
-inline void after() {}
+inline void frame() {}
 inline void frameEnd() {}
 inline void renderLine(uint32_t*, uint32_t) {}
 inline void repaintAll() {}
