@@ -1475,8 +1475,10 @@ pair slot (L, R), 2 source px. The integer scalers repeat whole BYTES, so:
   2026-12-20): `hdmi_big_line` now picks the slot half per mode and
   gives the PIO pattern, hw-confirmed 2026-12-20 (`debug/UVp2w-x3pair-1.1.7`). No separate loop on
   purpose: +126 B there moved the Z80 registers over 0x20040000 (24 B of slack).
-  **VGA x3 / x4 (`vga_big_scale`, dma_handler_VGA) repeat the pair the same way — owed**:
-  a pair loop costs +140 B of `.data`, which has to be found elsewhere first.
+  **VGA x3 / x4** (`vga_big_scale`, dma_handler_VGA) repeated the pair the same way; fixed
+  2026-12-20 with a pair loop (x4 L L R R, x3 as above), NOT hw-tested,
+  `debug/UVp2w-vgapair-1.1.7`. Its RAM came from the handler's own duplicates
+  (`vga_bg_line`, `vga_row_tables` are now one copy each): -76 B in total.
 - **x4 (1024x768 x4)**: the byte twice gave **L R L R** (owner: "lost the second
   pixels"). Fix: `hdmi_pair_solid[256]` (heap 512 B, built in
   `hdmi_set_profi_ds80_mode`): pair slot -> its (L,L) and (R,R) solid slots, so x4 emits

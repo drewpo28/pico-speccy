@@ -444,6 +444,36 @@ static void __attribute__((noinline)) vga_lpal_row(int y);
 static uint32_t vga_lp_pal_last[16];            // tentative: defined with the row palette
 static const uint8_t *vga_lp_pair_lut;
 
+// Fill the line buffer of display line `line` with the background. One copy for both
+// callers below: the RAM it saves pays for the pair loop of the big modes.
+static void __attribute__((noinline)) __time_critical_func(vga_bg_line)(uint32_t line, uint32_t frame) {
+    const uint32_t p_i = ((line & is_flash_line) + (frame & is_flash_frame)) & 1;
+    const vga_pairv_t a = bg_pair[p_i][0], b = bg_pair[p_i][1];
+    uint32_t *buf = lines_pattern[2 + (line & 1)];
+    if (vga_wide) {
+        vga_wide_pair_t *o = (vga_wide_pair_t *)buf + shift_picture / 2;
+        const vga_wide_pair_t aw = { { a.w[0], a.w[1] } };
+        const vga_wide_pair_t bw = { { b.w[0], b.w[1] } };
+        for (int i = visible_line_size / 2; i--;) { *o++ = aw; *o++ = bw; }
+    } else {
+        vga_flat_pair_t *o = (vga_flat_pair_t *)buf + shift_picture / 2;
+        for (int i = visible_line_size / 2; i--;) { *o++ = a.flat; *o++ = b.flat; }
+    }
+}
+
+// The palette tables of a display line (odd = its bit 0): returns the one for even
+// source pixels, *b = the one for odd pixels. One copy, as vga_bg_line.
+static void *__attribute__((noinline)) __time_critical_func(vga_row_tables)(uint32_t odd, void **b) {
+    if (!profi_ds80_active && vga_scanlines && odd) {
+        *b = palette_vga16_scanline_b;
+        return palette_vga16_scanline;
+    }
+    void *p = palette_vga16, *q = palette_vga16_b;
+    if (profi_ds80_active) { p = palette_vga_ds80; q = palette_vga_ds80_b; }
+    *b = pal_row(q, odd);
+    return pal_row(p, odd);
+}
+
 void __time_critical_func() dma_handler_VGA() {
     dma_hw->ints0 = 1u << dma_chan_ctrl;
 #if VGA_HSTX && HDMI_HSTX_TRACE
@@ -500,17 +530,7 @@ void __time_critical_func() dma_handler_VGA() {
     if (screen_line >= v_active) {
         //заполнение цветом фона
         if (screen_line == v_active | screen_line == v_active + 3) {
-            uint32_t p_i = (screen_line & is_flash_line) + (frame_number & is_flash_frame) & 1;
-            const vga_pairv_t a = bg_pair[p_i][0], b = bg_pair[p_i][1];
-            if (vga_wide) {
-                vga_wide_pair_t *o = (vga_wide_pair_t *)lines_pattern[2 + (screen_line & 1)] + shift_picture / 2;
-                const vga_wide_pair_t aw = { { a.w[0], a.w[1] } };
-                const vga_wide_pair_t bw = { { b.w[0], b.w[1] } };
-                for (int i = visible_line_size / 2; i--;) { *o++ = aw; *o++ = bw; }
-            } else {
-                vga_flat_pair_t *o = (vga_flat_pair_t *)lines_pattern[2 + (screen_line & 1)] + shift_picture / 2;
-                for (int i = visible_line_size / 2; i--;) { *o++ = a.flat; *o++ = b.flat; }
-            }
+            vga_bg_line(screen_line, frame_number);
         }
 
         //синхросигналы
@@ -540,18 +560,29 @@ void __time_critical_func() dma_handler_VGA() {
         const uint8_t *in = getLineBuffer(fy);
         if (!in) { dma_channel_set_read_addr(dma_chan_ctrl, &lines_pattern[0], false); return; }
         in += vga_big_fbx;
-        const vga_flat_pair_t *p, *pb;
-        if (profi_ds80_active) {
-            p  = (const vga_flat_pair_t *)pal_row(palette_vga_ds80,   screen_line & 1);
-            pb = (const vga_flat_pair_t *)pal_row(palette_vga_ds80_b, screen_line & 1);
-        } else {
-            const bool sl = vga_scanlines && (screen_line & 1);
-            p  = (const vga_flat_pair_t *)(sl ? palette_vga16_scanline   : pal_row(palette_vga16,   screen_line & 1));
-            pb = (const vga_flat_pair_t *)(sl ? palette_vga16_scanline_b : pal_row(palette_vga16_b, screen_line & 1));
-        }
+        void *pal_b;
+        const vga_flat_pair_t *p  = (const vga_flat_pair_t *)vga_row_tables(screen_line & 1, &pal_b);
+        const vga_flat_pair_t *pb = (const vga_flat_pair_t *)pal_b;
         uint8_t *dst = (uint8_t *)*ob + shift_picture + vga_big_left;
         const int cols = vga_big_cols;
-        if (sc == 4) {
+        if (sc != 2 && profi_ds80_active) {
+            // Pair bytes (DS80 etc.) hold two different pixels, the low byte is the
+            // left one: x4 = L L R R, x3 = L L R | L R R. Repeating the pair, as the
+            // solid-colour loops below do, showed every glyph stroke twice.
+            uint16_t *o = (uint16_t *)dst;
+            for (int x = 0; x < cols; x += 2) {
+                const uint32_t a = p [in[ x      ^ 2]];
+                const uint32_t b = pb[in[(x + 1) ^ 2]];
+                *o++ = (uint16_t)((a & 0xFFu) * 0x101u);
+                if (sc == 3) {
+                    *o++ = (uint16_t)((a >> 8) | (b << 8));
+                } else {
+                    *o++ = (uint16_t)((a >> 8) * 0x101u);
+                    *o++ = (uint16_t)((b & 0xFFu) * 0x101u);
+                }
+                *o++ = (uint16_t)((b >> 8) * 0x101u);
+            }
+        } else if (sc == 4) {
             uint32_t *o = (uint32_t *)dst;
             for (int x = 0; x < cols; x += 2) {
                 const uint32_t a = p [in[ x      ^ 2]];
@@ -657,17 +688,7 @@ if (!text_buffer) return;
         // заполнение линии цветом фона
         if (y == graphics_buffer_height | y == graphics_buffer_height + 1 |
             y == graphics_buffer_height + 2) {
-            uint32_t p_i = ((screen_line & is_flash_line) + (frame_number & is_flash_frame)) & 1;
-            const vga_pairv_t a = bg_pair[p_i][0], b = bg_pair[p_i][1];
-            if (vga_wide) {
-                vga_wide_pair_t *o = (vga_wide_pair_t *)*output_buffer + shift_picture / 2;
-                const vga_wide_pair_t aw = { { a.w[0], a.w[1] } };
-                const vga_wide_pair_t bw = { { b.w[0], b.w[1] } };
-                for (int i = visible_line_size / 2; i--;) { *o++ = aw; *o++ = bw; }
-            } else {
-                vga_flat_pair_t *o = (vga_flat_pair_t *)*output_buffer + shift_picture / 2;
-                for (int i = visible_line_size / 2; i--;) { *o++ = a.flat; *o++ = b.flat; }
-            }
+            vga_bg_line(screen_line, frame_number);
         }
         dma_channel_set_read_addr(dma_chan_ctrl, output_buffer, false);
         return;
@@ -718,15 +739,8 @@ if (!text_buffer) return;
             // register — so this costs nothing when the mask is off (pal_b == pal).
             // width is 320 or 360, always even; the x^2 swizzle pairs up cleanly
             // (x=0..7 -> 2,3,0,1,6,7,4,5).
-            void *pal, *pal_b;
-            if (profi_ds80_active) {
-                pal   = pal_row(palette_vga_ds80,   screen_line & 1);
-                pal_b = pal_row(palette_vga_ds80_b, screen_line & 1);
-            } else {
-                const bool sl = vga_scanlines && (screen_line & 1);
-                pal   = sl ? palette_vga16_scanline   : pal_row(palette_vga16,   screen_line & 1);
-                pal_b = sl ? palette_vga16_scanline_b : pal_row(palette_vga16_b, screen_line & 1);
-            }
+            void *pal_b;
+            void *pal = vga_row_tables(screen_line & 1, &pal_b);
             // One branch per LINE, not per pixel: both loops are the same
             // load-lookup-store, only the pair is 8 bytes instead of 2.
             if (vga_wide) {
