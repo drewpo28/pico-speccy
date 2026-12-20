@@ -11,6 +11,7 @@ using namespace std;
 #include "speccy/core/Pss.h"
 #include "speccy/core/Rzx.h"
 #include "speccy/machines/If2.h"
+#include "speccy/machines/Spec256/Spec256.h"
 #include "ZipExtract.h"
 
 
@@ -1276,7 +1277,11 @@ static void viewInfoAs(const string& path, const string& title, const string& no
     else if (ext == "csw") viewCSW(&f, fileSize, info, lines);
     else if (ext == "trd") viewTRD(&f, fileSize, info, lines);
     else if (ext == "scl") viewSCL(&f, fileSize, info, lines);
-    else if (ext == "sna") viewSNA(&f, fileSize, info, lines);
+    else if (ext == "sna") {
+        viewSNA(&f, fileSize, info, lines);
+        if (Spec256::hasColours(path)) Spec256::describe(path, info, lines);
+    }
+    else if (ext == "256" || ext == "ezx") Spec256::describe(path, info, lines);
     else if (ext == "z80") viewZ80(&f, fileSize, info, lines);
     else if (ext == "szx") viewSZX(&f, fileSize, info, lines);
     else if (ext == "spg") viewSPG(&f, fileSize, info, lines);

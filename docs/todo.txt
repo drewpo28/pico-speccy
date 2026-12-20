@@ -1,17 +1,6 @@
-eLeMeNt ZX
-https://element.zxfiles.net/DOCS/INFO.HTM
-https://element.zxfiles.net/prog/eLeMeNt%20ZX%20-%20Programmer's%20Reference.pdf
-https://element.zxfiles.net/DOCS/ELZXMB/ELMB-GFX.TXT
-
-https://sites.google.com/view/elementzx/download
-https://sites.google.com/view/elementzx/home?authuser=0
-
-https://zxfiles.net/zxmb03.php
-
-
-Что нашлось попутно
-ts256Reduce на 3BM вызывается 3–4 раза за кадр, примерно по 330 мкс. Один вызов на release вернул бы около 0.7–1 мс core0. Это чистая скорость без смены транспорта, но код не трогал: у этого места одиннадцать аппаратных раундов истории.
--> сделано и проверено на железе 2026-12-18.
-
-HDMI PIO - 222 цвета
--> собрано 2026-12-18 (счётный конвертер + управляющая страница), на железе НЕ проверено: debug/UVp2w-pio222-5-1.1.6 (в ней же HAM eLeMeNt: цвет слота по истинным цветам, дизеринг 5, доводка статичной картинки)
+Spec256\Zx256 Games
+https://t.me/tivi_char/14399
+https://github.com/mvvproject/Spec256-Games
+https://github.com/albconde/SPEC256_MISTER/tree/main
+https://github.com/andykarpov/karabas-go-tools/tree/master/spec256
+https://zx-pk.ru/threads/28471-igry-pod-spec256/page19.html

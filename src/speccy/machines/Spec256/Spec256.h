@@ -7,7 +7,9 @@
 // after each master instruction on a capture of the master's registers from before it.
 //
 // Input: the `.256` container of github.com/albconde/SPEC256_MISTER (tools/README.md there
-// describes it; tools/make256.py builds the files from the original games).
+// describes it; tools/make256.py builds the files from the original games), the other `.256` of
+// github.com/andykarpov/karabas-go-tools (spec256/README.md), or the original files themselves:
+// NAME.SNA with NAME.GFX and the rest beside it, or the `.ezx` states of EmuZWin.
 // Needs butter PSRAM: 384 KB (48K game) or 1 MB (128K) of planes. 16 MB images only.
 //
 // STAGE 1 (2026-12-19, runs on the board; speed in docs/notes/spec256.md): executor, loader, both renderers.
@@ -26,7 +28,9 @@ namespace Spec256 {
 #if FLASH_16MB
 extern bool active;                       // a .256 game is running
 
-bool load(const std::string& path);       // shows its own message on failure
+bool load(const std::string& path);       // a .256, a .SNA with colours or an .ezx; shows its own message on failure
+bool hasColours(const std::string& path); // NAME.GFX lies beside NAME.SNA
+void describe(const std::string& path, std::string& info, int& lines);   // F1 in the file browser
 void stop();                              // ESPectrum::reset: planes freed, plain ZX again
 
 // The instructions of one frame, master and planes (CPU::loopSpec256). A pointer: the code is
@@ -41,6 +45,8 @@ void paletteLost();                       // VIDEO::applyPalette rewrote the slo
 #else
 constexpr bool active = false;
 inline bool load(const std::string&) { return false; }
+inline bool hasColours(const std::string&) { return false; }
+inline void describe(const std::string&, std::string&, int&) {}
 inline void stop() {}
 inline void frame() {}
 inline void frameEnd() {}

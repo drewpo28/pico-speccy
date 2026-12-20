@@ -61,6 +61,7 @@ S256_HOT static __attribute__((noinline)) uint64_t rdRuled(uint16_t a, const uin
     const uint8_t op = (*o == 0xED || (*o == 0xCB && o == P.op)) ? o[1] : *o, page = a >> 8;
     const uint64_t* const m = cell(a);
     const uint64_t v = m ? *m : bcast(MemESP::readbyte(a));
+    if (g_rules->noIndex && (pair == ix || pair == iy)) pair = nullptr;
     for (int i = 0; i < g_rules->n; i++) {
         const auto& q = g_rules->rule[i];
         if (page < q.lo || page > q.hi || (!((op ^ q.op) & q.mask)) == (bool)q.neg) continue;
@@ -75,13 +76,26 @@ S256_HOT static __attribute__((noinline)) uint64_t rdRuled(uint16_t a, const uin
         }
         return own ^ x;
     }
+    // A table of mirrored bits the converter found (Karabas core, docs/SIMD.md 1.1): own addresses
+    // while all stay in the master's page and the word there is plain data, not graphics.
+    if (pair && (page == g_rules->table[0] || page == g_rules->table[1] || page == g_rules->table[2])
+        && pair[0] == bcast(page) && v == bcast((uint8_t)v)) {
+        uint64_t own = 0;
+        for (int k = 0; k < 64; k += 8)
+            own |= *cell((uint16_t)(page << 8 | ((pair[1] >> k) & 255))) & (0xFFull << k);
+        return own;
+    }
     return v;
 }
 // `pair` = the planes' register pair the address came from ([0] high, [1] low), d = the IX / IY offset.
 S256_HOT static uint64_t rd(uint16_t a, const uint64_t* pair = nullptr, int d = 0) {
     if (g_rules && a >= 0x4000) return rdRuled(a, pair, d);
     if (a >= 0x4000) if (const uint64_t* p = cell(a)) return *p;
-    if (g_font && a >= 0x3D00 && MemESP::romInUse == g_fontRom) return g_font[a - 0x3D00];
+    if (a >= g_romFrom && MemESP::romInUse < 2)
+        if (const uint64_t* p = g_rom[MemESP::romInUse]) {
+            const uint64_t v = p[a - g_romFrom];
+            if (v || !g_romHoles) return v;
+        }
     return bcast(MemESP::readbyte(a));    // the rest of the ROM has no colour
 }
 S256_HOT static void wr(uint16_t a, uint64_t v) {

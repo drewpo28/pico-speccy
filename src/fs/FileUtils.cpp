@@ -82,7 +82,7 @@ string FileUtils::IMG_Path = "/";
 string FileUtils::ALL_Path = "/";
 string FileUtils::DLS_Path = "/";
 #if FLASH_16MB
-#define EXT_256 ".256,"   // Spec256 games: 16 MB images only
+#define EXT_256 ".256,.ezx,"   // Spec256 games: 16 MB images only
 #else
 #define EXT_256 ""
 #endif

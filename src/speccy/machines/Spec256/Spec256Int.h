@@ -25,16 +25,20 @@ extern bool g_check;                      // host: planes start as copies of the
 // table that only rearranges bits (a sprite mirror) is looked up with the colour. nullptr = none.
 struct ReadRules {
     int n;
+    uint8_t table[3];                     // Karabas files: pages of bit-mirror tables, 0 = none (rdRuled)
+    bool noIndex;                         // ... and (IX+d) / (IY+d) always at the master's address
     struct { uint8_t lo, hi, op, mask, neg, xorv; } rule[8];
 };
 extern const ReadRules* g_rules;
 
-// GRX1: the coloured character set, ROM 3D00-3FFF, 768 words like a bank's. Only while the 48K
-// ROM (number g_fontRom) is paged in. nullptr = the game has none.
-extern const uint64_t* g_font;
-extern uint8_t g_fontRom;
+// The coloured ROM by MemESP::romInUse, words like a bank's from address g_romFrom up. MiSTer
+// files colour 3D00-3FFF of the 48K ROM (GRX1), Karabas ones both ROMs whole; there a word of 0
+// means "not coloured" (g_romHoles). nullptr = none.
+extern const uint64_t* g_rom[2];
+extern uint16_t g_romFrom;
+extern bool g_romHoles;
 
-void bgSelect();                          // BGX1: the scene's background, once a frame
+void bgSelect();                          // the scene's background, once a frame
 
 // Cells to repaint: a word a line, a bit a column. The executor marks every store to a screen
 // bank, renderLine takes a line's word. SRAM, inside the loader's State.

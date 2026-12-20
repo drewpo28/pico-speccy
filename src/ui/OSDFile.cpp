@@ -572,7 +572,7 @@ static bool rfd_launch_tmp(string path) {
         // Enterprise program: FILE: serves /tmp, LOAD "name" is typed (EpFile.cpp).
         return Ep::launchFile(path);
     }
-    if (ext == "pss" || ext == "sna" || ext == "z80" || ext == "p" || ext == "spg" || ext == "rzx" || ext == "nex" || ext == "snx" || ext == "bas" || ext == "256") {
+    if (ext == "pss" || ext == "sna" || ext == "z80" || ext == "p" || ext == "spg" || ext == "rzx" || ext == "nex" || ext == "snx" || ext == "bas" || ext == "256" || ext == "ezx") {
         FileUtils::SNA_Path = dir;
         Config::save();
         if (!LoadSnapshot(path, A_NONE, R_NONE)) {
@@ -1010,7 +1010,7 @@ void OSD::remoteFileDialog(RemoteFs* fs) {
         // name from the locator), which is the authoritative source of the extension.
         auto isLaunchExt = [](const string& lc) {
             return lc == "tap" || lc == "tzx" || lc == "pzx" || lc == "csw" || lc == "ept" || lc == "wav" || lc == "mp3"
-                || lc == "sna" || lc == "z80" || lc == "p"   || lc == "spg" || lc == "rzx" || lc == "256" || lc == "zip"
+                || lc == "sna" || lc == "z80" || lc == "p"   || lc == "spg" || lc == "rzx" || lc == "256" || lc == "ezx" || lc == "zip"
                 || lc == "rom" || lc == "bin" || lc == "com" || lc == "128"
                 || FileUtils::ifaceForExt(lc) != IFACE_NONE; // trd/scl/fdi/udi/td0/pro/mbd/mmc/hdf
         };

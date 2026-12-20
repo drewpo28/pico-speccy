@@ -107,6 +107,9 @@ bool LoadSnapshot(const string& filename, ArchIdx force_arch, RomsetIdx force_ro
     if (FileUtils::hasPSSextension(filename)) {
         res = Pss::load(filename);
         if (!res) s_load_reported = true;   // Pss::load names its own failure
+    } else if (FileUtils::hasSNAextension(filename) && Spec256::hasColours(filename)) {
+        res = Spec256::load(filename);
+        if (!res) s_load_reported = true;
     } else if (FileUtils::hasSNAextension(filename)) {
         res = FileSNA::load(filename, force_arch, force_romset);
     } else if (FileUtils::hasZ80extension(filename)) {
@@ -120,7 +123,7 @@ bool LoadSnapshot(const string& filename, ArchIdx force_arch, RomsetIdx force_ro
         if (!native) loadFailMsg(bas ? "BAS needs running NextZXOS with raw SD access"
                                     : "SNX needs running NextZXOS with raw SD access");
         else if (native < 0) s_load_reported = true;
-    } else if (FileUtils::getLCaseExt(filename) == "256") {
+    } else if (FileUtils::getLCaseExt(filename) == "256" || FileUtils::getLCaseExt(filename) == "ezx") {
 #if FLASH_16MB
         res = Spec256::load(filename);
         if (!res) s_load_reported = true;

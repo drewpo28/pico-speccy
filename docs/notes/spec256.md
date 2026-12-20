@@ -53,6 +53,48 @@ takes its zone's picture; Phantis only with its probe byte set in a copy of the 
 (`g_font`, `rd()`); seven games carry one. Off under `PICOSPECCY_S256CHECK`, where planes must equal the master. Without it Jetpac's
 menu was white and Bruce Lee's score line was not there at all.
 
+**Knight Lore and Underwurlde** (host-run 2026-12-20, not on hw): `make256.py` skips both with the mvvproject files, `build_games.py
+KNLORE UNDERW` (sources in its `roms/`) builds them. `KNLORE.SNA` there is another snapshot (SHA-256 `1d1eb9bd...`): set
+its ten `CPL` (2F) bytes in D7B3-D7FC to 00 first, or every sprite stands in a green box. `UNDERW.B00` is missing there:
+64000 zero bytes serve, that scene then has no background. Opened as SNA + GFX (below) neither needs any of this.
+
+## Four inputs (hw-confirmed by the owner 2026-12-20 on spec256g: .ezx, SNA + GFX, Karabas .256)
+
+`load()` takes these and `.ezx` (end of the section) and turns them into one model (planes of the banks, `g_rom`, `bgs` + probes + rules, `ReadRules`):
+
+- **MiSTer `.256`**: above. `loadMister`.
+- **Karabas Go `.256`** (karabas-go-tools `spec256/README.md`): RAM and planes of banks 5/2/0, the registers at 442368, then an extension
+  with the magic `K256` at 442396. Same extension of the name, so the magic decides; a file of exactly 442396 bytes is the old one without
+  extension. Before this its 128K files passed the MiSTer size check and gave a black screen. `loadKarabas`.
+- **`NAME.SNA` with `NAME.GFX` beside it** (+ `.GF0`-`.GF7`, `.GFA`, `.GFB`, `.CFG`, `.PAL`, `.B00`-`.B15`), as the original packs have them:
+  `LoadSnapshot` asks `hasColours()` for each `.SNA`. `loadSet` does what `spec256.py` does, with its tables of single games (the scene
+  routines of the 12 DOS games, read windows, code fixes), all keyed by the NAME: a renamed SNA loses them. Beyond the converter: `ROM0.GFX` is taken as the
+  `.GFB` when there is none (Jetpac, Sabre Wulf). A 4 MB image opens such an SNA as a plain one.
+
+The last two are drawn by the rules of ZX-Poly (`renderCellsPoly`, from the core's `vga_spec256.vhd`): colour 0 / 0xFF = PAPER / INK with
+`Paper00InkFF`, INK = PAPER hides, mixing with the Spectrum's own pixel, backgrounds never mixed. The 12 DOS games use `renderCells`' DOS branch.
+A ROM plane word of 0 = the ROM byte (`g_romHoles`; not so in GRX1). `(IX+d)` always reads at the master's address there.
+A mirrored-bits table the converter found is read at each plane's own address only where the word is uncoloured and all stay in the page.
+
+Check (host): `PICOSPECCY_S256HASH=1` logs hashes of what was loaded (`[S256H]`); 33 sets opened directly against the same sets put through
+`spec256.py`: RAM, planes, ROM colours, backgrounds, registers, drawing settings and read windows are the same in all. The two standard palettes
+(6-bit values expanded in two ways) differ by up to 3 of 255, so compare frames with a tolerance, not byte for byte.
+Frame phase is not repeatable either: one file run twice gives different frames 200-1000 (Silk Worm), only equal frames say something.
+DRAW check: 0 bad, but Silk Worm: 1 (MiSTer file) to 4 (SNA + GFX) lines of 144000, a single line at a time, cause not looked into; the repaint
+of 1 line in 16 a frame heals it.
+A ZIP opens one member, so a set must be unpacked; a `.256` or an `.ezx` is one file.
+
+**`.ezx`, the states of EmuZWin** (hw-confirmed 2026-12-20: Dizzy 2, Head over Heels, Gun Runner; layout in karabas-go-tools `spec256/EZX.md`): `readEzx` unpacks the whole
+state into PSRAM (blocks of 512 KB, UCL NRV2E; up to 1.5 MB, freed after the load), then `Set::open()` finds in its chunks what it would find as
+files (`GFXM` = .GFn/.GFA/.GFB, `GFXB` = .Bnn, `GFXP`, `GFXC`), so `loadSet` is the same for both. Unlike the converter: the PC goes straight into the
+register (it pushes it on the game's stack for a 48K SNA), the AY registers are taken, names are matched without spaces (`Head Over Heels.ezx`
+gets its read windows; the converter misses them). A 48K state may hold bank 7 at C000 (Cybernoid II, Gun Runner). Not taken: `GFXR`
+(colours of the registers). Checked on 11 states: RAM and registers as computed from the file, planes and settings as from `spec256.py`;
+`nrv2e` under ASan/UBSan with 3000 damaged inputs.
+
+F1 in the file browser (`Spec256::describe`, hw-confirmed 2026-12-20): format, registers, drawing, backgrounds and rules, ROM font, read windows;
+for a `.SNA` with a `.GFX` the same lines after its own.
+
 **Not done:** RUL1 master opcodes (Sabre Wulf, for "Colours: Original" only), ZX-Poly modes, RUL1 flags 2-5. The log line
 `[S256] not done` says which of these a game asks for.
 
