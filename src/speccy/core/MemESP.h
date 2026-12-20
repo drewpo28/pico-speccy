@@ -661,7 +661,8 @@ inline void MemESP::writebyte(uint16_t addr, uint8_t data)
     if (__builtin_expect(Config::numMemWriteBP != 0, 0))
         checkMemWriteBP(addr);
     uint8_t slot = addr >> 13;
-    if (slot <= 1 && ramCurrent[0] == g_alfWindow) return; // ALF lazy cart: page 0 is ROM
+    // ALF / Interface 2 cartridge: page 0 is ROM, except what lies over it (the Multiface's RAM)
+    if (slot <= 1 && ramCurrent[0] == g_alfWindow && !divmmc_mapped) return;
     if (slot <= 1 && divmmc_mapped) {
         if (slot == 0) {
             // 0x0000-0x1FFF: writable only when MAPRAM (RAM bank) / MB-02 SRAM

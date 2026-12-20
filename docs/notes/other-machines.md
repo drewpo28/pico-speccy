@@ -2153,16 +2153,25 @@ open on SD, 16 KB heap buffer, no flash write). Bigger files stay ALF cartridges
 Writes into the window are dropped by MemESP's existing `g_alfWindow` guard. While a
 cartridge is in: esxDOS is taken off the bus at `CPU::reset` (`If2::onReset`, the Rzx
 suspend; given back when it is out), the 48K TR-DOS `#3Dxx` trap skips the window, and
-`tapeFastMachineOk()` is false. **`If2::romcs` (2026-12-20, host-tested, NOT hw-tested)**: while the
+`tapeFastMachineOk()` is false. **`If2::romcs` (hw-confirmed 2026-12-20, UVp2w: owner, JetPac with the Interface 1 on)**: while the
 cartridge is in, the page-in of the Interface 1, Opus, Plus D and MB-02+ does nothing; their ports stay on
 the bus. Before, JetPac (which executes #0008) hung with the Interface 1 on. For the Interface 1 this is the
 hardware (Sinclair service manual 1.3.1, 3.3: ROMCS2 disables both ROMs); for the other three it is our
-choice. The Multiface 128 is left alone: only its button pages it in. Set by `bindRom`,
+choice. The Multiface 128 is left alone: only its button pages it in. Its menu never came up over a cartridge:
+MemESP::writebyte's `g_alfWindow` guard also dropped the writes to the Multiface's own RAM; since 2026-12-20 the
+guard yields while a page-0 window is mapped (`!divmmc_mapped`). Even so the Multiface 128 needs the 48K ROM under the
+cartridge: its ROM pages itself out with `IN A,(#3F)` and runs the NEXT bytes from the Spectrum ROM at the same
+address (#0329, #1A03, #1B50, ...). A game cartridge has its own code there, so the button may hang the machine
+(JetPac, hw 2026-12-20), as it would on the real hardware; `pokemon48.rom` keeps those bytes and works. Owner
+2026-12-20: keep it as on the hardware, no refusal. Set by `bindRom`,
 cleared when the cartridge is unplugged, so it holds before the reset that starts the cartridge. It comes out on F11 (the DOCK rule), on any machine
 switch away from stock 48K, on Eject, and when ZipExtract/quick-start reuses its temp
 path. F1 Info on a `.rom`/`.bin` (`If2::describe`): type (IF2 cartridge / 48K system ROM
 / ALF cartridge), CRC32, own IM1 handler at #0038, what Enter will do. Test material:
 TOSEC "ZX Spectrum - Cartridges" (Cookie CRC32 7108E9A8: copies itself to #6000).
+`pokemon48.rom` is not a game but a POKE monitor: the 48K ROM with its NMI handler (#0066) replaced and a monitor at
+#38B5-#3CE3. It boots to the plain BASIC screen; the NMI hot key (Alt+F10) opens a blue field at the top left: address,
+Enter, value, Enter, and an empty Enter leaves. With the Multiface 128 on, the key is the Multiface's button.
 **The Machine row is shown for the STOCK 48K only** (`p_if2Active` in UiTree.cpp:
 staged or running `A_48K, R_48K`; hw-confirmed DVp2 2026-11-01 — owner: "работает")
 — 2026-11-01, owner: it appeared on Byte (48K) and every other 48K machine. The cartridge IS the machine's whole ROM, so the clones with
