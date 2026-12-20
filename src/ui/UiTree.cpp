@@ -10,6 +10,7 @@
 #include "speccy/devices/disk/PlusD.h"
 #include "drivers/board/BoardDesc.h"
 #include "speccy/devices/disk/Opus.h"
+#include "speccy/devices/Multiface.h"
 #include "OSDNewMenu.h"
 
 
@@ -1381,6 +1382,8 @@ static bool p_plusdRow() { return PlusD::machineOk(devArch(), devRomset()); }
 static bool p_plusdOn()  { return Stage::get(SET_PLUSD) != 0; }
 // Opus Discovery: a 48K / 128K / grey +2 (Opus::machineOk), the same drives.
 static bool p_opusRow() { return Opus::machineOk(devArch(), devRomset()); }
+// Multiface 128: the same bus; its button is the NMI hot key.
+static bool p_mf128Row() { return Multiface::machineOk(devArch(), devRomset()); }
 static bool p_opusOn()  { return Stage::get(SET_OPUS) != 0; }
 static bool p_ideOn()   { return Stage::get(SET_IDE_SCHEME) != 0; }
 
@@ -1581,6 +1584,7 @@ static const Node kHardware[] = {
     NM_SUBV    (TXT_MB02,          kMb02, vl_mb02, p_mb02Row),
     NM_SUBV    (TXT_PLUSD,         kPlusD, vl_plusd, p_plusdRow),
     NM_SUBV    (TXT_OPUS,          kOpus,  vl_opus,  p_opusRow),
+    NM_BOOL    (TXT_MF128,         SET_MULTIFACE, p_mf128Row),
     NM_SUBV    (TXT_HW_ZC,         kZc,   vl_zc,   p_zcRow),
     NM_SUBV    (TXT_HW_IDE,        kIde,  vl_ide,  p_ideRow),
     NM_BOOL    (TXT_HW_RTC,        SET_RTC,   p_rtcRow),

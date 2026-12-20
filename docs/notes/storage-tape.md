@@ -1653,3 +1653,10 @@ the menu row live). A card that passes the self-test but misbehaves later: Off i
 and tell which card. Not done: hardware-SPI boards (CLK_FAST 30 MHz there already exceeds the
 25 MHz default-speed spec; CMD6 would make 37.5-50 legal); SDIO 4-bit (the DV base wires
 DAT1-3 on GPIO 20-22 but MIDI TX sits on 20).
+
+## Tape SAVE (2026-12-20, hw-confirmed 2026-12-20 by the owner, SAVE from BASIC)
+
+The SA-BYTES trap (Z80_JLS.cpp, DEC IX at PC 0x04D4) appends each block to `/saved.tap`
+(`Tape::Save`), flag byte from A'. Before, `tapeSaveName` was never set: every block went to a file
+named `none` opened with FA_CREATE_ALWAYS, so only the last one survived, and a TAP had to be in the
+deck. The tape in the deck is never written. No card / open error: the ROM saves as sound.

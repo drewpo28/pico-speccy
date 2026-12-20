@@ -39,6 +39,10 @@
 - **TS-Conf SPG** (board): F5 browser, `/!4TEST/SPG/Demos/*.spg`. 256-colour checks:
   kolbasa, fishbone, RobFgift, 3BM_2014_invitro; the log says
   `[TSV] ts256 remap: N palette banks x M slots`.
+- **Multiface 128** (bench): `multiface=1`, `esxdos=0`, `mb02=0`; button `250:Left Alt:20,255:F10:6`, then
+  `S`, a name, `Return`, `T` / `O` / `D`. Tape: `Return` again, the result is `/saved.tap` (delete it between
+  runs). Opus (`opus=1`, `samd0.file`) needs ~25 s for a 48K game; the Plus D a `RUN` first (loads +SYS).
+  Reload: `LOAD *"m";1;"mm"` / `LOAD d1"mm"`.
 - **F8 stats on the bench**: Shift+F8: `PICOSPECCY_KEYS="150:Left Shift:20,155:F8:6"`.
 - **SD read paths can corrupt a card** when they are wrong: host model and a spare card
   before the owner's.

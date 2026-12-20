@@ -193,7 +193,6 @@ public:
     static FIL tape;
     static FIL cswBlock;    
     static string tapeFileName;
-    static string tapeSaveName;
     static int tapeFileType;
     static uint8_t tapeEarBit;
     static uint8_t tapeStatus;
@@ -294,7 +293,7 @@ public:
         if (pc >= 0xFE00 || (pc >= 0x05E3 && pc <= 0x05F5)) return false;
         return pc < 0x4000 || opBefore != 0xDB || !edgeTestOps(op0, op1);
     }
-    static void Save();
+    static bool Save();          // the SA-BYTES trap: one block appended to /saved.tap
     static void FreeSymDefTable();
 
     static uint32_t CalcTapBlockPos(int block);

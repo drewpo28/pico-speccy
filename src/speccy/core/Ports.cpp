@@ -86,6 +86,7 @@ extern "C" const uint32_t profi_default_palette16[16];
 #include "speccy/devices/storage/Nvram24.h"
 #include "speccy/devices/disk/MB02.h"
 #include "speccy/devices/disk/PlusD.h"
+#include "speccy/devices/Multiface.h"
 #include "speccy/machines/Plus3/Plus3Fdc.h"
 #include "speccy/machines/Next/NextReg.h"
 #include "speccy/machines/Next/NextVideo.h"
@@ -1079,6 +1080,14 @@ template<bool PROFI> __attribute__((always_inline)) inline uint8_t Ports::inputI
   if (!PROFI && __builtin_expect(PlusD::enabled, 0) && (address & 0xE3) == 0xE3) {
     ioContentionLate(MemESP::busContended[rambank]);
     return PlusD::portIn(address & 0xFF);
+  }
+  // Multiface 128 (#BF page in, #3F page out), while its button made it visible.
+  if (!PROFI && __builtin_expect(Multiface::active, 0) && Multiface::portHit((uint8_t)address)) {
+    uint8_t v;
+    if (Multiface::portIn((uint8_t)address, v)) {
+      ioContentionLate(MemESP::busContended[rambank]);
+      return v;
+    }
   }
 
   // TS-Conf register file: any port #nnAF, register = high address byte.
@@ -3130,6 +3139,9 @@ template<bool PROFI> __attribute__((always_inline)) inline void Ports::outputImp
     ioContentionLate(MemESP::busContended[rambank]);
     return;
   }
+  // Multiface 128: it only listens, the write goes on to whatever else sits there.
+  if (!PROFI && __builtin_expect(Multiface::active, 0) && Multiface::portHit(a8))
+    Multiface::portOut(a8);
 
   // «Байт»: any access to the Kempston-decoded port (#1F/#9F) toggles the
   // DD71 доп. ПЗУ overlay (the built-in test's switch stub at #387A is

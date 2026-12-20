@@ -2785,3 +2785,38 @@ OpusDiscovery_Manual.pdf (Microdrive syntax: `FORMAT "m";1;"name"`, `CAT 1`,
   +124, poke16_generic +112, pageIn 112, peek16_generic +104, execute +76, poke8_generic
   +64, m1Late 40, peek8_generic +36, pageOut 28, two veneers to memRead/memWrite), .bss +20.
 - Not done: printer, a format-new-disk action in the UI (createEmptyOpd exists).
+
+## Multiface 128 (2026-12-20, hw-confirmed 2026-12-20 by the owner: button + Return on 48K and 128K, save to Opus or +D and reload, the Plus D chooser)
+
+`src/speccy/devices/Multiface.*`, model = MAME `bus/spectrum/mface.cpp` (mface128, the 87.2
+board); ROM `src/speccy/roms/mf128.h` = 87.2 V36 `3C` (speccy4ever `MF128_36_3C.ROM`, CRC32
+78EC8CFD = MAME). The owner's "MF128 (dPlus).ROM" (5B2F7D35) is the same code, 33 bytes of
+menu text differ. Manual: speccy4ever `doc/Manuale Multiface 128 v3.5.pdf`.
+
+- Devices > Multiface 128 (`Config::multiface`, key `multiface`, snapshot reboot-class); 48K /
+  128K / grey +2 (`Opus::machineOk`); the NMI hot key (Alt+F10) is the red button. Off beside
+  esxDOS and MB-02+ (page 0 and the NMI are theirs; DivIDE also sits on #B7 / #BF). Not with RZX
+  playback or a .256 game (their loops take no NMI): the key says so.
+- **Beside the Plus D** the NMI key asks whose button it is (Multiface 128 / Plus D, owner 2026-12-20);
+  the Plus D pick is a plain NMI, its 0x0066 trap pages G+DOS in. No question while the Multiface's menu
+  is up (`busy()`): an NMI there would land in its ROM. The Opus has no button.
+- **Page-in at the NMI acknowledge** (`Z80::doNMI` -> `nmiAck`, after the PC push), not a trap on
+  the M1 at 0x0066: the fetch loops carry nothing. `s_ackDue` tells our NMI from the Opus DRQ one,
+  which comes through the same doNMI while the Multiface saves to the Opus.
+- **Ports** (`(lo & 0x74) == 0x34`, MAME mask #F4): IN #BF pages in, D7 = `MemESP::videoLatch`; IN
+  #3F pages out and leaves the bus to others; OUT to either clears the button latch, OUT #3F hides.
+  `Multiface::active` (paged or visible) is the only test on the Ports hot path.
+- **Over Opus / Plus D**: one page-0 window. `pageIn` clears `g_opus_io`, `pageOut` puts back what
+  `PlusD::paged` / `Opus::paged` say (`Opus::remap`); `Opus::m1Late` returns while it is paged (the
+  Plus D trap already tests `divmmc_mapped`). `reset` runs before theirs.
+- `.pss`: PSMF (flags + 8K RAM), loaded after PSPD / PSOP.
+- **Host bench 2026-12-20**: menu and Return on the 48K and 128K; Manic Miner saved to the Opus, the
+  Plus D and tape, each reloaded in a fresh session; a 128K bank test (banks 1, 3, 4, 6, 7, screen
+  7 shown) saved to tape and reloaded, every bank intact; quick save / load inside its menu, with
+  the Opus on. The garbled top third of a reloaded 48K game is the original's: the manual says
+  so for a load with the Multiface switched off.
+- Menu on the bench: switched on beside esxDOS it turns esxDOS off and reboots, `multiface=1` in the
+  file. Cost (UVp2w 4 MB, against HEAD): SRAM -81 B net (Ports::output +56, input +32, m1Late +8, .bss
+  +10; the tape trap -100, `tapeSaveName` -24); the 8K RAM only while on. Test image
+  `debug/UVp2w-mf128-1.1.7` (.elf + .uf2).
+- Not done: Multiface 3 (+2A/+3), Multiface One (48K, Beta v3/v4, Kempston).

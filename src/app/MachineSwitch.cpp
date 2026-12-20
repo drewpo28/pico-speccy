@@ -25,6 +25,7 @@
 #include "speccy/devices/disk/MB02.h"
 #include "speccy/devices/disk/PlusD.h"
 #include "speccy/devices/disk/Opus.h"
+#include "speccy/devices/Multiface.h"
 #include "speccy/machines/Sam/SamFdc.h"
 #include "Buffer.h"
 #include "speccy/devices/zifi/ZiFi.h"
@@ -242,6 +243,14 @@ bool commit(ArchIdx arch, RomsetIdx romset) {
         }
         Opus::init();
         Opus::powerOn();    // the same power cycle for the Opus's 2K RAM
+        // Multiface 128: the same bus.
+        if (Config::multiface && !Multiface::machineOk(arch, romset)) {
+            Config::multiface = 0;
+            Debug::log("[MACH switch] Multiface 128 disabled: not available on %s", archToStr(arch));
+            OSD::osdCenteredMsg("Multiface 128 disabled", LEVEL_WARN, 2000);
+        }
+        Multiface::init();
+        Multiface::powerOn();
         // Byte has no SCLD; on Profi/Karabas port #FF belongs to the FDC SYS
         // register / native RTC AS latch / SAA select (see CPU::reset backstop).
         if (Config::timex_video && (isByte || arch == A_PROFI || arch == A_TSCONF || arch == A_ATM || arch == A_SAM || arch == A_ENT || isP3)) {

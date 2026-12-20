@@ -41,6 +41,9 @@ tools/bench/sheet.py /tmp/out 4                      # /tmp/out/sheet.png (needs
   of N), `PICOSPECCY_SHOTS_FROM` / `_TO` bound it (every frame of a window: `f:1` with
   FROM / TO); `PICOSPECCY_SHOT=file.bmp:N` one frame. A frame is 1.2 MB: 5000 of them
   filled the /tmp quota once, delete runs.
+- **A reboot replays the keys**: a setting that reboots (or F12) restarts the process and
+  `PICOSPECCY_KEYS` starts over from frame 0, so a menu script toggles its row back. Stop the run at
+  `esp_warm_reset` in the log, check `storage.nvs`, then boot again with the next keys.
 - **Speed**: ~5000 frames in 100 s headless. Six runs in parallel are fine.
 - **Logs** go to stdout (`run.sh`: `<outdir>/log.txt`). Locators, before reading code:
   `PICOSPECCY_PCLOG=from:count` (PC / SP per frame), `PICOSPECCY_PEEK=addr:len,...`,

@@ -32,6 +32,7 @@
 #include "speccy/devices/disk/MB02.h"
 #include "speccy/devices/disk/PlusD.h"
 #include "speccy/devices/disk/Opus.h"
+#include "speccy/devices/Multiface.h"
 #include "speccy/machines/Sam/SamFdc.h"
 #include "speccy/machines/Plus3/Plus3Fdc.h"
 #include "speccy/devices/storage/IDE.h"
@@ -215,6 +216,7 @@ NM_INT_ACCESS (mb02,      mb02)
 NM_INT_ACCESS (plusd,     plusd)
 NM_INT_ACCESS (opus,      opus)
 NM_INT_ACCESS (opusRom,   opus_rom)
+NM_INT_ACCESS (multiface, multiface)
 NM_BOOL_ACCESS(zc,        zcontroller)
 NM_INT_ACCESS (gsMode,    gs_enabled)
 NM_INT_ACCESS (gsClock,   gs_clock)
@@ -821,6 +823,11 @@ static bool hook_opus(int32_t nv, int32_t) {
             SamFdc::mount(i, Config::samDiskFile[i]);
         if (!nv && Config::arch != A_SAM && !Config::plusd) SamFdc::eject(i);
     }
+    return true;
+}
+// Multiface 128: the 8K RAM comes and goes with the setting.
+static bool hook_multiface(int32_t, int32_t) {
+    if (!Multiface::init()) { Config::multiface = 0; return false; }
     return true;
 }
 // Video > Remaster and Video > Clash fix. 1/2 are the host's present() filters, 3 the
@@ -1615,6 +1622,25 @@ static void resolveConstraints(CommitReport& rep) {
             }
         }
 
+        // Multiface 128: the same bus; esxDOS and MB-02+ own page 0 and the NMI button.
+        if (staged(SET_MULTIFACE)) {
+            const int32_t m = staged(SET_MACHINE);
+            const uint8_t ar = m >= 0 ? (uint8_t)((m >> 8) & 0xFF) : (uint8_t)Config::arch;
+            const uint8_t rs = m >= 0 ? (uint8_t)(m & 0xFF) : (uint8_t)Config::romSet;
+            if (!Multiface::machineOk(ar, rs)) {
+                changed |= force(SET_MULTIFACE, 0, rep, "Multiface 128 needs a 48K or 128K");
+            } else {
+                static const uint16_t other[2] = { SET_ESXDOS, SET_MB02 };
+                for (int i = 0; i < 2 && staged(SET_MULTIFACE); i++) {
+                    if (!staged(other[i])) continue;
+                    if (bmGet(g_dirty, other[i]) && g_seq[other[i]] > g_seq[SET_MULTIFACE])
+                        changed |= force(SET_MULTIFACE, 0, rep, "Multiface off: it shares the NMI button");
+                    else
+                        changed |= force(other[i], 0, rep, "Off: the Multiface owns the NMI button");
+                }
+            }
+        }
+
         // MB-02+ and Profi both claim the upper MemESP pages; enabling MB-02+ on Profi
         // corrupts Profi's working set and the machine fails to boot (OSDMain.cpp:3374).
         if (staged(SET_MB02) && stagedIsProfi())
@@ -2234,7 +2260,7 @@ static const struct { const char* key; uint16_t id; } kSnapLive[] = {
     { "mode16col_onoff", SET_16COL },   { "betadisk", SET_BETADISK },
     { "trdosBios", SET_TRDOS_ROM },     { "mb02", SET_MB02 },
     { "plusd", SET_PLUSD },             { "opus", SET_OPUS },
-    { "opus_rom", SET_OPUS_ROM },       { "zcontroller", SET_ZCONTROLLER },
+    { "opus_rom", SET_OPUS_ROM },       { "multiface", SET_MULTIFACE },       { "zcontroller", SET_ZCONTROLLER },
     { "byte_cobmect_mode", SET_BYTE_COBMECT }, { "AluTiming", SET_ALU_TIMING },
     { "rtc_enabled", SET_RTC },         { "ide_scheme", SET_IDE_SCHEME },
     { "gs_clock", SET_GS_CLOCK },       { "ngs_clock", SET_NGS_CLOCK },

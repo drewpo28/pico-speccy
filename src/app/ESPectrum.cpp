@@ -118,6 +118,7 @@ extern "C" volatile uint32_t hdmi_au_late_write_ct;
 #include "speccy/devices/disk/MB02.h"
 #include "speccy/devices/disk/PlusD.h"
 #include "speccy/devices/disk/Opus.h"
+#include "speccy/devices/Multiface.h"
 #include "speccy/machines/Plus3/Plus3Fdc.h"
 #include "speccy/devices/sound/Midi.h"
 #include "speccy/devices/sound/MidiSynth.h"
@@ -2096,6 +2097,8 @@ void ESPectrum::setup() {
   PlusD::reset();
   Opus::init();
   Opus::reset();
+  Multiface::init();
+  Multiface::reset();
 
   // Init tape
   Debug::log("setup: Tape init begin, freeHeap=%u", getFreeHeap());
@@ -2679,6 +2682,7 @@ void ESPectrum::reset(uint8_t romInUse) {
   // Plus D: controller reset, G+DOS paged in on the 48K (PlusD::reset). Not for a
   // loader's reset (snapshot / tape / disk launch): what it loads runs in the
   // Spectrum ROM, and a .pss puts the interface's own paging back afterwards.
+  Multiface::reset();   // first: it gives page 0 back to the disk interfaces below
   PlusD::reset();
   if (s_reset_keeps_card) PlusD::pageOut();
   Opus::reset();    // Opus Discovery: paged out, PIA + controller reset

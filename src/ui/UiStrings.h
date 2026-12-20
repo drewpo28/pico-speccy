@@ -204,6 +204,7 @@
 #define TXT_PLUSD           "Plus D"
 #define TXT_PLUSD_DRIVES    "Drives 1-2"
 #define TXT_OPUS            "Opus Discovery"
+#define TXT_MF128           "Multiface 128"
 #define TXT_ESX_INTERFACE   "Interface"
 #define TXT_HW_ESX_IMAGES   "Disks hd0 / hd1"
 #define TXT_HW_ESX_ROM      "ROM version"

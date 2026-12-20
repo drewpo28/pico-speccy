@@ -17,6 +17,7 @@
 #include "speccy/devices/disk/DiskSlots.h"
 #include "speccy/devices/disk/MB02.h"
 #include "speccy/devices/disk/PlusD.h"
+#include "speccy/devices/Multiface.h"
 #include "speccy/devices/storage/DivMMC.h"
 #include "speccy/machines/Sam/SamFdc.h"
 #include "speccy/roms/opus.h"
@@ -66,10 +67,12 @@ static OPUS_HOT void pageOut() {
 }
 
 OPUS_HOT void m1Late(uint16_t pc) {
-    if (!enabled) return;
+    if (!enabled || Multiface::paged) return;   // its window beats ours, traps included
     if (paged) { if (pc == 0x1748) pageOut(); }
     else if (pc != 0x1748) pageIn();
 }
+
+void remap() { if (paged) pageIn(); }
 
 OPUS_HOT void nmiTick() { Z80::doNMI(); }
 

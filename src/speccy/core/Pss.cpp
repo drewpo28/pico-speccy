@@ -57,6 +57,7 @@
 #include "speccy/devices/Z80DMA.h"
 #include "speccy/devices/disk/PlusD.h"
 #include "speccy/devices/disk/Opus.h"
+#include "speccy/devices/Multiface.h"
 
 using std::string;
 using std::vector;
@@ -473,6 +474,15 @@ bool save(const string& path, const string& name) {
                 w.begin("PSSF"); w.raw(fb, fn); w.end();
             }
             free(fb);
+        }
+    }
+
+    if (Multiface::enabled) {   // PSMF: flags + the 8K RAM
+        uint8_t* pb = (uint8_t*)tryMalloc(Multiface::SNAP_MAX);
+        if (pb) {
+            const uint32_t n = Multiface::snapSave(pb);
+            w.begin("PSMF"); w.raw(pb, n); w.end();
+            free(pb);
         }
     }
 
@@ -1336,7 +1346,7 @@ bool load(const string& path) {
             p = (uint8_t*)tryMalloc(n);
             if (p) r.raw(p, n); else n = 0;
         }
-    } ide, sdc, ngs, ftState, samFdc[2], epFdc, plusd, opus;
+    } ide, sdc, ngs, ftState, samFdc[2], epFdc, plusd, opus, mface;
     // VDAC2: a blank, reset chip first, so a file without its blocks (saved before
     // they existed, or with the board off) does not keep the previous session's.
     const bool ftOn = Z80Ops::isTsconf && Ft812::enabled;
@@ -1411,6 +1421,7 @@ bool load(const string& path) {
         else if (idIs(id, "PSSM") && sz >= 1 && Z80Ops::isSam) { samSize = sz < sizeof(sam) ? sz : sizeof(sam); r.raw(sam, samSize); }
         else if (idIs(id, "PSPD") && sz >= 1 && PlusD::enabled) plusd.take(r, sz, PlusD::SNAP_MAX);
         else if (idIs(id, "PSOP") && sz >= 1 && Opus::enabled) opus.take(r, sz, Opus::SNAP_MAX);
+        else if (idIs(id, "PSMF") && sz >= 1 && Multiface::enabled) mface.take(r, sz, Multiface::SNAP_MAX);
         else if (idIs(id, "PSSF") && sz >= 2 && (Z80Ops::isSam || PlusD::enabled || Opus::enabled)) {
             // byte 1 = the drive; the record is taken whole
             const FSIZE_t here = f_tell(f);
@@ -1613,6 +1624,8 @@ bool load(const string& path) {
         if (!plusd.n || !PlusD::snapLoad(plusd.p, plusd.n)) PlusD::pageOut();
     }
     if (Opus::enabled && (!opus.n || !Opus::snapLoad(opus.p, opus.n))) Opus::reset();
+    // Multiface 128: last, its window lies over the two above.
+    if (Multiface::enabled && (!mface.n || !Multiface::snapLoad(mface.p, mface.n))) Multiface::reset();
 
     // Border, #FE.
     VIDEO::borderColor = border & 7;

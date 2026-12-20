@@ -439,7 +439,10 @@ const char* romsetName(int32_t composite);
     /* become the mean colour; a pixel is mixed with its left neighbour               */ \
     /* (src/speccy/video/Remaster.h). APPEND ONLY.                                    */ \
     X(SET_DEDITHER,       AC_LIVE,   F_PREVIEW,             get_dedither,   put_dedither,  hook_dedither,  -1) \
-    X(SET_TVSOFT,         AC_LIVE,   F_PREVIEW,             get_tvsoft,     put_tvsoft,    hook_tvsoft,    -1)
+    X(SET_TVSOFT,         AC_LIVE,   F_PREVIEW,             get_tvsoft,     put_tvsoft,    hook_tvsoft,    -1) \
+    /* Devices > Multiface 128 (Config::multiface): ROM + 8K RAM over page 0 on the    */ \
+    /* NMI hot key. Live, the Z80 restarts (F_ZXRESET). APPEND ONLY.                   */ \
+    X(SET_MULTIFACE,      AC_LIVE,   F_ZXRESET,             get_multiface,  put_multiface, hook_multiface, -1)
 
 #define NM_X_ENUM(id, cls, flags, g, p, h, f) id,
 enum SettingId : uint16_t {

@@ -55,6 +55,7 @@
 #include "speccy/devices/disk/MB02.h"
 #include "speccy/devices/disk/PlusD.h"
 #include "speccy/devices/disk/Opus.h"
+#include "speccy/devices/Multiface.h"
 #include "speccy/machines/Timex.h"   // g_timex_mmu + Timex::rd/read8 (TC2068 SCLD window, exec_nocheck fetch)
 #include "speccy/machines/TsConf/TsConf.h"
 #include "speccy/core/Rzx.h"     // Rzx::mode / onIn: RZX playback substitutes every IN
@@ -1375,7 +1376,7 @@ Z80_COLD void Z80::doNMI(void) {
         return;
     }
     nmi();
-
+    if (Multiface::enabled) Multiface::nmiAck();   // after the push: the stack write went to the old map
 }
 
 Z80_COLD void Z80::doNMIDOS(void) {
@@ -4140,22 +4141,18 @@ void Z80::decodeDDFD(RegisterPair& regIXY) {
             Z80Ops::addressOnBusIR(2);
             regIXY.word--;
 
-            if (REG_PC == 0x04d4) { // Save trap
+            if (REG_PC == 0x04d4) { // Save trap: SA-BYTES (48K ROM), flag already in A'
 
-                static bool SaveFileExists;
-
-                if (REG_HL == 0x1F80) {
-                    SaveFileExists = (Tape::tapeFileType == TAPE_FTYPE_TAP);
-                    if (!SaveFileExists)
-                        OSD::notify(OSD_TAPE_SELECT_ERR, LEVEL_WARN);
-                }
-
-                if (SaveFileExists) {
-                    regA = REG_HL == 0x1F80 ? 0x00 : 0xFF;
-                    regIXY.word++;
-                    REG_DE--;
-                    Tape::Save();
+                const uint8_t a = regA;
+                regA = REG_Ax;
+                regIXY.word++;
+                REG_DE--;
+                if (Tape::Save()) {
                     REG_PC = 0x555;
+                } else {            // no card / no file: the ROM saves as sound
+                    regA = a;
+                    regIXY.word--;
+                    REG_DE++;
                 }
 
                 // static uint8_t SaveRes;

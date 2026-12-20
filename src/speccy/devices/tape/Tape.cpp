@@ -76,7 +76,6 @@ uint32_t Tape:: mp3_read = 0;
 FIL Tape::tape;
 FIL Tape::cswBlock;
 string Tape::tapeFileName = "none";
-string Tape::tapeSaveName = "none";
 int Tape::tapeFileType = TAPE_FTYPE_EMPTY;
 uint8_t Tape::tapeStatus = TAPE_STOPPED;
 uint8_t Tape::SaveStatus = SAVE_STOPPED;
@@ -2292,45 +2291,46 @@ IRAM_ATTR void Tape::Read() {
     }
 }
 
-void Tape::Save() {
-    unsigned char xxor,salir_s;
-	uint8_t dato;
-	int longitud;
-	FIL* fichero = fopen2(tapeSaveName.c_str(), FA_WRITE | FA_CREATE_ALWAYS);
-    if (!fichero)
-    {
-        OSD::osdCenteredMsg(OSD_TAPE_SAVE_ERR, LEVEL_ERROR);
-        return;
+// The SA-BYTES trap (Z80_JLS.cpp, PC 0x04D4): one block, A = flag, IX = start, DE = length,
+// appended to SAVE_PATH. A file of its own, never the tape in the deck: SAVE must not grow
+// a user's game image. (Until 2026-12-20 every block went to a file called "none" with
+// FA_CREATE_ALWAYS, so only the last one survived.) False = nothing written, registers intact.
+static const char SAVE_PATH[] = "/saved.tap";
+
+bool Tape::Save() {
+    if (!FileUtils::fsMount) return false;
+    FIL* f = fopen2(SAVE_PATH, FA_WRITE | FA_OPEN_APPEND);
+    if (!f) {
+        OSD::notify(OSD_TAPE_SAVE_ERR, LEVEL_WARN);
+        return false;
     }
-
-	xxor=0;
-	
-	longitud=(int)(Z80::getRegDE());
-	longitud+=2;
-	
-	dato=(uint8_t)(longitud%256);
-    writeByteFile(dato, fichero);
-	dato=(uint8_t)(longitud/256);
-    writeByteFile(dato, fichero); // file length
-
-    writeByteFile(Z80::getRegA(), fichero); // flag
-	xxor^=Z80::getRegA();
-
-	salir_s = 0;
-	do {
-	 	if (Z80::getRegDE() == 0)
-	 		salir_s = 2;
-	 	if (!salir_s) {
-            dato = MemESP::readbyte(Z80::getRegIX());
-            writeByteFile(dato, fichero);
-	 		xxor^=dato;
-	        Z80::setRegIX(Z80::getRegIX() + 1);
-	        Z80::setRegDE(Z80::getRegDE() - 1);
-	 	}
-	} while (!salir_s);
-    writeByteFile(xxor, fichero);
-	Z80::setRegIX(Z80::getRegIX() + 2);
-    fclose2(fichero);
+    const uint8_t flag = Z80::getRegA();
+    uint16_t ix = Z80::getRegIX(), de = Z80::getRegDE();
+    const FSIZE_t start = f_size(f);
+    const uint16_t len = (uint16_t)(de + 2);
+    uint8_t buf[64];
+    uint32_t n = 0;
+    uint8_t x = flag;
+    bool ok = true;
+    auto put = [&](uint8_t b) {
+        buf[n++] = b;
+        if (n == sizeof(buf)) { UINT bw; ok = ok && f_write(f, buf, n, &bw) == FR_OK && bw == n; n = 0; }
+    };
+    put((uint8_t)len); put((uint8_t)(len >> 8)); put(flag);
+    for (uint32_t i = de; i; i--) {
+        const uint8_t b = MemESP::readbyte(ix++);
+        x ^= b;
+        put(b);
+    }
+    put(x);
+    if (n) { UINT bw; ok = ok && f_write(f, buf, n, &bw) == FR_OK && bw == n; }
+    if (!ok) { f_lseek(f, start); f_truncate(f); }     // a full card: no torn block
+    fclose2(f);
+    if (!ok) { OSD::notify(OSD_TAPE_SAVE_ERR, LEVEL_WARN); return false; }
+    if (flag == 0) OSD::notify(OSD_TAPE_SAVED, LEVEL_INFO);
+    Z80::setRegIX((uint16_t)(ix + 1));
+    Z80::setRegDE(0);
+    return true;
 }
 
 // The ROM trap found nothing it can fill from the file: the ROM is inside LD-BYTES

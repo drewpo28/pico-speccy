@@ -83,6 +83,7 @@ visit https://zxespectrum.speccy.org/contacto
 #define OSD_TAPE_FLASHLOAD "Fast loading tape file"
 #define OSD_TAPE_LOAD_ERR "ERROR Loading tape file"
 #define OSD_TAPE_SAVE_ERR "ERROR Saving tape file"
+#define OSD_TAPE_SAVED "Tape: saving to /saved.tap"
 #define OSD_TAPE_SELECT_ERR "No tape file selected"
 
 #define OSD_DLG_REBOOT "Reboot the board?"

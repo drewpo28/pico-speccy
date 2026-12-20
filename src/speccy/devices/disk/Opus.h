@@ -34,6 +34,7 @@ namespace Opus {
         return pc == 0x0008 || pc == 0x0048 || pc == 0x1708 || pc == 0x1748;
     }
     void m1Late(uint16_t pc);    // RAM-resident: after the fetch of a trapPc address
+    void remap();                // back over page 0 after the Multiface left it (paged only)
     void nmiTick();              // RAM-resident: nmiCnt reached 0 at an instruction start
 
     // The memory-mapped I/O (0x2800-0x3FFF while paged; CPU.cpp gsDmaPeek8/Poke8).

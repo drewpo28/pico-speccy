@@ -10,5 +10,13 @@ for f in "$SRC"/* "$SRC"/.[!.]*; do
     [ "$n" = .config ] && continue
     ln -sfn "$f" "$DST/$n"
 done
+# Snapshots are private too: through the links a quick save (Alt+F4) in a run overwrote the
+# owner's persist1.pss (2026-12-20).
+if [ -d "$SRC/pico-speccy" ]; then
+    rm -f "$DST/pico-speccy"; mkdir -p "$DST/pico-speccy/snapshots"
+    for f in "$SRC"/pico-speccy/*; do
+        n=$(basename "$f"); [ "$n" = snapshots ] || ln -sfn "$f" "$DST/pico-speccy/$n"
+    done
+fi
 rm -rf "$DST/.config"; cp -r "$SRC/.config" "$DST/.config"
 ls -d "$DST"/.config/pico-speccy/*-host/host/storage.nvs

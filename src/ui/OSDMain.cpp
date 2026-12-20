@@ -35,6 +35,7 @@ visit https://zxespectrum.speccy.org/contacto
 #include "drivers/board/BoardDesc.h"
 #include "speccy/devices/disk/PlusD.h"
 #include "speccy/devices/disk/Opus.h"
+#include "speccy/devices/Multiface.h"
 #include "speccy/machines/Sam/SamFdc.h"
 #include "speccy/core/Pss.h"
 #include <malloc.h>
@@ -58,6 +59,7 @@ visit https://zxespectrum.speccy.org/contacto
 #include "speccy/video/Video.h"
 #include "speccy/devices/Z80DMA.h"
 #include "speccy/core/Rzx.h"
+#include "speccy/machines/Spec256/Spec256.h"
 #include "app/ESPectrum.h"
 #include "app/messages.h"
 #include "app/Config.h"
@@ -2486,6 +2488,20 @@ void OSD::nmiAction() {
     }
     if (Z80Ops::isElm && Elm::nmiBlocked()) {     // SafeNMI g_zxi_080 bit 7
         notify(" NMI locked by the program ", LEVEL_INFO, 1200);
+        return;
+    }
+    if (Multiface::enabled && !DivMMC::enabled && !MB02::enabled) {   // its red button
+        // RZX playback and a .256 game run their own loops, which take no NMI.
+        if (Rzx::mode != 0 || Spec256::active)
+            notify(" Multiface: not during RZX / .256 ", LEVEL_INFO, 1200);
+        else if (Multiface::busy())
+            ;                           // its menu is up: the button does nothing, as on the real one
+        else if (PlusD::enabled) {      // the Plus D has a button of its own (G+DOS snapshots)
+            const uint8_t opt = hotkeyChooser(string(MENU_NMI_TITLE) + TXT_MF128 "\n" TXT_PLUSD "\n");
+            if (opt == 1) Multiface::request();
+            else if (opt == 2) Z80::triggerNMI();   // the 0x0066 trap pages G+DOS in
+        } else
+            Multiface::request();
         return;
     }
     if (DivMMC::enabled && MB02::enabled && MB02::booted) {

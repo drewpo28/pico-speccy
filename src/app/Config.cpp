@@ -219,6 +219,7 @@ string   Config::p3DiskFile[2] = { "", "" };
 uint8_t  Config::plusd = 0;
 uint8_t  Config::opus = 0;
 uint8_t  Config::opus_rom = 0;
+uint8_t  Config::multiface = 0;
 bool     Config::samWP[2] = { false, false };
 string   Config::samDiskFile[2] = { "", "" };
 bool     Config::samKeepTmp = false;
@@ -1811,6 +1812,7 @@ void Config::load() {
         nvs_get_u8("opus", opus, sts);
         nvs_get_u8("opus_rom", opus_rom, sts);
         if (opus_rom > 1) opus_rom = 0;
+        nvs_get_u8("multiface", multiface, sts);
         for (int i = 0; i < 4; i++) {
             char k[16]; snprintf(k, sizeof(k), "mb02d%d.wp", i);
             nvs_get_b(k, mb02WP[i], sts);
@@ -2336,6 +2338,7 @@ void Config::writeKeys(NvsWriter& buf) {
     nvs_set_u8(buf,"plusd", plusd);
     nvs_set_u8(buf,"opus", opus);
     nvs_set_u8(buf,"opus_rom", opus_rom);
+    nvs_set_u8(buf,"multiface", multiface);
     for (int i = 0; i < 4; i++) {
         char k[12]; snprintf(k, sizeof(k), "mb02d%d.wp", i);
         nvs_set_str(buf, k, mb02WP[i] ? "true" : "false");
@@ -2710,7 +2713,7 @@ static const char* const kSnapRebootKeys[] = {
     "AY48", "SAA1099", "ayConfig", "turbosound", "tsfm", "covox", "soundrive",
     "Issue2", "timex_video", "ulaplus", "betadisk", "trdosBios", "mode16col_onoff",
     "esxdos", "esxdos_ver", "esxdos_hdf", "esxdos_hd1", "mb02", "mb02d0.file", "mb02d1.file",
-    "mb02d2.file", "mb02d3.file", "plusd", "opus", "opus_rom", "zcontroller", "byte_cobmect_mode", "AluTiming",
+    "mb02d2.file", "mb02d3.file", "plusd", "opus", "opus_rom", "multiface", "zcontroller", "byte_cobmect_mode", "AluTiming",
     "rtc_enabled", "ide_scheme", "ide_img0", "ide_img1", "ide_chs0", "ide_chs1",
     "ide_raw0", "ide_raw1", "ide_rwin0", "ide_rwin1",
     "esx_raw", "esx_rwin", "zc_rwin", "zc_img",
@@ -2751,7 +2754,7 @@ const char* Config::snapKeyLabel(const std::string& key) {
         { "esxdos_hdf", "esxDOS image" },   { "esxdos_hd1", "esxDOS image" },
         { "mb02", "MB-02+" },               { "zcontroller", "Z-Controller" },
         { "plusd", "Plus D" },              { "opus", "Opus Discovery" },
-        { "opus_rom", "Opus ROM" },
+        { "opus_rom", "Opus ROM" },         { "multiface", "Multiface 128" },
         { "byte_cobmect_mode", "Byte COBMECT" }, { "AluTiming", "ULA timing" },
         { "rtc_enabled", "CMOS + NVRAM" },  { "ide_scheme", "IDE interface" },
         { "ide_img0", "IDE image" },        { "ide_img1", "IDE image" },
