@@ -19,8 +19,16 @@ github.com/mvvproject/Spec256-Games; `tools/make256.py --in <that> --out DIR` bu
 - **Mono arithmetic** (RUL1 flag 1, the DOS games): A := the master's A after arithmetic, not after
   AND / XOR / OR with a register (`writesAcc` = the RTL's list).
 - **Video**: the whole-line path of Pentagon 16col / eLeMeNt ZX (`col16Arm`, `col16DrawTick`), so no
-  ULA contention while a game runs, as in the MiSTer core. Refused with Gigascreen enabled, Timex
-  modes, borderless, overlays, the OSD stats row: the game then shows in its ZX colours.
+  ULA contention while a game runs, as in the MiSTer core. Refused with
+  borderless, overlays, the OSD stats row: the game then shows in its ZX colours.
+- **Timex modes and ULA+ are dropped while a game runs** (`dropModes`, frame end, before `VIDEO::EndFrame` acts on
+  them; hw-confirmed by the owner 2026-12-20, spec256j). Mad Mix 2 writes 02 to port FF in play: with Timex video on (the default)
+  the picture was garbage (mode 2 takes the attributes from 6000-77FF). The other 32 games, 1500 frames each, touch neither. Checked too with a stub in front of
+  Jetpac that sets mode 2, mode 6 (both garbage before) or ULA+ (no harm seen there: it came on before the slots were dealt). A read of port FF still returns the byte written, not the floating bus.
+- **Gigascreen is suspended while a game runs** (`gigascreenModeIncompatible`, hw-confirmed by the owner 2026-12-20, spec256j):
+  its blends live in slots 17..136, among the game's. Before that Gigascreen On meant ZX colours, and with Auto
+  switching TV soft (any Remaster filter) on and off broke the palette: the filter suspends Gigascreen, its
+  end resumed it and wrote the blends over the game's slots. Bench: `PICOSPECCY_FXAT=500:4,900:0`.
 - **Palette**: slots are dealt as colours first appear (222, `ElmHgfx.cpp palSlot`'s set), nearest
   after that. Of 33 games only Cybernoid II ran out (colours mixed with attributes).
 - **Memory**: planes 384 KB (48K) / 1 MB (128K) + 48 KB background, butter PSRAM. A `.256` with
@@ -32,7 +40,7 @@ plane must equal the master after every instruction, all memory every 250 frames
 random code and registers every other frame. Run one after any change to the executor:
 33 games x 750 frames and 2 x 12 M random instructions (48K, 128K): 0 bad. Control: a wrong RRC gives
 2770 bad in fuzz and NONE in Jetpac, which never executes it - a game alone is not the test.
-Opening a file on the bench: `ram=/X.256` in `storage.nvs`; Gigascreen off.
+Opening a file on the bench: `ram=/X.256` in `storage.nvs`.
 
 **Read windows (RUL1, hw-confirmed by the owner 2026-12-20, `debug/UVp2w-spec256c-1.1.7.elf`).** A sprite mirrored
 through a 256-byte table (Exolon `#6400`) looks the table up with a pixel byte as the address, so in those pages every

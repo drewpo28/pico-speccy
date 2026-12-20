@@ -5632,6 +5632,9 @@ bool VIDEO::gigascreenModeIncompatible() {
         || Config::arch == A_SAM
         // Enterprise: its own line renderer (Ep::lineOut), no prev-FB.
         || Config::arch == A_ENT
+        // Spec256: the game's colours are dealt over the same slots, and a page flip must
+        // not arm Auto (that frame would go out in ZX colours).
+        || Spec256::active
         // Video > Remaster: its tones live in the blend slots 17..80 (Remaster.h).
         || Remaster::wanted();
 }

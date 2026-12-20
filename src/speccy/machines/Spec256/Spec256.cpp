@@ -342,6 +342,27 @@ static bool bgTest(const BgPred& q) {
     }
     return false;
 }
+// Timex modes and ULA+ are not for these games (48K / 128K programs of their time), but a stray
+// OUT can switch one on (Mad Mix 2 does): the picture turns to garbage, and ULA+ writes its palette over
+// our slots. Dropped here, ahead of VIDEO::EndFrame, which is where either takes effect.
+void dropModes() {
+    if (VIDEO::timex_mode) {
+#if HOST_BUILD
+        Debug::log("[S256] Timex mode %d dropped, port FF = %02X", VIDEO::timex_mode, VIDEO::timex_port_ff);
+#endif
+        VIDEO::timex_mode = 0;
+        VIDEO::timexHiresRequest(false);
+    }
+    if (VIDEO::ulaplus_enabled) {
+#if HOST_BUILD
+        Debug::log("[S256] ULA+ dropped");
+#endif
+        VIDEO::ulaplus_enabled = VIDEO::ulaplus_palette_dirty = VIDEO::ulaplus_alubytes_dirty = false;
+        VIDEO::updateBorderBrd();
+        VIDEO::brdChange = true;
+    }
+}
+
 // The first rule that hits wins (MiSTer bg_rule_hit, sampled when the picture ends; Karabas bg_rules.vhd).
 void bgSelect() {
     State& s = *s_st;
@@ -1324,9 +1345,6 @@ bool load(const std::string& path) {
                s.dos ? "DOS" : s.poly ? "ZX-Poly" : "EmuZWin", g_monoArith ? "mono" : "plane", s.up, s.down, s.flags,
                s.bgNow, bgN, s.bgRuleN, (g_rom[0] != nullptr) + (g_rom[1] != nullptr), s.rules.n,
                s.rules.table[0], s.rules.table[1], s.rules.table[2], g_check ? ", SELF-CHECK" : "");
-    if (VIDEO::gigascreen_enabled || Config::timex_video)
-        OSD::notify(VIDEO::gigascreen_enabled ? " Spec256: turn Gigascreen off for the colours "
-                                              : " Spec256: Timex video on, colours may be missing ", LEVEL_INFO, 4000);
     return true;
 }
 

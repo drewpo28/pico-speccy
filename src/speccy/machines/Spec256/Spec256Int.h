@@ -39,6 +39,7 @@ extern uint16_t g_romFrom;
 extern bool g_romHoles;
 
 void bgSelect();                          // the scene's background, once a frame
+void dropModes();                         // frame end: no Timex modes, no ULA+
 
 // Cells to repaint: a word a line, a bit a column. The executor marks every store to a screen
 // bank, renderLine takes a line's word. SRAM, inside the loader's State.

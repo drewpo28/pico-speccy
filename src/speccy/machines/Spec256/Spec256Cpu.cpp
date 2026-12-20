@@ -445,6 +445,7 @@ static void fuzzSeed() {
     cpuReset();
 }
 void frameEnd() {
+    dropModes();
     bgSelect();
     if (!g_check) return;
     static const bool fuzz = !strcmp(getenv("PICOSPECCY_S256CHECK"), "fuzz");
@@ -471,7 +472,7 @@ void frameEnd() {
     }
 }
 #else
-void frameEnd() { bgSelect(); }
+void frameEnd() { dropModes(); bgSelect(); }
 #endif
 
 void cpuReset() {

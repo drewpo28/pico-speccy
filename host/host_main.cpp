@@ -420,6 +420,19 @@ extern "C" void host_frame_done(void) {
         static uint32_t frames = 0;
         if (++frames == (uint32_t)atoi(ap)) { VIDEO::applyPalette(); fprintf(stderr, "host: applyPalette at frame %u\n", frames); }
     }
+    // PICOSPECCY_FXAT="frame:mask,...": the picture filters switched at emulated frames, as
+    // the menu does it (Remaster.h masks: 1 Tones | 2 De-dither | 4 TV soft, 0 = off).
+    if (const char* fa = getenv("PICOSPECCY_FXAT")) {
+        static uint32_t frames = 0;
+        frames++;
+        for (const char* p = fa; p && *p; p = strchr(p, ',') ? strchr(p, ',') + 1 : nullptr) {
+            unsigned at = 0, mask = 0;
+            if (sscanf(p, "%u:%u", &at, &mask) == 2 && at == frames) {
+                Remaster::setMode((uint8_t)(mask & 7));
+                fprintf(stderr, "host: picture filters %u at frame %u\n", mask & 7, frames);
+            }
+        }
+    }
     uint8_t** fb = VIDEO::vga.frameBuffer;
     const int xres = VIDEO::vga.xres, yres = VIDEO::vga.yres;
     if (!fb || xres <= 0 || yres <= 0) return;
