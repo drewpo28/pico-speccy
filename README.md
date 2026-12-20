@@ -23,12 +23,16 @@ Board supported:
  - Olimex "RP2350pc" (PC2p2) — the RP2350B, 16 MB flash and 8 MB PSRAM are on the
    board itself; HDMI through HSTX only, ES8311 I2S codec, PWM audio on the jack
    (ported from Nicolae Muntean's fork, not tested by us);
+ - Adafruit "Fruit Jam" (FJp2) — the RP2350B, 16 MB flash and 8 MB PSRAM (GPIO47)
+   are on the board itself; HDMI through HSTX only with HDMI Data Island audio,
+   dual USB-A host hub via PIO-USB (GP1/2, 5V enable GP11), microSD on SPI0
+   (GP34–36/39); onboard TLV320DAC3100 unused;
  - the same four carriers + Waveshare "RP2350B-Plus-W" (m1p2ws / m2p2ws / DVp2ws /
    PCp2ws) — WiFi on board (Raspberry Pi Radio Module 2), 16 MB of flash and PSRAM
    pads on GPIO47; audio on GPIO40/41/42, LED on GPIO23;
  - the universal images: one firmware for several boards, the board picked at boot
    (UVp2: Murmulator 1.x / 2.0, Olimex PICO-PC, Pico DV and Waveshare PiZero with a
-   module without WiFi, and the Olimex RP2350pc; UVp2w: Murmulator 1.x / 2.0, Olimex PICO-PC and Pico DV with a
+   module without WiFi, Olimex RP2350pc, and Adafruit Fruit Jam on 16 MB; UVp2w: Murmulator 1.x / 2.0, Olimex PICO-PC and Pico DV with a
    Pi Pico 2 W, Pico Plus 2 W or Waveshare RP2350B-Plus-W, the module found by probing
    its radio). Options → Board overrides the choice.
 
@@ -55,7 +59,7 @@ module plugged into the carrier):
 | Murmulator 2.0 + Waveshare RP2350B-Plus-W | RP2350B + CYW43439 | `-DMURM2_WS=ON` | `m2p2ws-speccy-VGA-HDMI-16MB-<ver>.uf2`, `-VGA-HDMI-HSTX-16MB-` |
 | Pico DV Demo Base + Waveshare RP2350B-Plus-W | RP2350B + CYW43439 | `-DPICO_DV_WS=ON` | `DVp2ws-speccy-VGA-HDMI-16MB-<ver>.uf2` |
 | Olimex PICO-PC + Waveshare RP2350B-Plus-W | RP2350B + CYW43439 | `-DPICO_PC_WS=ON` | `PCp2ws-speccy-VGA-HDMI-16MB-<ver>.uf2`, `-VGA-HDMI-HSTX-16MB-` |
-| Any of Murmulator 1.x / 2.0, PICO-PC, Pico DV, PiZero (no WiFi), Olimex RP2350pc — board picked at boot | RP2350A / RP2350B | `-DUNIVERSAL=ON` | `UVp2-speccy-VGA-HDMI-<ver>.uf2`, `-16MB-` |
+| Any of Murmulator 1.x / 2.0, PICO-PC, Pico DV, PiZero (no WiFi), Olimex RP2350pc, Adafruit Fruit Jam (16 MB) — board picked at boot | RP2350A / RP2350B | `-DUNIVERSAL=ON` | `UVp2-speccy-VGA-HDMI-<ver>.uf2`, `-16MB-` |
 | Any of Murmulator 1.x / 2.0, PICO-PC, Pico DV + a W / WS module — board and module picked at boot | RP2350A / RP2350B + CYW43439 | `-DUNIVERSAL_W=ON` | `UVp2w-speccy-VGA-HDMI-<ver>.uf2`, `-16MB-` |
 
 `*p2w` and `*p2ws` images are NOT interchangeable: the two W modules wire the radio,

@@ -20,7 +20,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 HDR = os.path.join(HERE, '..', 'src', 'drivers', 'board', 'BoardDesc.h')
 BOARD_F_WS = 0x08
-NAMES = {1: 'MURM1', 2: 'MURM2', 3: 'PICO_PC', 4: 'PICO_DV', 5: 'ZERO2', 6: 'PICO_PC2'}
+NAMES = {1: 'MURM1', 2: 'MURM2', 3: 'PICO_PC', 4: 'PICO_DV', 5: 'ZERO2', 6: 'PICO_PC2', 7: 'FRUIT_JAM'}
 
 
 def fields():

@@ -359,10 +359,8 @@ extern uint8_t audio_driver_running;
 static bool s_hdmi_au = false;
 #endif
 void init_sound() {
-#if defined(FRUIT_JAM)
     // Fruit Jam v1 uses HDMI audio only (TLV320DAC3100 untouched); treat Auto as HDMI.
-    if (Config::audio_driver == 0) Config::audio_driver = 4;
-#endif
+    if (BOARD_IS(FRUIT_JAM) && Config::audio_driver == 0) Config::audio_driver = 4;
     audio_driver_running = Config::audio_driver;
 #if BOARD_UNIVERSAL
     // i2s_config's initializer ran before main() picked the board (BoardSelect).
