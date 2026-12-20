@@ -33,7 +33,7 @@ def check(name, got, want):
 
 base_trdos = arr('trdos/trdos_base.c',       'gb_rom_4_trdos_504t')
 base_pent  = arr('pentagon/pentagon_base.c', 'gb_rom_0_pentagon_128k')
-s128_1     = arr('128k/romSinclair128K.h',   'gb_rom_1_sinclair_128k')
+s128_1     = arr('128k/romSinclair128K.c',   'gb_rom_1_sinclair_128k')
 s48        = arr('48k/romSinclair48K.c',     'gb_rom_0_sinclair_48k')
 
 print("raw bases (must be the untouched dumps):")

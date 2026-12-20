@@ -2129,3 +2129,7 @@ from outside (objdump scan).
 Hw owed (zxovl2): Next + NeoGS FPS back to HEAD's in the same scene and free heap ~+19 KB; the log line
 `[OVL] ZX video released (framebuffer donor)` and `VIDEO: main FB ... 3 donated SRAM block(s)`; a 48K /
 Pentagon / Profi DS80 / Gigascreen boot renders as before; a 48K .z80 on a Next session reboots into it.
+
+**A ROM array defined in a header is one copy per includer** (2026-12-20): `gb_rom_1_sinclair_128k` was
+in flash twice (Config.cpp + ElmFlash.cpp, 16 KB). Now `romSinclair128K.c` + an extern. Check: `nm -S`,
+two symbols of one name; no other identical block >= 1 KB was left in the UVp2 / UVp2w 4 MB images.
