@@ -42,3 +42,7 @@
 - **F8 stats on the bench**: Shift+F8: `PICOSPECCY_KEYS="150:Left Shift:20,155:F8:6"`.
 - **SD read paths can corrupt a card** when they are wrong: host model and a spare card
   before the owner's.
+- **Spec256 `.256` games** (bench): a 48K config with `gigascreen_enabled=false`, `gigascreen_onoff=0`,
+  `ram=/X.256`; build the files with `make256.py` (`docs/notes/spec256.md`). In play: Jetpac
+  `150:1:8,200:3:8,260:5:10`; Atic Atac, Cybernoid I / II, Dizzy, Exolon, Renegade, Lode Runner, Sabre
+  Wulf get there from `60:1,100:0,140:Return,180:S,220:Space,260:1,300:0,340:Return` (frame ~400); Exolon then walks left on `6`.

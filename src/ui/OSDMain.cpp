@@ -2776,7 +2776,7 @@ void OSD::loadAnyFile() {
                 OSD::osdCenteredMsg("Enable MB-02+ first", LEVEL_WARN);
             }
         }
-        else if (ext == "pss" || ext == "sna" || ext == "z80" || ext == "p" || ext == "spg" || ext == "rzx" || ext == "nex" || ext == "snx" || ext == "bas") {
+        else if (ext == "pss" || ext == "sna" || ext == "z80" || ext == "p" || ext == "spg" || ext == "rzx" || ext == "nex" || ext == "snx" || ext == "bas" || ext == "256") {
             // Snapshot (.spg = TS-Conf program, switches the machine)
             if (!fromZip) FileUtils::SNA_Path = FileUtils::ALL_Path;
             Config::save();

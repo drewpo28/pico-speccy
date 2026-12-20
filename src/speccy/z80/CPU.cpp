@@ -51,6 +51,7 @@ visit https://zxespectrum.speccy.org/contacto
 #include "drivers/psram/psram_spi.h"
 #include "app/Debug.h"
 #include "speccy/devices/Z80DMA.h"
+#include "speccy/machines/Spec256/Spec256.h"
 #include "speccy/devices/zifi/ZiFi.h"
 #include "speccy/devices/storage/IDE.h"
 #include "speccy/devices/storage/DivMMC.h"
@@ -900,6 +901,7 @@ IRAM_ATTR void CPU::loop() {
         return;
     }
     if (__builtin_expect(Rzx::mode != 0, 0)) { loopRzx(_loop_t0); return; }
+    if (__builtin_expect(Spec256::active, 0)) { loopSpec256(_loop_t0); return; }
     int nbp = Config::numPcBP;
 
     BREAKPOINTS
@@ -1374,6 +1376,23 @@ void CPU::loopRzx(uint64_t _loop_t0) {
         }
     }
 
+    flashFrameTail(_loop_t0);
+    Rzx::endTFrame(statesInFrame);
+}
+
+// Spec256 frame: the ordinary checked core, and after every whole instruction the eight
+// colour planes take the same one (Spec256Cpu.cpp). No DMA, breakpoints or NMI here.
+void CPU::loopSpec256(uint64_t _loop_t0) {
+    while (tstates < statesInFrame) {
+        Spec256::before();
+        do { Z80::execute(); } while (!Z80::atInstrBoundary());
+        Spec256::after();
+    }
+    Spec256::frameEnd();
+    flashFrameTail(_loop_t0);
+}
+
+void CPU::flashFrameTail(uint64_t _loop_t0) {
     {
         uint64_t _ef_t0 = time_us_64();
         VIDEO::EndFrame();
@@ -1392,7 +1411,6 @@ void CPU::loopRzx(uint64_t _loop_t0) {
     tstates_frame = tstates;
     tstates_active = tstates_frame;
     tstates -= statesInFrame;
-    Rzx::endTFrame(statesInFrame);
     CPU::prev_tstates = tstates;
 }
 

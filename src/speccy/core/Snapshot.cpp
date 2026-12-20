@@ -58,6 +58,7 @@ visit https://zxespectrum.speccy.org/contacto
 #include "speccy/machines/Next/NexLaunch.h"
 #include "speccy/machines/Quorum.h"
 #include "speccy/machines/Hobbit.h"
+#include "speccy/machines/Spec256/Spec256.h"
 #include "app/Config.h"
 
 #include <sys/unistd.h>
@@ -119,6 +120,13 @@ bool LoadSnapshot(const string& filename, ArchIdx force_arch, RomsetIdx force_ro
         if (!native) loadFailMsg(bas ? "BAS needs running NextZXOS with raw SD access"
                                     : "SNX needs running NextZXOS with raw SD access");
         else if (native < 0) s_load_reported = true;
+    } else if (FileUtils::getLCaseExt(filename) == "256") {
+#if FLASH_16MB
+        res = Spec256::load(filename);
+        if (!res) s_load_reported = true;
+#else
+        loadFailMsg("Spec256 needs a 16 MB image");
+#endif
     } else if (FileUtils::hasPextension(filename)) {
         res = FileP::load(filename);
     } else if (FileUtils::hasSPGextension(filename)) {

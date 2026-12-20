@@ -42,6 +42,7 @@ visit https://zxespectrum.speccy.org/contacto
 #include "speccy/machines/Element/Element.h"
 #include "speccy/machines/Element/ElmHgfx.h"
 #include "speccy/machines/Enterprise/Ep.h"
+#include "speccy/machines/Spec256/Spec256.h"
 #include "speccy/machines/Sam/SamFdc.h"
 #include "app/PerfScope.h"
 #include "speccy/devices/storage/DivMMC.h"
@@ -2892,6 +2893,7 @@ void VIDEO::applyPalette() {
     if (Config::arch == A_SAM) samPaletteFlush();
     if (Config::arch == A_ENT) epPaletteFlush();
     if (Config::isElm()) Hgfx::paletteLost();
+    if (Spec256::active) Spec256::paletteLost();
 
     Debug::log2SD("applyPalette: done, 240+16+1 entries written");
 
@@ -8816,9 +8818,18 @@ static bool elmZxArm() {
         return false;
     return true;
 }
+// Spec256 takes the plain shape too: whole coloured lines at the end of their paper. What
+// it refuses (Gigascreen, hi-res, overlays ...) shows the game in its ZX colours.
+static bool spec256Arm() {
+    return !(VIDEO::paper_off || VIDEO::bl_live || ov_y1 > ov_y0 || VIDEO::timex_hires_live
+             || (Config::timex_video && VIDEO::timex_mode != 0) || VIDEO::gigascreen_enabled
+             || VIDEO::Draw_OSD169 != VIDEO::MainScreen);
+}
 bool VIDEO::col16Arm() {
-    if (Z80Ops::isElm) {
-        if (!elmZxArm()) return false;
+    if (Z80Ops::isElm || Spec256::active) {
+        if (Spec256::active) {
+            if (!spec256Arm()) { Spec256::repaintAll(); return false; }   // this frame is ZX-coloured
+        } else if (!elmZxArm()) return false;
         ts_line_t = (uint32_t)(tStatesScreen + 128) << ESPectrum::multiplicator;
         ts_row_idx = 0;
         col16_fast = true;
@@ -8847,7 +8858,13 @@ void VIDEO::col16DrawTick() {
         const uint32_t line = ts_row_idx;                 // content line 0..191
         const uint32_t frow = line + (uint32_t)lin_end;
         if (brdChange) DrawBorder();
-        if (Z80Ops::isElm) {
+        if (Spec256::active) {
+            if (vga.frameBuffer && frow < (uint32_t)vga.yres) {
+                curline = line;
+                linedraw_cnt = frow;
+                Spec256::renderLine((uint32_t*)vga.frameBuffer[frow] + lineptr_offset, line);
+            }
+        } else if (Z80Ops::isElm) {
             if (vga.frameBuffer && frow < (uint32_t)vga.yres) {
                 curline = line;
                 linedraw_cnt = frow;
@@ -10176,7 +10193,7 @@ __attribute__((noinline)) static bool declashFrame() {
     if (classic) {
         const bool giga = VIDEO::gigascreen_enabled &&
             (Config::gigascreen_onoff == 1 || (Config::gigascreen_onoff == 2 && VIDEO::gigascreen_auto_countdown));
-        if (giga || VIDEO::ulaplus_enabled || VIDEO::timex_hires_live || VIDEO::mode16col_enabled ||
+        if (giga || VIDEO::ulaplus_enabled || VIDEO::timex_hires_live || VIDEO::mode16col_enabled || Spec256::active ||
             (Config::timex_video && VIDEO::timex_mode != 0) || !VIDEO::grmem)
             return false;
     }
@@ -10187,7 +10204,7 @@ __attribute__((noinline)) static bool declashFrame() {
 __attribute__((noinline)) static bool remasterFrame() {
     const bool classic = !(Z80Ops::isTsconf || Z80Ops::isNext || Z80Ops::isEnt || Z80Ops::isElm ||
                            Z80Ops::isSam || Z80Ops::isAtm || Z80Ops::isProfi || Z80Ops::isTc2068);
-    const bool ok = classic && !VIDEO::gigascreen_enabled && !VIDEO::ulaplus_enabled &&
+    const bool ok = classic && !Spec256::active && !VIDEO::gigascreen_enabled && !VIDEO::ulaplus_enabled &&
         !VIDEO::timex_hires_live && !VIDEO::gmx_ext_live && !VIDEO::mode16col_enabled &&
         !(Config::timex_video && VIDEO::timex_mode != 0) && !VIDEO::bl_live &&
         VIDEO::vga.frameBuffer && (int)lin_end + 194 <= VIDEO::vga.yres;
@@ -10962,7 +10979,7 @@ extern uint16_t g_brd_col_v[], g_brd_col_n[]; extern uint8_t g_brd_col_used;
         Draw = &Blank;
         Draw_Opcode = &Blank_Opcode;
         ts_fast_armed = true;
-    } else if ((mode16col_enabled || Z80Ops::isElm) && col16Arm()) {
+    } else if ((mode16col_enabled || Z80Ops::isElm || Spec256::active) && col16Arm()) {
         // Pentagon 16col: whole line at the end of its paper (col16DrawTick) and the
         // fast memory path — armed by the flash helper (one test + call here: the
         // condition chain inlined cost this RAM function 300 B).

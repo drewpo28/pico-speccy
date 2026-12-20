@@ -1,0 +1,65 @@
+# Spec256 (`.256`): games recoloured in 256 colours
+
+Module `src/speccy/machines/Spec256/`, 16 MB images only (`FLASH_16MB`). Reference: the MiSTer
+core github.com/albconde/SPEC256_MISTER (GPL v3; `rtl/cpu/spec256_cpu.vhd`, `rtl/spec256_core.vhd`,
+`rtl/video/video_spec256.vhd`, `tools/README.md` = the file format). Game files:
+github.com/mvvproject/Spec256-Games; `tools/make256.py --in <that> --out DIR` builds 33 of the 38
+`.256` files from it. Neither the games nor the `.256` files go into the repo or the catalog.
+
+## Stage 1 (2026-12-19; runs on UVp2w, hw-confirmed 2026-12-20)
+
+- **Model.** The ordinary Z80 (master) runs the game; eight plane Z80s run the same instructions
+  on a coloured memory, one colour bit each. PC, SP, I, R and the flags except Carry are the
+  master's; A, Carry, BC, DE, HL, IX, IY and the shadows are the planes' own. Data addresses are the
+  master's. `Spec256Cpu.cpp` is one executor on `uint64_t` registers (byte i = plane i, SWAR add).
+- **Step.** `CPU::loopSpec256` (flash, beside `loopRzx`): `before()` captures the master's registers
+  and the opcode bytes, `Z80::execute()` to the instruction boundary, `after()` runs the planes from
+  the capture. Port input, LD A,I/R = the master's result. An accepted interrupt = IFF1 fell without
+  a DI: its pushed PC is copied into the planes. The shared Z80 core is untouched.
+- **Mono arithmetic** (RUL1 flag 1, the DOS games): A := the master's A after arithmetic, not after
+  AND / XOR / OR with a register (`writesAcc` = the RTL's list).
+- **Video**: the whole-line path of Pentagon 16col / eLeMeNt ZX (`col16Arm`, `col16DrawTick`), so no
+  ULA contention while a game runs, as in the MiSTer core. Refused with Gigascreen enabled, Timex
+  modes, borderless, overlays, the OSD stats row: the game then shows in its ZX colours.
+- **Palette**: slots are dealt as colours first appear (222, `ElmHgfx.cpp palSlot`'s set), nearest
+  after that. Of 33 games only Cybernoid II ran out (colours mixed with attributes).
+- **Memory**: planes 384 KB (48K) / 1 MB (128K) + 48 KB background, butter PSRAM. A `.256` with
+  #7FFD bit 5 set starts on A_48K, else A_128K with ROM 1 (the format knows only the 48K ROM).
+- **No DMA, breakpoints or NMI** in the loop.
+
+**Self-check** (host): `PICOSPECCY_S256CHECK=1` loads the planes as plain copies of the RAM: every
+plane must equal the master after every instruction, all memory every 250 frames. `=fuzz` reseeds
+random code and registers every other frame. Run one after any change to the executor:
+33 games x 750 frames and 2 x 12 M random instructions (48K, 128K): 0 bad. Control: a wrong RRC gives
+2770 bad in fuzz and NONE in Jetpac, which never executes it - a game alone is not the test.
+Opening a file on the bench: `ram=/X.256` in `storage.nvs`; Gigascreen off.
+
+**Read windows (RUL1, hw-confirmed by the owner 2026-12-20, `debug/UVp2w-spec256c-1.1.7.elf`).** A sprite mirrored
+through a 256-byte table (Exolon `#6400`) looks the table up with a pixel byte as the address, so in those pages every
+plane must read at the address in its OWN registers (`rdRuled`; first rule that hits wins, master's address if any
+plane points into the ROM). Without it the mirrored sprite lost its colour: Exolon's hero walking left (owner on hw),
+black men in Renegade, black palm in Treasure Island Dizzy, missing furniture in Scooby-Doo, a black clump in Bubbler -
+all five right now. Ten of the 33 games carry windows; only they pay for the test on every read. Under
+`PICOSPECCY_S256CHECK` a window over 4000-FFFF is always on, so the fuzz covers each pointer pair: 0 bad.
+
+**Not done:** RUL1 master opcodes (Sabre Wulf, for "Colours: Original" only), BGX1 scene rules (the
+default background stays), GRX1 ROM font, ZX-Poly modes. The log line `[S256] not done yet` says which of these a game asks for.
+**Speed** (UVp2w on the board, owner 2026-12-19): the first version ran at 30 FPS, IDL -12 ms. PC profile of core0:
+`renderLine` 27 % + `plainSlot` 3 % (a fifth of it waiting for the planes in PSRAM, a quarter for the background),
+`MemESP::readbyte` 19 % (seven opcode bytes fetched one call each), `before` 8 %, `after` + helpers ~11 %.
+Round 2 (`debug/UVp2w-spec256b-1.1.7.elf`, 50 FPS with a positive IDL, hw-confirmed by the owner 2026-12-20): the opcode is one 8-byte copy off
+the page; only cells that were written are painted (`g_dirty`, marked by the executor's `wr`); both files -O2.
+0-18 % of the cells change in the 33 games. Next levers if it is not enough: the executor in an overlay
+window (it runs from flash), the screen bank's planes in SRAM (48 KB).
+
+**Repaints**: the framebuffer keeps the cells that did not change. `repaintAll()` after a frame the line path was
+not armed for, after 200 ms without a frame (menu), on a new framebuffer row; a screen-bank flip repaints the
+line; FLASH marks its cells; 1 line in 16 is repainted every frame anyway. `PICOSPECCY_S256DRAW=1` (host) paints
+every line whole as well and compares, with the 1-in-16 off: 33 games x 750 frames, 5 lines of 4.75 M differ,
+none of them twice running (a line drawn between the master's store and its mark; the next frame has it).
+**F5 / F2 / catalog** open `.256` (16 MB images; a 4 MB one says so); ZIP members too, not tried.
+
+**Cost for the other machines** (UVp2w objects, 2026-12-19): RAM code +4 B on 16 MB images (`CPU` -16, `Video` +20),
+0 on 4 MB, where the module is compiled out. `loopRzx`'s frame tail moved to `CPU::flashFrameTail`, shared
+with `loopSpec256`. Bench check against a HEAD build: `dandare.rzx` (SPIN) and `dnawarrior.rzx`
+(Spectaculator), 90 s each, no desync, same rooms and scores; a plain SNA runs. NOT hw-tested.

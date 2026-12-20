@@ -194,6 +194,8 @@ public:
     // call this for executing a frame's worth of instructions
     static void loop();
     static void loopRzx(uint64_t loopT0);   // RZX playback frame (Rzx.h)
+    static void loopSpec256(uint64_t loopT0);   // Spec256 frame (Spec256.h), flash
+    static void flashFrameTail(uint64_t loopT0);   // EndFrame + FDD + frame wrap of the two loops above
 
     static void updateStatesInFrame();
 

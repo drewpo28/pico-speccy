@@ -145,6 +145,7 @@ extern "C" volatile uint32_t hdmi_au_late_write_ct;
 #include "speccy/devices/gs/NgsSd.h"
 #include "speccy/devices/gs/NgsMp3.h"
 #include "speccy/core/Rzx.h"
+#include "speccy/machines/Spec256/Spec256.h"
 
 // +3 disk auto-start (plus3AutoBoot*, below ESPectrum::reset). Guest frames.
 #define P3BOOT_DELAY_FRAMES  150
@@ -2477,6 +2478,7 @@ void ESPectrum::reset(uint8_t romInUse) {
 #if PERF_TRACE
   PerfFdc::reset();
 #endif
+  Spec256::stop();
   Rzx::onReset();   // a reset ends an RZX playback (not the one its own snapshot load does)
   // esxDOS: the TC2068 runs its own build of the ROM; a machine switch ends here.
   DivMMC::romSync();

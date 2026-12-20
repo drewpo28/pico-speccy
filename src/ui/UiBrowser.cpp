@@ -265,6 +265,7 @@ static const char* typeLabel(const string& lcext) {
     if (lcext == "ept")                                     return "Enterprise tape";
     if (lcext == "sna" || lcext == "z80" || lcext == "p")   return "Snapshot";
     if (lcext == "pss")                                     return "pico-speccy snapshot";
+    if (lcext == "256")                                     return "Spec256 game";
     if (lcext == "spg")                                     return "TS-Conf program";
     if (lcext == "rzx")                                     return "Input recording";
     if (lcext == "trd" || lcext == "scl" || lcext == "fdi"
@@ -309,7 +310,7 @@ static bool viewableExt(const string& lcext) {
 // whitespace) — READ.ME, FILE_ID, a readme without an extension.
 static bool infoKnownExt(const string& e) {
     static const char* const kExt[] = { "tap", "tzx", "pzx", "csw", "ept", "trd", "scl", "sna", "z80",
-        "szx", "spg", "pss", "rzx", "fdi", "dsk", "mgt", "sad", "udi", "hdf", "pro", "mbd", "td0", "hdd",
+        "szx", "spg", "pss", "rzx", "256", "fdi", "dsk", "mgt", "sad", "udi", "hdf", "pro", "mbd", "td0", "hdd",
         "atm", "kdi", "odi", "od2", "qdi", "fdd", "sco", "xdi", "cpm",
         "img", "vhd", "mmc", "zip", "gz" };
     for (const char* k : kExt) if (e == k) return true;

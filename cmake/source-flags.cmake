@@ -46,6 +46,10 @@ set_source_files_properties(src/speccy/devices/sound/midi_wt.c PROPERTIES
     COMPILE_FLAGS "-O3 -ffast-math -funroll-loops")
 set_source_files_properties(src/speccy/video/Video.cpp PROPERTIES
     COMPILE_FLAGS "-O3 -funroll-loops")
+# Spec256: the plane executor runs after every guest instruction, the cell painter per pixel;
+# at -Os add8 / cell / plainSlot stayed calls into flash.
+set_source_files_properties(src/speccy/machines/Spec256/Spec256Cpu.cpp src/speccy/machines/Spec256/Spec256.cpp PROPERTIES
+    COMPILE_FLAGS "-O2")
 # Clash fix (Declash): frameEnd once a frame and line() per paper line, both flash-
 # resident. At -Os bmpAt/fgAt/bits32 stayed out-of-line calls in every inner loop
 # (2026-12-02, declash6 -> 15 FPS in Manic Miner with the sprite-shape search).
