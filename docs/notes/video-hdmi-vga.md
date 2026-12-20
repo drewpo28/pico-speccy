@@ -1470,8 +1470,13 @@ pair slot (L, R), 2 source px. The integer scalers repeat whole BYTES, so:
 - **x3 (1280x720, 1440x576, 1024x768 x3, PIO)**: x3 page `[L L R R]` -> L L R / L R R,
   source widths 2,1,1,2 (x1.5 cannot be integer); in an 8-px glyph cols 0,3,4,7 are
   double, so the middle of a letter is fat. Inherent, no 4-word slot pattern fixes it
-  (even byte reads words 0..2, odd 1..3). The HSTX expander x3 still does
-  L R L | R L R (doubled glyph, the bug the PIO page fixed) — owed.
+  (even byte reads words 0..2, odd 1..3). The HSTX expander x3 did
+  L R L | R L R (doubled glyph strokes, owner's photo of the Profi menu at 800x600 x3,
+  2026-12-20): `hdmi_big_line` now picks the slot half per mode and
+  gives the PIO pattern, hw-confirmed 2026-12-20 (`debug/UVp2w-x3pair-1.1.7`). No separate loop on
+  purpose: +126 B there moved the Z80 registers over 0x20040000 (24 B of slack).
+  **VGA x3 / x4 (`vga_big_scale`, dma_handler_VGA) repeat the pair the same way — owed**:
+  a pair loop costs +140 B of `.data`, which has to be found elsewhere first.
 - **x4 (1024x768 x4)**: the byte twice gave **L R L R** (owner: "lost the second
   pixels"). Fix: `hdmi_pair_solid[256]` (heap 512 B, built in
   `hdmi_set_profi_ds80_mode`): pair slot -> its (L,L) and (R,R) solid slots, so x4 emits

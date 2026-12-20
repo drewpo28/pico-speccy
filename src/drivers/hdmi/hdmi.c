@@ -846,10 +846,16 @@ static int __attribute__((noinline)) __not_in_flash_func(hdmi_big_line)(
                 o[0] = a; o[1] = b; o[2] = a; o[3] = b; o += 4;
             }
         } else if (hdmi_big_scale == 3) {
-            for (int x = 0; x < cols; x += 2) {   // two bytes = six pixels, parity a b a | b a b
+            // Two bytes = six pixels, parity a b a | b a b. A pair byte (DS80 etc.) is
+            // L L R | L R R, as the PIO x3 page (hdmi_x3_mirror): L R L | R L R showed
+            // every glyph stroke twice. One loop, only the slot half differs: code
+            // growth here moves .bss (the Z80 registers) over the 0x20040000 bank line.
+            const uint pr = profi_ds80_active ? 1 : 0;
+            const uint32_t *__restrict lam = la + pr, *__restrict lbm = lb + 1 - pr;
+            for (int x = 0; x < cols; x += 2) {
                 const uint p = in[x ^ 2], q = in[(x + 1) ^ 2];
-                o[0] = la[p * 2]; o[1] = lb[p * 2 + 1]; o[2] = la[p * 2];
-                o[3] = lb[q * 2 + 1]; o[4] = la[q * 2]; o[5] = lb[q * 2 + 1]; o += 6;
+                o[0] = la[p * 2]; o[1] = lbm[p * 2]; o[2] = lam[p * 2];
+                o[3] = lbm[q * 2]; o[4] = lam[q * 2]; o[5] = lb[q * 2 + 1]; o += 6;
             }
         } else {
             for (int x = 0; x < cols; x++) {
