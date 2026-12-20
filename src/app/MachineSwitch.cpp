@@ -243,6 +243,13 @@ bool commit(ArchIdx arch, RomsetIdx romset) {
         }
         Opus::init();
         Opus::powerOn();    // the same power cycle for the Opus's 2K RAM
+        // ZX Interface 1: the same bus; the cartridges stay in.
+        if (Config::if1 && !If1::machineOk(arch, romset)) {
+            Config::if1 = 0;
+            Debug::log("[MACH switch] Interface 1 disabled: not available on %s", archToStr(arch));
+            OSD::osdCenteredMsg("ZX Interface 1 disabled", LEVEL_WARN, 2000);
+        }
+        If1::init();
         // Multiface 128: the same bus.
         if (Config::multiface && !Multiface::machineOk(arch, romset)) {
             Config::multiface = 0;

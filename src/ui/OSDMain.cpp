@@ -2749,6 +2749,16 @@ void OSD::loadAnyFile() {
             if (!(opus ? Opus::launchDisk(fname.c_str()) : plusd ? PlusD::launchDisk(fname.c_str()) : Sam::launchDisk(fname)))
                 OSD::osdCenteredMsg(MSG_NET_UNSUPPORTED, LEVEL_WARN, 2200);
         }
+        else if (ext == "mdr") {
+            // A Microdrive cartridge: Enter = drive 1, the Interface 1 on, F5 = the slot picker.
+            if (!fromZip) FileUtils::DSK_Path = FileUtils::ALL_Path;
+            if (forcePopup) {
+                nm::runDiskSlots(IFACE_MDV, fname.c_str());
+                forcePopup = false;
+                goto f5_retry;
+            }
+            if (!If1::launchCart(fname.c_str())) OSD::osdCenteredMsg(MSG_NET_UNSUPPORTED, LEVEL_WARN, 2200);
+        }
         else if (FileUtils::ifaceForExt(ext) == IFACE_PLUS3) {
             // A +3 disk. The image is only meaningful on a +3, so mounting one
             // from another machine switches to the +3 and resets into it — the
@@ -3484,7 +3494,7 @@ void OSD::do_OSD(fabgl::VirtualKey KeytoESP, bool ALT, bool CTRL) {
                 bool hasFdd = ((Z80Ops::isPentagon || Z80Ops::isProfi || Z80Ops::isScorpion)
                                 || (Z80Ops::is128 && Z80Ops::isByte)
                                 || ((Z80Ops::is48 || Z80Ops::is128) && (MB02::enabled || Config::betadisk))
-                                || PlusD::enabled || Opus::enabled || Z80Ops::isSam   // SamFdc line
+                                || PlusD::enabled || Opus::trapsOn() || Z80Ops::isSam   // SamFdc line / the Microdrives
                                 || Z80Ops::isP3
                                 || Z80Ops::isTsconf
                                 || Z80Ops::isAtm
@@ -9603,6 +9613,28 @@ void plus3CreateImage() {
         Config::save();
     }
     nm::uiToast("Disk created", false, 1500);
+}
+
+// Write an empty formatted Microdrive cartridge (254 sectors, 126 KB free).
+void mdvCreateCart() {
+    string name = "new";
+    if (!nm::uiPrompt("Cartridge name", name, 10)) return;
+    while (!name.empty() && name.back()  == ' ') name.pop_back();
+    while (!name.empty() && name.front() == ' ') name.erase(name.begin());
+    if (name.empty()) return;
+    const string path = FileUtils::DSK_Path + name + ".mdr";
+    FILINFO fno;
+    if (f_stat(path.c_str(), &fno) == FR_OK) { nm::uiToast("File already exists", true, 2000); return; }
+    if (!If1::createBlank(path, name.c_str())) { nm::uiToast("Create failed", true, 2000); return; }
+    static const char* const where[] = { "Drive 1", "Drive 2", "Drive 3", "Drive 4", "Drive 5",
+                                         "Drive 6", "Drive 7", "Drive 8", "Leave it on the card" };
+    static_assert(sizeof(where) / sizeof(where[0]) == If1::DRIVES + 1);
+    const int slot = nm::uiPickList("Insert it into", where, If1::DRIVES + 1, 0);
+    if (slot >= 0 && slot < If1::DRIVES) {
+        DiskSlots::slotMount(IFACE_MDV, (uint8_t)slot, path);
+        Config::save();
+    }
+    nm::uiToast("Cartridge created", false, 1500);
 }
 
 void ideCreateImage() {

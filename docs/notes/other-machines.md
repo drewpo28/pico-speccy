@@ -2144,7 +2144,7 @@ rowPump removed) are worth it. Done here, all in `ElmHgfx.cpp`:
 
 ## ZX Interface 2 cartridges on the 48K (`src/speccy/machines/If2.*`, 2026-10-15, hw-confirmed DVp2: owner "работает" on `debug/DVp2-if2-1.0.10`, not itemised)
 
-A `.rom`/`.bin` of at most 16 KB (F5, zip, Web catalog, Machine > Interface 2 cartridge)
+A `.rom`/`.bin` of at most 16 KB (F5, zip, Web catalog, Devices > ZX Interface 2; under Machine until 2026-12-20)
 is plugged in as an IF2 cartridge: the machine switches to the stock 48K (`A_48K, R_48K`)
 and `rom[0]` points at the ALF cartridge window (`Alf::Cart`, `g_alfWindow`: file kept
 open on SD, 16 KB heap buffer, no flash write). Bigger files stay ALF cartridges.
@@ -2153,7 +2153,12 @@ open on SD, 16 KB heap buffer, no flash write). Bigger files stay ALF cartridges
 Writes into the window are dropped by MemESP's existing `g_alfWindow` guard. While a
 cartridge is in: esxDOS is taken off the bus at `CPU::reset` (`If2::onReset`, the Rzx
 suspend; given back when it is out), the 48K TR-DOS `#3Dxx` trap skips the window, and
-`tapeFastMachineOk()` is false. It comes out on F11 (the DOCK rule), on any machine
+`tapeFastMachineOk()` is false. **`If2::romcs` (2026-12-20, host-tested, NOT hw-tested)**: while the
+cartridge is in, the page-in of the Interface 1, Opus, Plus D and MB-02+ does nothing; their ports stay on
+the bus. Before, JetPac (which executes #0008) hung with the Interface 1 on. For the Interface 1 this is the
+hardware (Sinclair service manual 1.3.1, 3.3: ROMCS2 disables both ROMs); for the other three it is our
+choice. The Multiface 128 is left alone: only its button pages it in. Set by `bindRom`,
+cleared when the cartridge is unplugged, so it holds before the reset that starts the cartridge. It comes out on F11 (the DOCK rule), on any machine
 switch away from stock 48K, on Eject, and when ZipExtract/quick-start reuses its temp
 path. F1 Info on a `.rom`/`.bin` (`If2::describe`): type (IF2 cartridge / 48K system ROM
 / ALF cartridge), CRC32, own IM1 handler at #0038, what Enter will do. Test material:
@@ -2785,6 +2790,49 @@ OpusDiscovery_Manual.pdf (Microdrive syntax: `FORMAT "m";1;"name"`, `CAT 1`,
   +124, poke16_generic +112, pageIn 112, peek16_generic +104, execute +76, poke8_generic
   +64, m1Late 40, peek8_generic +36, pageOut 28, two veneers to memRead/memWrite), .bss +20.
 - Not done: printer, a format-new-disk action in the UI (createEmptyOpd exists).
+- **The remembered disks were lost when the Plus D or the Opus was switched on from the menu**
+  (found 2026-12-20, host-confirmed before and after): the menu saves the config before its live hook puts the
+  disks in, and that save re-read the empty drives into `samDiskFile`. `Config::save` now tests
+  `PlusD::enabled` / `Opus::enabled`, not the settings. NOT hw-tested.
+
+## ZX Interface 1 and Microdrives (2026-12-20, NOT hw-tested)
+
+`src/speccy/devices/disk/If1.*`, model = Fuse `peripherals/if1.c` (the tape moves by port accesses,
+not by T-states); MAME's intf1.cpp only logs the ports. ROM `src/speccy/roms/if1.h` = edition 2
+(if1-2.rom, CRC32 BB66DD1E). Manual of the drive: speccy4ever `doc/mdi1i2sm.pdf`.
+
+- 48K / 128K / grey +2 (`If1::machineOk`), Config `if1`, `mdv0.file` .. `mdv7.file`. One page-0 owner:
+  esxDOS, MB-02+, Betadisk, Plus D and Opus go off with it, the last one touched wins. The Multiface 128
+  works over it (saves to a Microdrive, `If1::remap` on its page-out).
+- **With an Interface 2 cartridge in, the cartridge wins** (service manual 1.3.1: ROMCS2 disables the IF1's
+  own ROM through D10 as well as the 48K ROM): `If2::romcs`, see the Interface 2 section.
+- **Paging reuses the Opus "late" trap**: in after the M1 at 0x0008 / 0x1708 (both ROMs hold the same byte
+  there), out after 0x0700. `Opus::trapsOn()` covers both, so the fetch loops carry nothing new.
+- **Ports** `(lo & 0xE7) == 0xE7 && lo != 0xFF`: #E7 data, #EF status / control (motor chain on the CLK
+  edge), #F7 net and RS-232, a stub.
+- **.mdr** = 10..254 sectors x 543 bytes (15 header + 528 record) + an optional write-protect byte, which is
+  the tab F2 flips. One sector buffered per drive, written back on a sector change, a motor stop or 25
+  idle frames. The RAM is there only while a cartridge is in.
+- F5 on an .mdr: `If1::launchCart` (drive 1, interface on, reset; already on = a cartridge change). Autostart
+  is the user's `RUN`: the ROM loads the file "run" from drive 1.
+- **`RUN` answers "Program finished"** (owner, 128K, 2026-12-20; looked like the Multiface 128, is not): the ROM
+  (0x00D2) autoloads only while FLAGS3 bit 1 is set, i.e. when this very RST 8 created the Interface 1
+  variables. So `RUN` has to be the FIRST thing that reaches the interface after a reset: a `CAT` or any
+  error report before it spends the chance. F11 gives it back (so did switching the Multiface: F_ZXRESET).
+  Host: 48K, Multiface off, `CAT 1` then `RUN` = the message, F11 then `RUN` = the game.
+- **`mdvFile` is kept by DiskSlots, never re-read in `Config::save`**: the first version did and lost the
+  cartridge when the interface was switched on from the menu (see the Opus note above).
+- F1 (`FileInfo.cpp`): `viewMDR`, `viewOPD` (catalogue from offset 0x100, 16-byte entries: tail, first and
+  last block, name; block n at (n+1)*256; ends at last = 0xFFFF). F8: `MDV1 STOP SEC:000/254`.
+- `.pss`: PSI1 (paging, lines, motor, each head's position) and the cartridge paths.
+- **Host bench 2026-12-20**: `RUN` / `CAT` on the 48K and 128K (Exolon 48K and 128K, CoinzAreMine, Target
+  Renegade), FORMAT / SAVE / LOAD on an empty cartridge, a Multiface save of a running Exolon and its reload,
+  quick save in the middle of a load, F5 from an esxDOS config, the menu switch from the Opus, New cartridge, F2.
+- After FORMAT one sector has a bad record checksum; the owner's `Target Ranegade 128k.mdr` has one too.
+  Taken for the ROM's tape-end sector, not investigated.
+- Eight drives (`If1::DRIVES`, owner 2026-12-20; two at first): the ROM clocks a chain of eight motors (0x1565),
+  drive N = bit N-1 of the shift register. `mdv0.file` .. `mdv7.file`; PSI1 holds 12 bytes per drive, fewer is fine.
+- Not done: RS-232 and the network, ROM edition 1.
 
 ## Multiface 128 (2026-12-20, hw-confirmed 2026-12-20 by the owner: button + Return on 48K and 128K, save to Opus or +D and reload, the Plus D chooser)
 

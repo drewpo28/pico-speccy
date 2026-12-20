@@ -442,7 +442,9 @@ const char* romsetName(int32_t composite);
     X(SET_TVSOFT,         AC_LIVE,   F_PREVIEW,             get_tvsoft,     put_tvsoft,    hook_tvsoft,    -1) \
     /* Devices > Multiface 128 (Config::multiface): ROM + 8K RAM over page 0 on the    */ \
     /* NMI hot key. Live, the Z80 restarts (F_ZXRESET). APPEND ONLY.                   */ \
-    X(SET_MULTIFACE,      AC_LIVE,   F_ZXRESET,             get_multiface,  put_multiface, hook_multiface, -1)
+    X(SET_MULTIFACE,      AC_LIVE,   F_ZXRESET,             get_multiface,  put_multiface, hook_multiface, -1) \
+    /* Devices > ZX Interface 1 (Config::if1): ROM + Microdrives. Live, the Z80 restarts. */ \
+    X(SET_IF1,            AC_LIVE,   F_ZXRESET,             get_if1,        put_if1,       hook_if1,       -1)
 
 #define NM_X_ENUM(id, cls, flags, g, p, h, f) id,
 enum SettingId : uint16_t {

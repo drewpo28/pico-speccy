@@ -1029,7 +1029,8 @@ so). `debug/*p2w-*.elf` files from before 2026-10-12 are Waveshare builds.
   **2026-11-27, merged into main (03db257c)**: the GM.DLS flash bank and its floors are
   gone on every image, so "GM.DLS window" above is history (no GM.DLS on a Pico 2 W:
   no PSRAM, no built-in bank). Same day (owner): **Enterprise, ProfROM/ScorpEvo and
-  esxDOS 0.8.9 are back on the Pico 2 W image** — their four ROM objects are left out
+  esxDOS 0.8.9 are back on the Pico 2 W image** (ScorpEvo left every 4 MB image again 2026-12-20,
+  `SCORPEVO_ROM`) — their four ROM objects are left out
   of `PSRAMROM_DATA_EXCLUDE` there (cmake/memory-layout.cmake), so they land in ordinary
   flash `.rodata`; their gates use `FlashRoms::flashRomsUsable()` (true under
   `PSRAMROMS_ABSENT`, `intact()` elsewhere), the PSRAM-only machines keep

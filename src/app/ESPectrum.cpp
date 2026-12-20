@@ -118,6 +118,7 @@ extern "C" volatile uint32_t hdmi_au_late_write_ct;
 #include "speccy/devices/disk/MB02.h"
 #include "speccy/devices/disk/PlusD.h"
 #include "speccy/devices/disk/Opus.h"
+#include "speccy/devices/disk/If1.h"
 #include "speccy/devices/Multiface.h"
 #include "speccy/machines/Plus3/Plus3Fdc.h"
 #include "speccy/devices/sound/Midi.h"
@@ -1473,6 +1474,16 @@ void ESPectrum::setup() {
   // MGT Plus D: it owns page 0 (ROM + RAM over 0x0000-0x3FFF, the M1 traps at 0x0008 /
   // 0x003A / 0x0066 / 0x028E) and the ports #E3/#EB, so the other page-0 interfaces stay
   // off for this boot. Not persisted: turning the Plus D off brings the user's picks back.
+  // ZX Interface 1: the same window and the late traps.
+  if (Config::if1 && If1::machineOk(Config::arch, Config::romSet)) {
+    if (Config::esxdos || Config::mb02 || Config::betadisk || Config::plusd || Config::opus)
+      Debug::log("setup: Interface 1 on - the other disk interfaces off");
+    Config::esxdos = 0;
+    Config::mb02 = false;
+    Config::betadisk = false;
+    Config::plusd = 0;
+    Config::opus = 0;
+  }
   // Opus Discovery: the same page-0 window and the late M1 traps; one of the two.
   if (Config::opus && Opus::machineOk(Config::arch, Config::romSet)) {
     if (Config::esxdos || Config::mb02 || Config::betadisk || Config::plusd)
@@ -2097,6 +2108,8 @@ void ESPectrum::setup() {
   PlusD::reset();
   Opus::init();
   Opus::reset();
+  If1::init();
+  If1::reset();
   Multiface::init();
   Multiface::reset();
 
@@ -2686,6 +2699,7 @@ void ESPectrum::reset(uint8_t romInUse) {
   PlusD::reset();
   if (s_reset_keeps_card) PlusD::pageOut();
   Opus::reset();    // Opus Discovery: paged out, PIA + controller reset
+  If1::reset();
   // A machine reset resets the controller but not the drives — the disks stay in,
   // exactly as they do when the reset button on a real +3 is pressed.
   Plus3Fdc::reset();
@@ -5949,6 +5963,9 @@ void ESPectrum::loop() {
             // The SamFdc pair (VL1772 / WD1772): not the Betadisk's WD1793.
             SamFdc::statLine(OSD::stats_lin2, sizeof(OSD::stats_lin2));
             OSD::drawStats();
+          } else if (If1::enabled) {
+            If1::statLine(OSD::stats_lin2, sizeof(OSD::stats_lin2));
+            OSD::drawStats();
           } else if (Z80Ops::isP3) {
             // The +3's uPD765, in the WD1793 line's own format: state, the selected
             // unit's head position (physical cylinder) and the sector ID. The
@@ -6015,6 +6032,10 @@ void ESPectrum::loop() {
         fdd_active = SamFdc::active();
         fdd_write  = SamFdc::wroteRecently();
     }
+    if (If1::enabled) {                       // the Microdrives
+        fdd_active = If1::active();
+        fdd_write  = If1::wroteRecently();
+    }
     if (Z80Ops::isEnt) {                      // Enterprise: the EXDOS WD1770
         fdd_active = EpFdc::active();
         fdd_write  = EpFdc::wroteRecently();
@@ -6030,7 +6051,7 @@ void ESPectrum::loop() {
     // the black DS80 right border).
     bool lamp_on = fdd_active &&
                    ((MB02::enabled && (Config::mb02SoundLed & 1)) ||
-                    ((Z80Ops::isP3 || Z80Ops::isSam || PlusD::enabled || Opus::enabled) && (Config::trdosSoundLed & 1)) ||
+                    ((Z80Ops::isP3 || Z80Ops::isSam || PlusD::enabled || Opus::enabled || If1::enabled) && (Config::trdosSoundLed & 1)) ||
                     (hasFdd && (Config::trdosSoundLed & 1)));
     // The floppy, plus the IDE drive's HDD / CD and the SD card icons beside it (LEDIndicators.cpp).
     LED::drawCornerIcons(lamp_on, fdd_write);
@@ -6320,6 +6341,7 @@ void ESPectrum::loop() {
     // sitting in HALT would never see a seek complete.
     Plus3Fdc::frameTick();
     if (Opus::enabled) Opus::frameEnd();     // Opus Discovery, the same
+    if (If1::enabled) If1::frameEnd();       // Microdrives: idle write-back
     if (PlusD::enabled) PlusD::frameEnd();   // MGT Plus D: motor timeout, write-back
     Plus3Fdc::traceFlush();   // no-op unless FDD_PORT_TRACE
     plus3AutoBootTick();

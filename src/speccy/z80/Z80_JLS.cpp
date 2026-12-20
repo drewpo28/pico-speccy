@@ -1595,7 +1595,7 @@ IRAM_ATTR void Z80::execute() {
     if (__builtin_expect(Opus::enabled, 0) && Opus::nmiCnt && prefixOpcode == 0 && !--Opus::nmiCnt)
         Opus::nmiTick();
     opCode = Z80Ops::fetchOpcode();
-    if (__builtin_expect(Opus::enabled, 0) && Opus::trapPc(REG_PC)) Opus::m1Late(REG_PC);
+    if (__builtin_expect(Opus::trapsOn(), 0) && Opus::trapPc(REG_PC)) Opus::m1Late(REG_PC);
 
     regR++;
 
@@ -2064,7 +2064,7 @@ static inline __attribute__((always_inline)) bool elmLowOk(uint16_t pc) {
     if (!(lr == 1 || (lr == 2 && MemESP::page0ram))) return false;
     if ((g_z80_rd_fast & 3) != 3 || MemESP::divmmc_mapped || g_ngs_zxdma) return false;
     if (pc < 0x0068 || (uint16_t)(pc - 0x1FF8) < 8 || (pc & 0xFF00) == 0x3D00 || pc == 0x15E1) return false;
-    return !PlusD::enabled && !Opus::enabled;
+    return !PlusD::enabled && !Opus::trapsOn();
 }
 // e_zxi_030 03 / 04 (Element.h): the T run from `from` to `t`, charged 28/20 or 28/22. What would
 // pass the frame end waits for the next frame: a catch-up of the video / AY larger than an
@@ -2272,7 +2272,7 @@ IRAM_ATTR void Z80::exec_nocheck() {
     // MGT Plus D: the same kind of flag (Config, from the menu only). Its M1 traps are
     // tested below 0x0300 only, so code in RAM pays one register test.
     const bool plusd = PlusD::enabled;
-    const bool opus = Opus::enabled;      // Opus Discovery: DRQ NMI countdown + late M1 traps
+    const bool opus = Opus::trapsOn();    // Opus Discovery: DRQ NMI countdown + late M1 traps; Interface 1: the traps
 
     while (CPU::tstates < CPU::stFrame) {
 

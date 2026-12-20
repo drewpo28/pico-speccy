@@ -651,6 +651,14 @@ static bool rfd_launch_tmp(string path) {
         }
         return true;
     }
+    if (ext == "mdr") {                             // a Microdrive cartridge (If1::launchCart)
+        FileUtils::DSK_Path = dir;
+        if (!If1::launchCart(path.c_str())) {
+            OSD::osdCenteredMsg(MSG_NET_UNSUPPORTED, LEVEL_WARN, 2200);
+            return false;
+        }
+        return true;
+    }
     if (FileUtils::ifaceForExt(ext) == IFACE_PLUS3) {
         // A +3 disk. Unlike TR-DOS the +3 ROM never boots a disk on its own — the
         // 128 menu's "Loader" entry has to be picked — so the auto-start is a reset
@@ -745,6 +753,9 @@ static void rfd_release_tmp(const string& tmpp) {
     for (uint8_t u = 0; u < 2; u++)                 // ...and in a SAM drive
         if (SamFdc::mounted(u) && SamFdc::fname(u) == tmpp)
             DiskSlots::slotEject(IFACE_SAM, u);
+    for (uint8_t u = 0; u < If1::DRIVES; u++)       // ...and in a Microdrive
+        if (If1::mounted(u) && If1::fname(u) == tmpp)
+            DiskSlots::slotEject(IFACE_MDV, u);
     for (uint8_t u = 0; u < 2; u++)                 // ...and in an Enterprise drive
         if (EpFdc::mounted(u) && EpFdc::fname(u) == tmpp)
             DiskSlots::slotEject(IFACE_EP, u);

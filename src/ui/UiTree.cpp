@@ -21,6 +21,7 @@
 #include "UiStrings.h"
 #include "UiRender.h"   // SYM_* glyphs for the persist verb lists
 #include "app/Config.h"
+#include "speccy/machines/If2.h"
 #include "speccy/machines/Element/Element.h"   // Elm::personality() for the subheader name
 #include "fs/FileUtils.h"
 #include "speccy/core/Rzx.h"               // p_rzxPlaying (Snapshots > Stop RZX playback)
@@ -76,6 +77,13 @@ namespace nm {
 // Two-space label indent for rows that belong to the row above (a machine's own
 // options). Pure presentation — macro concatenation, the engine knows nothing.
 #define NM_IND "  "
+
+// A GROUP inside a level: a greyed, inert heading row with its rows indented under it
+// (Video, Devices). NM_GROUP_V hides the heading where none of its rows shows.
+static bool p_never() { return false; }
+#define NM_GROUP_V(lbl, vis) \
+    { lbl, nm::K_ACTION, 0, 0, nullptr, nullptr, vis, nullptr, nullptr, nullptr, nullptr, 0, 0, 0, nullptr, p_never }
+#define NM_GROUP(lbl) NM_GROUP_V(lbl, nullptr)
 
 // ── shared predicates ──────────────────────────────────────────────────────────
 
@@ -923,7 +931,9 @@ static const Option opt_mach_tsconf[] = {
     { TXT_ROM_EVO_BASE,    NM_MACH(A_ATM, R_EVO_BASE),       TXT_ROM_EVO_BASE_S    },
     { TXT_ROM_TSBIOS,      NM_MACH(A_TSCONF, R_TSCONF),      TXT_ROM_TSBIOS_S      },
     { TXT_ROM_TSBIOS_GLUK, NM_MACH(A_TSCONF, R_TSCONF_GLUK), TXT_ROM_TSBIOS_GLUK_S },
+#if SCORPEVO_ROM
     { TXT_ROM_SCORP_EVO,   NM_MACH(A_SCORP, R_SCORP_EVO),    TXT_ROM_SCORP_EVO_S   },
+#endif
 };
 // ATM-Turbo 1 (#FE address-latch paging), ATM-Turbo 2 (BIOS 1.06.02, the 2+'s memory
 // manager without the IDE) and ATM-Turbo 2+ (1 MB, #xx77/#xxF7) with either BIOS.
@@ -1064,15 +1074,8 @@ static const Node kTimexCart[] = {
     NM_ACTION(TXT_DCK_EJECT,  act_dckEject,  nullptr),
 };
 
-// ZX Interface 2 ROM cartridge: mounted and ejected here, the 48K restarts on it.
-static const Node kIf2Cart[] = {
-    NM_ACTION(TXT_DCK_INSERT, act_if2Insert, p_hasSD),
-    NM_ACTION(TXT_DCK_EJECT,  act_if2Eject,  nullptr),
-};
-
 static const Node kMachine[] = {
     NM_RADIO  (TXT_MACH_SPECTRUM, SET_MACHINE, opt_mach_spectrum, nullptr),
-    NM_SUB    (NM_IND TXT_MACH_IF2_CART, kIf2Cart, p_if2Active),
     // Byte is a 48K/128K romset: pages 0-7 only, so no extended-RAM gate (shown on a
     // board with neither PSRAM nor SD too — owner 2026-11-18, host-checked).
     NM_RADIO(TXT_MACH_BYTE,  SET_MACHINE, opt_mach_byte,  nullptr),
@@ -1384,6 +1387,8 @@ static bool p_plusdOn()  { return Stage::get(SET_PLUSD) != 0; }
 static bool p_opusRow() { return Opus::machineOk(devArch(), devRomset()); }
 // Multiface 128: the same bus; its button is the NMI hot key.
 static bool p_mf128Row() { return Multiface::machineOk(devArch(), devRomset()); }
+static bool p_if1Row() { return If1::machineOk(devArch(), devRomset()); }
+static bool p_if1On()  { return Stage::get(SET_IF1) != 0; }
 static bool p_opusOn()  { return Stage::get(SET_OPUS) != 0; }
 static bool p_ideOn()   { return Stage::get(SET_IDE_SCHEME) != 0; }
 
@@ -1523,6 +1528,16 @@ static const Node kOpus[] = {
     NM_RADIO_EN(TXT_HW_ESX_ROM,    SET_OPUS_ROM, opt_opus_rom, nullptr, p_opusOn),
     NM_DYN_EN  (TXT_PLUSD_DRIVES,  slots_buildSam, slots_keySam, p_hasSD, p_opusOn),
 };
+static const Node kIf1[] = {
+    NM_BOOL    (TXT_IF1,           SET_IF1, nullptr),
+    NM_DYN_EN  (TXT_MDV_DRIVES,    slots_buildMdv, slots_keyMdv, p_hasSD, p_if1On),
+    NM_ACTION_EN(TXT_MDV_CREATE,   act_mdvCreate, p_hasSD, p_if1On),
+};
+// ZX Interface 2 ROM cartridge: mounted and ejected here, the 48K restarts on it.
+static const Node kIf2Cart[] = {
+    NM_ACTION(TXT_DCK_INSERT, act_if2Insert, p_hasSD),
+    NM_ACTION(TXT_DCK_EJECT,  act_if2Eject,  nullptr),
+};
 static const Node kPlusD[] = {
     NM_BOOL    (TXT_PLUSD,         SET_PLUSD, nullptr),
     NM_DYN_EN  (TXT_PLUSD_DRIVES,  slots_buildSam, slots_keySam, p_hasSD, p_plusdOn),
@@ -1545,6 +1560,8 @@ static const char* vl_esx()   { return nodeValueLabel(kEsx[0]); }
 static const char* vl_mb02()  { return nodeValueLabel(kMb02[0]); }
 static const char* vl_plusd() { return nodeValueLabel(kPlusD[0]); }
 static const char* vl_opus()  { return nodeValueLabel(kOpus[0]); }
+static const char* vl_if1()   { return nodeValueLabel(kIf1[0]); }
+static const char* vl_if2()   { return If2::present() ? "On" : "Off"; }   // a cartridge is in
 static const char* vl_zc()    { return nodeValueLabel(kZc[0]); }
 static const char* vl_ide()   { return nodeValueLabel(kIde[0]); }
 #if BOARD_UNIVERSAL
@@ -1574,21 +1591,35 @@ static const Node kBoard[] = {
 #endif
 };
 #endif
+// Devices: the tape, then what takes a disk, what takes a card or a hard disk, what plugs
+// in as a cartridge, the rest (owner, 2026-12-20).
+static bool p_grpDisk() {
+    return p_diskBeta() || p_plus3On() || p_samOn() || p_epOn() || p_plusdRow() ||
+           p_opusRow() || p_if1Row() || p_mb02Row();
+}
+static bool p_grpCard() { return p_esxRow() || p_zcRow() || p_ideRow(); }
+static bool p_grpCart() { return p_if2Active() || p_mf128Row(); }
 static const Node kHardware[] = {
-    NM_SUB     (TXT_TAPE,          kTape,     nullptr),
-    NM_SUBV    (TXT_BETA,          kDiskBeta, vl_beta, p_diskBeta),
-    NM_SUB     (TXT_P3_DRIVES,     kDiskP3,   p_plus3On),
-    NM_DYN     (TXT_SAM_DRIVES,    slots_buildSam, slots_keySam, p_samOn),
-    NM_DYN     (TXT_EP_DRIVES,     slots_buildEp,  slots_keyEp,  p_epOn),
-    NM_SUBV    (TXT_HW_ESXDOS,     kEsx,  vl_esx,  p_esxRow),
-    NM_SUBV    (TXT_MB02,          kMb02, vl_mb02, p_mb02Row),
-    NM_SUBV    (TXT_PLUSD,         kPlusD, vl_plusd, p_plusdRow),
-    NM_SUBV    (TXT_OPUS,          kOpus,  vl_opus,  p_opusRow),
-    NM_BOOL    (TXT_MF128,         SET_MULTIFACE, p_mf128Row),
-    NM_SUBV    (TXT_HW_ZC,         kZc,   vl_zc,   p_zcRow),
-    NM_SUBV    (TXT_HW_IDE,        kIde,  vl_ide,  p_ideRow),
-    NM_BOOL    (TXT_HW_RTC,        SET_RTC,   p_rtcRow),
-    NM_SUB     (TXT_HW_MOUSE,      kMouse,    nullptr),
+    NM_SUB     (TXT_TAPE,                 kTape,     nullptr),
+    NM_GROUP_V (TXT_HW_G_DISK,            p_grpDisk),
+    NM_SUBV    (NM_IND TXT_BETA,          kDiskBeta, vl_beta, p_diskBeta),
+    NM_SUB     (NM_IND TXT_P3_DRIVES,     kDiskP3,   p_plus3On),
+    NM_DYN     (NM_IND TXT_SAM_DRIVES,    slots_buildSam, slots_keySam, p_samOn),
+    NM_DYN     (NM_IND TXT_EP_DRIVES,     slots_buildEp,  slots_keyEp,  p_epOn),
+    NM_SUBV    (NM_IND TXT_PLUSD,         kPlusD, vl_plusd, p_plusdRow),
+    NM_SUBV    (NM_IND TXT_OPUS,          kOpus,  vl_opus,  p_opusRow),
+    NM_SUBV    (NM_IND TXT_IF1,           kIf1,   vl_if1,   p_if1Row),
+    NM_SUBV    (NM_IND TXT_MB02,          kMb02,  vl_mb02,  p_mb02Row),
+    NM_GROUP_V (TXT_HW_G_CARD,            p_grpCard),
+    NM_SUBV    (NM_IND TXT_HW_ESXDOS,     kEsx,   vl_esx,   p_esxRow),
+    NM_SUBV    (NM_IND TXT_HW_ZC,         kZc,    vl_zc,    p_zcRow),
+    NM_SUBV    (NM_IND TXT_HW_IDE,        kIde,   vl_ide,   p_ideRow),
+    NM_GROUP_V (TXT_HW_G_CART,            p_grpCart),
+    NM_SUBV    (NM_IND TXT_IF2,           kIf2Cart, vl_if2, p_if2Active),
+    NM_BOOL    (NM_IND TXT_MF128,         SET_MULTIFACE, p_mf128Row),
+    NM_GROUP   (TXT_HW_G_OTHER),
+    NM_BOOL    (NM_IND TXT_HW_RTC,        SET_RTC,   p_rtcRow),
+    NM_SUB     (NM_IND TXT_HW_MOUSE,      kMouse,    nullptr),
 };
 
 // ── Video > TFT panel ──────────────────────────────────────────────────────────
@@ -1738,9 +1769,6 @@ static const Option opt_host_border[] = {
 // screen it is shown on) are GROUPS inside Video, not levels: a greyed, inert heading
 // row and its rows indented under it, so their values show without entering anything
 // (owner, 2026-12-17). Gigascreen stays beside ULA+.
-static bool p_never() { return false; }
-#define NM_GROUP(lbl) \
-    { lbl, nm::K_ACTION, 0, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, 0, 0, 0, nullptr, p_never }
 static const Node kVideo[] = {
     // the output
 #if HOST_BUILD
@@ -1902,35 +1930,36 @@ static const Node kVgmChips[] = {
     NM_RADIO(NM_IND TXT_SN_CLOCK, SET_SN_CLOCK,    opt_sn_clock,   nullptr),
 };
 
+// Groups (owner, 2026-12-20): the board's own output first, then the machine's chips and cards.
 static const Node kAudio[] = {
+    NM_GROUP(TXT_AUD_G_OUTPUT),
 #if !HOST_BUILD
     // Host: the sound goes to the PC's audio device; there is no output to pick.
-    NM_RADIO(TXT_AUD_DRIVER,     SET_AUDIO_DRIVER, opt_audio_driver, nullptr),
+    NM_RADIO(NM_IND TXT_AUD_DRIVER,     SET_AUDIO_DRIVER, opt_audio_driver, nullptr),
 #endif
-    NM_BOOL (TXT_AUD_AY,         SET_AY48,         nullptr),
-    NM_RADIO(TXT_AUD_AY_STEREO,  SET_AY_STEREO,    opt_ay_stereo,  nullptr),
-    NM_RADIO(TXT_AUD_TURBOSOUND, SET_TURBOSOUND,   opt_turbosound, nullptr),
-    NM_BOOL (TXT_AUD_TSFM,       SET_TSFM,         nullptr),
-    // Chip-first naming ("YMF262 (OPL3)"), grouped by family: the SAA pair
-    // together (single #FF chip vs the CMS/Game Blaster two-chip card), then
-    // FM, then the SN pair, then the DACs.
-    NM_BOOL (TXT_AUD_SAA,        SET_SAA1099,      nullptr),
-
-
-    NM_SUB  (TXT_AUD_VGM,        kVgmChips,        nullptr),
-    NM_BOOL (TXT_AUD_MOONSOUND,  SET_MOONSOUND,    p_moonAvail),
-    NM_BOOL (TXT_AUD_PIMUSICA,   SET_PIMUSICA,     p_pimusAvail),
-    NM_RADIO(TXT_AUD_COVOX,      SET_COVOX,        opt_covox,      nullptr),
-    NM_RADIO(TXT_AUD_SOUNDRIVE,  SET_SOUNDRIVE,    opt_soundrive,  nullptr),
-    NM_RADIO_D (TXT_AUD_MIDI,           SET_MIDI_MODE,   midi_modeOpts,   nullptr),
+    NM_RADIO(NM_IND TXT_AUD_BOOST,      SET_AUDIO_BOOST,  opt_boost,      nullptr),
+    NM_GROUP(TXT_AUD_G_AY),
+    NM_BOOL (NM_IND TXT_AUD_AY,         SET_AY48,         nullptr),
+    NM_RADIO(NM_IND TXT_AUD_AY_STEREO,  SET_AY_STEREO,    opt_ay_stereo,  nullptr),
+    NM_RADIO(NM_IND TXT_AUD_TURBOSOUND, SET_TURBOSOUND,   opt_turbosound, nullptr),
+    NM_BOOL (NM_IND TXT_AUD_TSFM,       SET_TSFM,         nullptr),
+    NM_GROUP(TXT_AUD_G_CARDS),
+    NM_RADIO_D (NM_IND TXT_AUD_GS,             SET_GS_MODE,  gs_modeOpts,  p_gsAvail),
+    NM_RADIO_EN(NM_IND NM_IND TXT_GS_CLOCK,    SET_GS_CLOCK, opt_gs_clock, p_gsClockCls, p_gsClassic),
+    NM_RADIO_DE(NM_IND NM_IND TXT_GS_RAM,      SET_GS_RAM,   gs_ramOpts,   p_gsAvail, p_gsNeo),
+    NM_BOOL (NM_IND TXT_AUD_MOONSOUND,  SET_MOONSOUND,    p_moonAvail),
+    NM_BOOL (NM_IND TXT_AUD_PIMUSICA,   SET_PIMUSICA,     p_pimusAvail),
+    // The single #FF chip, beside the VGM set that holds the two-chip CMS / Game Blaster.
+    NM_BOOL (NM_IND TXT_AUD_SAA,        SET_SAA1099,      nullptr),
+    NM_SUB  (NM_IND TXT_AUD_VGM,        kVgmChips,        nullptr),
+    NM_GROUP(TXT_AUD_G_DAC),
+    NM_RADIO(NM_IND TXT_AUD_COVOX,      SET_COVOX,        opt_covox,      nullptr),
+    NM_RADIO(NM_IND TXT_AUD_SOUNDRIVE,  SET_SOUNDRIVE,    opt_soundrive,  nullptr),
+    NM_RADIO_D (NM_IND TXT_AUD_MIDI,    SET_MIDI_MODE,    midi_modeOpts,  nullptr),
     // The bank list + on-device .dls conversion act immediately (like the disk slots):
     // a bank pick loads into PSRAM live (applyBankLive).
-    NM_DYNH_EN (NM_IND TXT_MIDI_BANK,   midi_buildBanks, midi_keyBanks,
+    NM_DYNH_EN (NM_IND NM_IND TXT_MIDI_BANK, midi_buildBanks, midi_keyBanks,
                 opt_midi_bank_hints, p_midiBankVis, p_midiDls),
-    NM_RADIO_D (TXT_AUD_GS,          SET_GS_MODE,  gs_modeOpts,  p_gsAvail),
-    NM_RADIO_EN(NM_IND TXT_GS_CLOCK, SET_GS_CLOCK,  opt_gs_clock,  p_gsClockCls, p_gsClassic),
-    NM_RADIO_DE(NM_IND TXT_GS_RAM,   SET_GS_RAM,    gs_ramOpts,    p_gsAvail, p_gsNeo),
-    NM_RADIO   (TXT_AUD_BOOST,       SET_AUDIO_BOOST, opt_boost,  nullptr),
 };
 
 // ── Joystick ───────────────────────────────────────────────────────────────────
@@ -2355,6 +2384,7 @@ const Node* slotNodeFor(int iface) {
                           : p_opusOn() ? findDyn(kOpus, NM_COUNT(kOpus), slots_buildSam)
                                                     : findDyn(kPlusD, NM_COUNT(kPlusD), slots_buildSam);
         case IFACE_EP:    return findDyn(kHardware, NM_COUNT(kHardware), slots_buildEp);
+        case IFACE_MDV:   return findDyn(kIf1, NM_COUNT(kIf1), slots_buildMdv);
         case IFACE_ZC:    return findDyn(kZc, NM_COUNT(kZc), slots_buildZc);
         default:         return nullptr;
     }

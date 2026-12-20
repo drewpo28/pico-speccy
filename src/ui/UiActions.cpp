@@ -526,6 +526,7 @@ void midi_keyBanks(int32_t tag, uint8_t key) {
 // slots are a dynamic level like esxDOS's (same DiskSlots primitives, same verbs).
 // Only the create-image wizard stays modal.
 void act_ideCreate() { ::ideCreateImage(); }
+void act_mdvCreate() { ::mdvCreateCart(); }
 void act_p3Create()  { ::plus3CreateImage(); }
 
 // Both collapsed rows below ("My settings", "Quick slots") are 11 glyphs against a
@@ -1679,6 +1680,8 @@ void slots_buildMb02(DynRows& d) { buildSlots(d, IFACE_MB02); }
 void slots_buildP3  (DynRows& d) { buildSlots(d, IFACE_PLUS3); }
 void slots_buildSam (DynRows& d) { buildSlots(d, IFACE_SAM); }
 void slots_buildEp  (DynRows& d) { buildSlots(d, IFACE_EP); }
+void slots_buildMdv (DynRows& d) { buildSlots(d, IFACE_MDV); }
+void slots_keyMdv (int32_t s, uint8_t k) { keySlots(IFACE_MDV, s, k); }
 void slots_buildEsx (DynRows& d) { buildSlots(d, IFACE_ESX);  }
 void slots_buildIde (DynRows& d) { buildSlots(d, IFACE_IDE);  }
 void slots_buildZc  (DynRows& d) { buildSlots(d, IFACE_ZC);   }

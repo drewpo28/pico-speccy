@@ -57,6 +57,7 @@
 #include "speccy/devices/Z80DMA.h"
 #include "speccy/devices/disk/PlusD.h"
 #include "speccy/devices/disk/Opus.h"
+#include "speccy/devices/disk/If1.h"
 #include "speccy/devices/Multiface.h"
 
 using std::string;
@@ -191,6 +192,7 @@ static void flushMedia() {
     if (IDE::scheme != IDE::OFF) IDE::flush();
     if (DivMMC::enabled) DivMMC::flush();
     if (Z80Ops::isSam || PlusD::enabled || Opus::enabled) SamFdc::sync();
+    If1::sync();
     if (Z80Ops::isEnt) EpFdc::sync();
 }
 
@@ -484,6 +486,12 @@ bool save(const string& path, const string& name) {
             w.begin("PSMF"); w.raw(pb, n); w.end();
             free(pb);
         }
+    }
+
+    if (If1::enabled) {   // PSI1: paging, the motors, the heads
+        uint8_t b[If1::SNAP_MAX];
+        const uint32_t n = If1::snapSave(b);
+        w.begin("PSI1"); w.raw(b, n); w.end();
     }
 
     if (PlusD::enabled || Opus::enabled) {  // PSPD / PSOP: the interface; PSSF: its controller per drive
@@ -926,6 +934,10 @@ static void liveMedia(vector<MediaSlot>& out) {
         out.push_back({ k, string("SAM ") + (char)('1' + i) + ":",
                         (Z80Ops::isSam || PlusD::enabled || Opus::enabled) && SamFdc::mounted(i) ? SamFdc::fname(i) : "" });
     }
+    for (uint8_t i = 0; i < If1::DRIVES; i++) {
+        snprintf(k, sizeof(k), "mdv%u.file", i);
+        out.push_back({ k, string("MDV ") + (char)('1' + i) + ":", If1::enabled ? If1::fname(i) : "" });
+    }
     for (uint8_t i = 0; i < 2; i++) {
         snprintf(k, sizeof(k), "epd%u.file", i);
         out.push_back({ k, string("EP ") + (char)('A' + i) + ":",
@@ -1073,6 +1085,15 @@ static void applyLiveMedia(const vector<string>& lines) {
                 if (fileExists(v)) DiskSlots::slotMount(IFACE_SAM, i, v);
             }
             SamFdc::setWriteProtect(i, Config::samWP[i]);
+        }
+    }
+    if (If1::enabled) {
+        for (uint8_t i = 0; i < If1::DRIVES; i++) {
+            snprintf(key, sizeof(key), "mdv%u.file", i);
+            if (cfgValue(lines, key, v) && v != If1::fname(i)) {
+                DiskSlots::slotEject(IFACE_MDV, i);
+                if (fileExists(v)) DiskSlots::slotMount(IFACE_MDV, i, v);
+            }
         }
     }
     if (Z80Ops::isEnt) {
@@ -1346,7 +1367,7 @@ bool load(const string& path) {
             p = (uint8_t*)tryMalloc(n);
             if (p) r.raw(p, n); else n = 0;
         }
-    } ide, sdc, ngs, ftState, samFdc[2], epFdc, plusd, opus, mface;
+    } ide, sdc, ngs, ftState, samFdc[2], epFdc, plusd, opus, mface, if1;
     // VDAC2: a blank, reset chip first, so a file without its blocks (saved before
     // they existed, or with the board off) does not keep the previous session's.
     const bool ftOn = Z80Ops::isTsconf && Ft812::enabled;
@@ -1421,6 +1442,7 @@ bool load(const string& path) {
         else if (idIs(id, "PSSM") && sz >= 1 && Z80Ops::isSam) { samSize = sz < sizeof(sam) ? sz : sizeof(sam); r.raw(sam, samSize); }
         else if (idIs(id, "PSPD") && sz >= 1 && PlusD::enabled) plusd.take(r, sz, PlusD::SNAP_MAX);
         else if (idIs(id, "PSOP") && sz >= 1 && Opus::enabled) opus.take(r, sz, Opus::SNAP_MAX);
+        else if (idIs(id, "PSI1") && sz >= 1 && If1::enabled) if1.take(r, sz, If1::SNAP_MAX);
         else if (idIs(id, "PSMF") && sz >= 1 && Multiface::enabled) mface.take(r, sz, Multiface::SNAP_MAX);
         else if (idIs(id, "PSSF") && sz >= 2 && (Z80Ops::isSam || PlusD::enabled || Opus::enabled)) {
             // byte 1 = the drive; the record is taken whole
@@ -1624,6 +1646,7 @@ bool load(const string& path) {
         if (!plusd.n || !PlusD::snapLoad(plusd.p, plusd.n)) PlusD::pageOut();
     }
     if (Opus::enabled && (!opus.n || !Opus::snapLoad(opus.p, opus.n))) Opus::reset();
+    if (If1::enabled && (!if1.n || !If1::snapLoad(if1.p, if1.n))) If1::reset();
     // Multiface 128: last, its window lies over the two above.
     if (Multiface::enabled && (!mface.n || !Multiface::snapLoad(mface.p, mface.n))) Multiface::reset();
 

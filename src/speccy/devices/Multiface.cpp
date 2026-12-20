@@ -11,6 +11,7 @@
 #include "app/SnapPack.h"
 #include "speccy/core/ArchRom.h"
 #include "speccy/core/MemESP.h"
+#include "speccy/devices/disk/If1.h"
 #include "speccy/devices/disk/Opus.h"
 #include "speccy/devices/disk/PlusD.h"
 #include "speccy/roms/mf128.h"
@@ -51,6 +52,7 @@ static void pageOut() {
     MemESP::divmmc_mapped = false;
     if (PlusD::paged) PlusD::pageIn();       // what was under the window
     else if (Opus::paged) Opus::remap();
+    else if (If1::paged) If1::remap();
     sync();
 }
 

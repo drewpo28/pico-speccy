@@ -14,6 +14,8 @@
 #include <stdio.h>
 #include <string.h>
 
+bool If2::romcs = false;
+
 namespace {
 bool s_esxOff = false;   // esxDOS taken off the bus by a cartridge (given back at eject)
 
@@ -24,6 +26,7 @@ void unplug() {
     if (Alf::Cart::active() && Alf::Cart::path() == Config::if2CartPath)
         Alf::Cart::unmount();
     Config::if2CartPath = "";
+    If2::romcs = false;
 }
 
 uint32_t crc32(const uint8_t* p, uint32_t n, uint32_t c) {
@@ -94,7 +97,8 @@ void If2::bindBoot() {
 }
 
 void If2::bindRom() {
-    if (live()) MemESP::rom[0].assign_rom(g_alfWindow);
+    romcs = live();
+    if (romcs) MemESP::rom[0].assign_rom(g_alfWindow);
 }
 
 void If2::onReset() {

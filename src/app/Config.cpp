@@ -29,6 +29,9 @@
 #include "speccy/devices/disk/MB02.h"
 #include "speccy/machines/Plus3/Plus3Fdc.h"
 #include "speccy/machines/Sam/SamFdc.h"
+#include "speccy/devices/disk/If1.h"
+#include "speccy/devices/disk/Opus.h"
+#include "speccy/devices/disk/PlusD.h"
 #include "speccy/machines/Enterprise/EpFdc.h"
 #include "drivers/input/fabutils.h"
 #include "messages.h"
@@ -220,6 +223,9 @@ uint8_t  Config::plusd = 0;
 uint8_t  Config::opus = 0;
 uint8_t  Config::opus_rom = 0;
 uint8_t  Config::multiface = 0;
+uint8_t  Config::if1 = 0;
+string   Config::mdvFile[8];
+static_assert(sizeof(Config::mdvFile) / sizeof(string) == If1::DRIVES);
 bool     Config::samWP[2] = { false, false };
 string   Config::samDiskFile[2] = { "", "" };
 bool     Config::samKeepTmp = false;
@@ -394,7 +400,7 @@ void gmxRegisterLiveOverlay(uint8_t bank) {
 // overlay the Sinclair 128K arrays this TU owns. See gmxRegisterLiveOverlay.
 void profRegisterLiveOverlay(uint8_t bank) {
     // ScorpEvo shares the plane mapper and the table shape (scorpion_evo_banks.h).
-    const scorpion_prof_bank_t* tbl = isScorpEvoRomset(Config::romSetScorp)
+    const scorpion_prof_bank_t* tbl = SCORPEVO_ROM && isScorpEvoRomset(Config::romSetScorp)
                                           ? gb_rom_scorpion_evo_banks : gb_rom_scorpion_prof_banks;
     const scorpion_prof_bank_t& bk = tbl[bank & 15];
     MemESP::registerOverlay(bk.data, bk.overlay);
@@ -902,6 +908,10 @@ void Config::requestMachine(ArchIdx newArch, RomsetIdx newRomSet)
             Debug::log("[FlashRoms] GMX unavailable (ROM overlay missing) - Yellow");
             romSet = R_SCORP;
         }
+        if (!SCORPEVO_ROM && isScorpEvoRomset(romSet)) {
+            OSD::bootNotice("ScorpEvo needs the 16 MB image - using ZS-1024");
+            romSet = R_SCORP_1024;
+        }
         // ScorpEvo's and ProfROM's images live in the tradeable .psramroms
         // (FlashRoms.h; ProfROM since 2026-10-04, to give the firmware flash back).
         if ((isScorpEvoRomset(romSet) || romSet == R_SCORP_PROF) && !FlashRoms::flashRomsUsable()) {
@@ -915,7 +925,7 @@ void Config::requestMachine(ArchIdx newArch, RomsetIdx newRomSet)
             // (plane << 2) | bank, plane switched by the 0x0100-0x010F read tap
             // (Ports::gmxProfRomTap). Overlays are registered dynamically per
             // live bank, exactly like GMX — see profRegisterLiveOverlay.
-            const scorpion_prof_bank_t* tbl = isScorpEvoRomset(romSet) ? gb_rom_scorpion_evo_banks
+            const scorpion_prof_bank_t* tbl = SCORPEVO_ROM && isScorpEvoRomset(romSet) ? gb_rom_scorpion_evo_banks
                                                                         : gb_rom_scorpion_prof_banks;
             for (int i = 0; i < 16; ++i)
                 MemESP::rom[i].assign_rom(tbl[i].data);
@@ -1328,6 +1338,16 @@ void Config::loadDiskMounts() {
                     p3DiskFile[i] = fn;
                     if (!fn.empty() && Config::isPlus3() && FileUtils::waitVolumeReady(fn))
                         Plus3Fdc::mount(i, fn);
+                }
+            }
+            for (size_t i = 0; i < If1::DRIVES; ++i) {       // Microdrives
+                char prefix[16];
+                snprintf(prefix, sizeof(prefix), "mdv%u.file=", (unsigned)i);
+                const size_t plen = strlen(prefix);
+                if (s.compare(0, plen, prefix) == 0) {
+                    std::string fn = s.substr(plen);
+                    mdvFile[i] = fn;
+                    if (!fn.empty() && Config::if1 && FileUtils::waitVolumeReady(fn)) If1::mount(i, fn);
                 }
             }
             for (size_t i = 0; i < 2; ++i) {
@@ -1813,6 +1833,7 @@ void Config::load() {
         nvs_get_u8("opus_rom", opus_rom, sts);
         if (opus_rom > 1) opus_rom = 0;
         nvs_get_u8("multiface", multiface, sts);
+        nvs_get_u8("if1", if1, sts);
         for (int i = 0; i < 4; i++) {
             char k[16]; snprintf(k, sizeof(k), "mb02d%d.wp", i);
             nvs_get_b(k, mb02WP[i], sts);
@@ -1832,6 +1853,10 @@ void Config::load() {
             nvs_get_b(k, p3WP[i], sts);
             snprintf(k, sizeof(k), "p3d%d.file", i);
             nvs_get_str(k, p3DiskFile[i], sts);
+        }
+        for (int i = 0; i < If1::DRIVES; i++) {
+            char k[16]; snprintf(k, sizeof(k), "mdv%d.file", i);
+            nvs_get_str(k, mdvFile[i], sts);
         }
         for (int i = 0; i < 2; i++) {
             char k[16]; snprintf(k, sizeof(k), "samd%d.wp", i);
@@ -2339,6 +2364,7 @@ void Config::writeKeys(NvsWriter& buf) {
     nvs_set_u8(buf,"opus", opus);
     nvs_set_u8(buf,"opus_rom", opus_rom);
     nvs_set_u8(buf,"multiface", multiface);
+    nvs_set_u8(buf,"if1", if1);
     for (int i = 0; i < 4; i++) {
         char k[12]; snprintf(k, sizeof(k), "mb02d%d.wp", i);
         nvs_set_str(buf, k, mb02WP[i] ? "true" : "false");
@@ -2378,6 +2404,11 @@ void Config::writeKeys(NvsWriter& buf) {
     nvs_set_str(buf,"ROM_Path",FileUtils::ROM_Path.c_str());
     nvs_set_str(buf,"IMG_Path",FileUtils::IMG_Path.c_str());
     nvs_set_str(buf,"ALL_Path",FileUtils::ALL_Path.c_str());
+    // Microdrives: DiskSlots keeps mdvFile itself. Not re-read from the drives here: the menu
+    // saves with if1 already on and the cartridges not in yet. A /tmp download is not kept.
+    for (size_t i = 0; i < If1::DRIVES; ++i)
+        nvs_set_str(buf, ("mdv" + to_string(i) + ".file").c_str(),
+                    mdvFile[i].compare(0, 5, "/tmp/") == 0 ? "" : mdvFile[i].c_str());
     for (size_t i = 0; i < 6; ++i) {
         const DISK_FTYPE& ft = FileUtils::fileTypes[i];
         string s = "fileTypes" + to_string(i);
@@ -2414,7 +2445,9 @@ void Config::writeKeys(NvsWriter& buf) {
                     p3DiskFile[i] = Plus3Fdc::fname(i);
                 persistFile("p3d" + to_string(i) + ".file", p3DiskFile[i]);
                 // SAM Coupe drives, the same rule (the Plus D drives are the same pair).
-                if (Config::arch == A_SAM || Config::plusd || Config::opus)
+                // The live flags, not Config::plusd / opus: the menu saves before its hook puts
+                // the disks in, and that save erased the remembered pair.
+                if (Config::arch == A_SAM || PlusD::enabled || Opus::enabled)
                     samDiskFile[i] = SamFdc::fname(i);
                 // A Web-catalog launch reaches the SAM through a reboot: the /tmp image
                 // has to come back for that one boot (Sam::launchDisk sets the flag,
@@ -2713,7 +2746,7 @@ static const char* const kSnapRebootKeys[] = {
     "AY48", "SAA1099", "ayConfig", "turbosound", "tsfm", "covox", "soundrive",
     "Issue2", "timex_video", "ulaplus", "betadisk", "trdosBios", "mode16col_onoff",
     "esxdos", "esxdos_ver", "esxdos_hdf", "esxdos_hd1", "mb02", "mb02d0.file", "mb02d1.file",
-    "mb02d2.file", "mb02d3.file", "plusd", "opus", "opus_rom", "multiface", "zcontroller", "byte_cobmect_mode", "AluTiming",
+    "mb02d2.file", "mb02d3.file", "plusd", "opus", "opus_rom", "if1", "multiface", "zcontroller", "byte_cobmect_mode", "AluTiming",
     "rtc_enabled", "ide_scheme", "ide_img0", "ide_img1", "ide_chs0", "ide_chs1",
     "ide_raw0", "ide_raw1", "ide_rwin0", "ide_rwin1",
     "esx_raw", "esx_rwin", "zc_rwin", "zc_img",
@@ -2755,6 +2788,7 @@ const char* Config::snapKeyLabel(const std::string& key) {
         { "mb02", "MB-02+" },               { "zcontroller", "Z-Controller" },
         { "plusd", "Plus D" },              { "opus", "Opus Discovery" },
         { "opus_rom", "Opus ROM" },         { "multiface", "Multiface 128" },
+        { "if1", "ZX Interface 1" },
         { "byte_cobmect_mode", "Byte COBMECT" }, { "AluTiming", "ULA timing" },
         { "rtc_enabled", "CMOS + NVRAM" },  { "ide_scheme", "IDE interface" },
         { "ide_img0", "IDE image" },        { "ide_img1", "IDE image" },

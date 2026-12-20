@@ -152,7 +152,9 @@ static void drawSubHeader() {
         const Node* p = S.lv[d].parent;
         if (!p) break;
         x += text(x, y + 2, " " SYM_CHEV " ", C_DISABLED);
-        x += text(x, y + 2, p->label, d == S.depth ? C_WHITE : C_TEXT_DIM);
+        const char* l = p->label;
+        while (*l == ' ') l++;              // NM_IND child rows: indent is left-pane only
+        x += text(x, y + 2, l, d == S.depth ? C_WHITE : C_TEXT_DIM);
     }
 
     // "Machine: Pentagon (128K+Gluk) + MZ[8MB]" — family and romset both named by the

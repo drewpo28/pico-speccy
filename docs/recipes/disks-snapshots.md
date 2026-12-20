@@ -43,6 +43,9 @@
   `S`, a name, `Return`, `T` / `O` / `D`. Tape: `Return` again, the result is `/saved.tap` (delete it between
   runs). Opus (`opus=1`, `samd0.file`) needs ~25 s for a 48K game; the Plus D a `RUN` first (loads +SYS).
   Reload: `LOAD *"m";1;"mm"` / `LOAD d1"mm"`.
+- **ZX Interface 1** (bench): `if1=1`, `mdv0.file=/X.mdr`, every other disk interface 0. 48K: `RUN` + Return
+  starts the cartridge, as the FIRST command after a reset only (else "Program finished"); `CAT 1`. 128K: pick 128 BASIC first. Give the root its own copy of the cartridge and a
+  private `DSK_Path`: New cartridge writes there, and through the root's links that is the owner's folder.
 - **F8 stats on the bench**: Shift+F8: `PICOSPECCY_KEYS="150:Left Shift:20,155:F8:6"`.
 - **SD read paths can corrupt a card** when they are wrong: host model and a spare card
   before the owner's.

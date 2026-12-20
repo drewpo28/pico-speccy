@@ -638,6 +638,8 @@ public:
     static string p3DiskFile[2]; // remembered paths; survive the machine being switched away
     static uint8_t opus;         // 0=OFF 1=ON: Opus Discovery (48K/128K/+2; drives = the SAM pair, .opd/.opu)
     static uint8_t opus_rom;     // Opus ROM: 0 = 2.22, 1 = QuickDOS 2.31
+    static uint8_t if1;          // 0=OFF 1=ON: ZX Interface 1 + Microdrives (48K/128K/+2, If1.h)
+    static string mdvFile[8];    // Microdrives 1-8 (If1::DRIVES): remembered .mdr paths
     static uint8_t multiface;    // 0=OFF 1=ON: Multiface 128 (48K/128K/+2; the NMI hot key is its button)
     static uint8_t plusd;        // 0=OFF 1=ON: MGT Plus D (48K/128K; its drives are the SAM pair, samWP/samDiskFile)
     static bool samWP[2];        // SAM Coupe drives 1/2: write protect

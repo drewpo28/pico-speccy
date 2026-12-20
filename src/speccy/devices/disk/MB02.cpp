@@ -5,6 +5,7 @@
 #include <string.h>
 #include "app/Config.h"
 #include "speccy/core/MemESP.h"
+#include "speccy/machines/If2.h"
 #include "app/ESPectrum.h"
 #include "app/Debug.h"
 #include "wd1793.h"
@@ -224,7 +225,7 @@ void MB02::applyMapping() {
 
     MemESP::mb02_page_dirty = nullptr;  // set below only when an SRAM page is mapped
 
-    if (sram_en && eprom_en) {
+    if ((sram_en && eprom_en) || If2::romcs) {   // nothing mapped, or an Interface 2 cartridge is in
         MemESP::divmmc_mapped = false;
         MemESP::recoverPage0();
         return;

@@ -14,6 +14,7 @@
 #include "fs/FileUtils.h"
 #include "speccy/core/ArchRom.h"
 #include "speccy/core/MemESP.h"
+#include "speccy/machines/If2.h"
 #include "speccy/devices/disk/DiskSlots.h"
 #include "speccy/devices/disk/MB02.h"
 #include "speccy/devices/disk/PlusD.h"
@@ -47,7 +48,7 @@ static uint8_t  s_dra, s_ddra, s_cra, s_drb, s_ddrb, s_crb;   // 6821 PIA
 static constexpr uint8_t NMI_DELAY = 12;
 
 static OPUS_HOT void pageIn() {
-    if (!enabled) return;
+    if (!enabled || If2::romcs) return;
     paged = true;
     g_opus_io = 1;
     MemESP::page0_lo = const_cast<uint8_t*>(s_rom);
@@ -67,9 +68,10 @@ static OPUS_HOT void pageOut() {
 }
 
 OPUS_HOT void m1Late(uint16_t pc) {
-    if (!enabled || Multiface::paged) return;   // its window beats ours, traps included
+    if (Multiface::paged) return;               // its window beats ours, traps included
+    if (!enabled) { If1::m1Late(pc); return; }  // trapsOn: the other one
     if (paged) { if (pc == 0x1748) pageOut(); }
-    else if (pc != 0x1748) pageIn();
+    else if (pc != 0x1748 && pc != 0x0700) pageIn();
 }
 
 void remap() { if (paged) pageIn(); }
@@ -199,6 +201,7 @@ bool launchDisk(const char* path) {
     Config::last_ram_file = NO_RAM_FILE;
     Config::opus = 1;                    // one disk interface at a time
     Config::plusd = 0;
+    Config::if1 = 0;
     Config::esxdos = 0;
     Config::mb02 = 0;
     Config::betadisk = false;
@@ -206,6 +209,7 @@ bool launchDisk(const char* path) {
     // Turn the others off live (see PlusD::launchDisk): a launch that stays on this
     // machine does not go through MachineSwitch. init() reads the flags.
     PlusD::init();
+    If1::init();
     if (DivMMC::enabled) DivMMC::init();
     if (MB02::enabled) MB02::init();
     if (!machineOk(Config::arch, Config::romSet)) {

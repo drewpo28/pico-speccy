@@ -311,6 +311,7 @@ bool hotkeyReadonly(int idx);
 // Devices rows. Defined in OSDMain.cpp.
 void ideSlotEdit(uint8_t slot);
 void ideCreateImage();
+void mdvCreateCart();
 void plus3CreateImage();
 // Rebuilds and returns the live hardware-summary text (Help > System status).
 const char* hwInfoText();

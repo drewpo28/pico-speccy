@@ -29,6 +29,13 @@ bool present();
 // The cartridge is plugged into the running machine (48K, mounted).
 bool live();
 
+// The cartridge holds ROMCS: no other ROM comes up over it. The Sinclair service manual
+// (1.3.1, 3.3): ROMCS2 of the Interface 2 disables the 48K ROM and the Interface 1's own
+// ROM, whatever their paging. The page-in of the Interface 1, Opus, Plus D and MB-02+
+// tests it (the cartridge's own code runs through their traps: JetPac executes #0008);
+// their ports stay on the bus. Follows live(): bindRom sets it, unplugging clears it.
+extern bool romcs;
+
 // Boot: mount Config::if2CartPath (after Alf::bindCart, before requestMachine). A
 // missing SD file just leaves the slot empty.
 void bindBoot();

@@ -87,6 +87,7 @@ extern "C" const uint32_t profi_default_palette16[16];
 #include "speccy/devices/disk/MB02.h"
 #include "speccy/devices/disk/PlusD.h"
 #include "speccy/devices/Multiface.h"
+#include "speccy/devices/disk/If1.h"
 #include "speccy/machines/Plus3/Plus3Fdc.h"
 #include "speccy/machines/Next/NextReg.h"
 #include "speccy/machines/Next/NextVideo.h"
@@ -1080,6 +1081,11 @@ template<bool PROFI> __attribute__((always_inline)) inline uint8_t Ports::inputI
   if (!PROFI && __builtin_expect(PlusD::enabled, 0) && (address & 0xE3) == 0xE3) {
     ioContentionLate(MemESP::busContended[rambank]);
     return PlusD::portIn(address & 0xFF);
+  }
+  // ZX Interface 1 (#E7 #EF #F7), never beside the Plus D.
+  if (!PROFI && __builtin_expect(If1::enabled, 0) && If1::portHit((uint8_t)address)) {
+    ioContentionLate(MemESP::busContended[rambank]);
+    return If1::portIn((uint8_t)address);
   }
   // Multiface 128 (#BF page in, #3F page out), while its button made it visible.
   if (!PROFI && __builtin_expect(Multiface::active, 0) && Multiface::portHit((uint8_t)address)) {
@@ -3136,6 +3142,11 @@ template<bool PROFI> __attribute__((always_inline)) inline void Ports::outputImp
   // MGT Plus D (see Ports::input).
   if (!PROFI && __builtin_expect(PlusD::enabled, 0) && (a8 & 0xE3) == 0xE3) {
     PlusD::portOut(a8, data);
+    ioContentionLate(MemESP::busContended[rambank]);
+    return;
+  }
+  if (!PROFI && __builtin_expect(If1::enabled, 0) && If1::portHit(a8)) {
+    If1::portOut(a8, data);
     ioContentionLate(MemESP::busContended[rambank]);
     return;
   }

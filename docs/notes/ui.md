@@ -1269,6 +1269,11 @@ a UI page needs those offsets).
 
 ## The Devices menu shows the staged machine, one level per interface (2026-10-31, host-checked, NOT hw-tested)
 
+- **Groups (2026-12-20, owner; host-checked on 48K, +3, Scorpion, Pentagon, SAM, EP, eLeMeNt, Next, NOT
+  hw-tested):** Tape, Disk interfaces, SD / HDD, Cartridge / Interface (Interface 2 moved here from Machine,
+  Multiface 128), Other. `NM_GROUP_V` hides a heading with no visible row: a new row goes into its group's
+  `p_grp*` predicate too. 18 rows on a 48K: no scrolling at 360x288, the last two scroll at 320x240.
+  Audio has groups too (same day, same status): Output, AY / FM, Sound cards, DAC / MIDI; up to 21 rows.
 - **IDE schemes per machine (2026-11-04, owner):** the defaults stay (+3e -> +3e,
   +3 divIDE -> divIDE, SAM -> Atom Lite, ATM2+ -> ATM, Profi on entry -> PROFI, SMUC
   turns CMOS + NVRAM on). Each restriction is physical: ATM / PROFI are on-board, Atom

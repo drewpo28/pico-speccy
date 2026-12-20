@@ -92,6 +92,8 @@ enum DiskIface {
     // The Z-Controller's card: a window of the SD card or an image file (.mmc .img) —
     // one slot. Not produced by ifaceForExt; picked inside its own slot row.
     IFACE_ZC = 8,
+    // ZX Microdrives on the Interface 1: .mdr cartridges — Drive 1/2.
+    IFACE_MDV = 9,
 };
 
 class FileUtils

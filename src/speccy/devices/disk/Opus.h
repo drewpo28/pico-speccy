@@ -25,13 +25,18 @@
 
 #include <stdint.h>
 
+#include "If1.h"
+
 namespace Opus {
     extern bool enabled;
     extern bool paged;
     extern uint8_t nmiCnt;       // > 0: instructions until the DRQ NMI (exec loops)
 
+    // The late M1 traps serve two interfaces, one of which is on: 0x0048 / 0x1748 are the
+    // Opus's, 0x0700 the Interface 1's (If1.h), the other two both's. m1Late sorts them out.
+    static inline bool trapsOn() { return enabled || If1::enabled; }
     static inline bool trapPc(uint16_t pc) {
-        return pc == 0x0008 || pc == 0x0048 || pc == 0x1708 || pc == 0x1748;
+        return pc == 0x0008 || pc == 0x0048 || pc == 0x1708 || pc == 0x1748 || pc == 0x0700;
     }
     void m1Late(uint16_t pc);    // RAM-resident: after the fetch of a trapPc address
     void remap();                // back over page 0 after the Multiface left it (paged only)

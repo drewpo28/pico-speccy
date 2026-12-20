@@ -344,6 +344,9 @@ static void enterLevel(const Node* n) {
         return;
     }
     buildVisible(L);
+    // A level that opens with a group heading (Audio): the cursor starts under it.
+    while (!L.dyn && L.sel + 1 < L.nvis && curNode()->kind == K_ACTION && !curNode()->fn &&
+           !curNode()->pick) L.sel++;
     if (L.dyn && S.dyn->focus_set) {
         // The builder asked to land on a specific row (persist picker: the last
         // used slot).

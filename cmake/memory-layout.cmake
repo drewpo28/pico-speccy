@@ -807,6 +807,7 @@ message(STATUS "Code overlays: .nxovl ${NXOVL_WIN_SIZE_EFFECTIVE} B, .elmovl ${E
 # PSRAM — Enterprise, ProfROM, ScorpEvo, esxDOS 0.8.9 (~430 KB) — are left out of the
 # list, so they land in ordinary flash .rodata (owner 2026-11-27: the Pico 2 W image
 # had ~820 KB to spare); their KEEP lines in .psramroms then match nothing.
+# ScorpEvo: in no 4 MB image since 2026-12-20 (SCORPEVO_ROM; CMakeLists drops its source).
 set(PSRAMROM_DATA_OBJECTS "*scorpion_gmx_rom.c.o*" "*tsconf_roms.c.o*" "*atm_roms.c.o*" "*sam_roms.c.o*" "*NGS_ROM.c.o*")
 set(PSRAMROM_FLASHABLE_OBJECTS "*scorpion_prof_rom.c.o*" "*ep_roms.c.o*" "*scorpion_evo_rom.c.o*" "*esxdos089_roms.c.o*")
 set(PSRAMROMS_ABSENT 0)

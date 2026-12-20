@@ -32,6 +32,7 @@
 #include "speccy/devices/disk/MB02.h"
 #include "speccy/devices/disk/PlusD.h"
 #include "speccy/devices/disk/Opus.h"
+#include "speccy/devices/disk/If1.h"
 #include "speccy/devices/Multiface.h"
 #include "speccy/machines/Sam/SamFdc.h"
 #include "speccy/machines/Plus3/Plus3Fdc.h"
@@ -217,6 +218,7 @@ NM_INT_ACCESS (plusd,     plusd)
 NM_INT_ACCESS (opus,      opus)
 NM_INT_ACCESS (opusRom,   opus_rom)
 NM_INT_ACCESS (multiface, multiface)
+NM_INT_ACCESS (if1,       if1)
 NM_BOOL_ACCESS(zc,        zcontroller)
 NM_INT_ACCESS (gsMode,    gs_enabled)
 NM_INT_ACCESS (gsClock,   gs_clock)
@@ -822,6 +824,15 @@ static bool hook_opus(int32_t nv, int32_t) {
         if (nv && !SamFdc::mounted(i) && !Config::samDiskFile[i].empty())
             SamFdc::mount(i, Config::samDiskFile[i]);
         if (!nv && Config::arch != A_SAM && !Config::plusd) SamFdc::eject(i);
+    }
+    return true;
+}
+// ZX Interface 1: the remembered cartridges go in with it and out with it.
+static bool hook_if1(int32_t nv, int32_t) {
+    If1::init();
+    for (uint8_t i = 0; i < If1::DRIVES; i++) {
+        if (nv && !If1::mounted(i) && !Config::mdvFile[i].empty()) If1::mount(i, Config::mdvFile[i]);
+        if (!nv) If1::eject(i);
     }
     return true;
 }
@@ -1586,6 +1597,24 @@ static void resolveConstraints(CommitReport& rep) {
 
         // MGT Plus D: a 48K / 128K bus only, and it owns page 0 and #E3/#EB, so esxDOS,
         // MB-02+ and Betadisk go off with it. Whichever the user touched LAST wins.
+        // ZX Interface 1: the same rule, first, so the one of the three touched last stays.
+        if (staged(SET_IF1)) {
+            const int32_t m = staged(SET_MACHINE);
+            const uint8_t ar = m >= 0 ? (uint8_t)((m >> 8) & 0xFF) : (uint8_t)Config::arch;
+            const uint8_t rs = m >= 0 ? (uint8_t)(m & 0xFF) : (uint8_t)Config::romSet;
+            if (!If1::machineOk(ar, rs)) {
+                changed |= force(SET_IF1, 0, rep, "Interface 1 needs a 48K or 128K");
+            } else {
+                static const uint16_t other[5] = { SET_ESXDOS, SET_MB02, SET_BETADISK, SET_PLUSD, SET_OPUS };
+                for (int i = 0; i < 5 && staged(SET_IF1); i++) {
+                    if (!staged(other[i])) continue;
+                    if (bmGet(g_dirty, other[i]) && g_seq[other[i]] > g_seq[SET_IF1])
+                        changed |= force(SET_IF1, 0, rep, "Interface 1 off: one disk interface at a time");
+                    else
+                        changed |= force(other[i], 0, rep, "Off: the Interface 1 owns page 0");
+                }
+            }
+        }
         // Opus Discovery: a 48K / 128K / grey +2, and the same page-0 owner as the Plus D.
         if (staged(SET_OPUS)) {
             const int32_t m = staged(SET_MACHINE);
@@ -2260,7 +2289,7 @@ static const struct { const char* key; uint16_t id; } kSnapLive[] = {
     { "mode16col_onoff", SET_16COL },   { "betadisk", SET_BETADISK },
     { "trdosBios", SET_TRDOS_ROM },     { "mb02", SET_MB02 },
     { "plusd", SET_PLUSD },             { "opus", SET_OPUS },
-    { "opus_rom", SET_OPUS_ROM },       { "multiface", SET_MULTIFACE },       { "zcontroller", SET_ZCONTROLLER },
+    { "opus_rom", SET_OPUS_ROM },       { "multiface", SET_MULTIFACE },       { "if1", SET_IF1 },       { "zcontroller", SET_ZCONTROLLER },
     { "byte_cobmect_mode", SET_BYTE_COBMECT }, { "AluTiming", SET_ALU_TIMING },
     { "rtc_enabled", SET_RTC },         { "ide_scheme", SET_IDE_SCHEME },
     { "gs_clock", SET_GS_CLOCK },       { "ngs_clock", SET_NGS_CLOCK },

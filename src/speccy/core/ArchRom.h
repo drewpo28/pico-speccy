@@ -344,6 +344,12 @@ inline bool isAtmRomset(RomsetIdx r)  { return r == R_ATM1 || r == R_ATM2_106 ||
 inline bool isEvoBaseRomset(RomsetIdx r) { return r == R_EVO_BASE; }
 // ScorpEvo: the ZX-Evo FPGA configuration that is a Scorpion ZS-1024 Turbo+ with
 // ProfROM on the Pentagon raster (romset of the Scorpion arch).
+// SCORPEVO_ROM: its ROM (50 KB) ships on 16 MB images only (owner 2026-12-20). On a 4 MB one
+// the romset keeps its index, a stored pick becomes the ZS-1024 (Config::requestMachine).
+#ifndef FLASH_16MB
+#define FLASH_16MB 0
+#endif
+#define SCORPEVO_ROM FLASH_16MB
 inline bool isScorpEvoRomset(RomsetIdx r) { return r == R_SCORP_EVO; }
 // ATM-Turbo 3 v8.0: the whole ATM-Turbo 2+ plus 4 MB through #x7F7 / #xxE7 and the
 // #BF configuration port (see src/Atm.h).

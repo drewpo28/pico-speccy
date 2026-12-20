@@ -12,6 +12,7 @@
 #include "app/SnapPack.h"
 #include "speccy/core/ArchRom.h"
 #include "speccy/core/MemESP.h"
+#include "speccy/machines/If2.h"
 #include "speccy/machines/Sam/SamFdc.h"
 #include "speccy/roms/plusd.h"
 #include "speccy/devices/disk/DiskSlots.h"
@@ -35,7 +36,7 @@ static uint8_t  s_ctrl = 0;          // #EF
 static uint8_t  s_drive = 0;         // 0/1, the drive the controller talks to
 
 PLUSD_HOT void pageIn() {
-    if (!enabled) return;
+    if (!enabled || If2::romcs) return;
     paged = true;
     MemESP::page0_lo = const_cast<uint8_t*>(gb_rom_plusd);
     MemESP::page0_hi = s_ram;
@@ -99,7 +100,8 @@ void reset() {
     // 2026-11-25). G+DOS never touches #7FFD, so on the 128K the interface stays out
     // at reset and the 128 ROM boots; the M1 traps bring G+DOS in from 48 BASIC's
     // ROM 1 (its IM1 handler at 0x003A, RST 8, KEY-SCAN) exactly as on the 48K.
-    if (Config::arch == A_48K) pageIn(); else pageOut();
+    pageOut();
+    if (Config::arch == A_48K) pageIn();
 }
 
 uint8_t portIn(uint8_t lo) {
@@ -178,6 +180,7 @@ bool launchDisk(const char* path) {
     // One disk interface at a time (the menu's rule, UiStage resolveConstraints).
     Config::plusd = 1;
     Config::opus = 0;
+    Config::if1 = 0;
     Config::esxdos = 0;
     Config::mb02 = 0;
     Config::betadisk = false;
@@ -186,6 +189,7 @@ bool launchDisk(const char* path) {
     // a launch that stays on this machine left them on (owner 2026-11-25: a 48K with
     // the Opus, F5 on an MGT -> Opus and Plus D both on). init() reads the flags.
     Opus::init();
+    If1::init();
     if (DivMMC::enabled) DivMMC::init();
     if (MB02::enabled) MB02::init();
     // A launch that turns the interface on is a power-on: with G+DOS still resident in

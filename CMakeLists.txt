@@ -133,6 +133,11 @@ file(GLOB_RECURSE SRC CONFIGURE_DEPENDS
 # The driver libraries under src/drivers/ are separate CMake targets.
 string(REPLACE ";" "|" _drv_re "${PICO_DRIVER_LIBS}")
 list(FILTER SRC EXCLUDE REGEX "/src/drivers/(${_drv_re})/")
+# ScorpEvo's ROM (50 KB): 16 MB images only (ArchRom.h SCORPEVO_ROM). Its object has a KEEP
+# in the linker script, so unreferenced is not enough.
+if(NOT FLASH_16MB)
+    list(FILTER SRC EXCLUDE REGEX "/scorpion_evo_rom\\.c$")
+endif()
 # eLeMeNt ZX: ELEMENT_ZX (cmake/board.cmake), ON for every image.
 if (NOT ELEMENT_ZX)
     list(FILTER SRC EXCLUDE REGEX "/src/speccy/machines/Element/|/src/speccy/roms/element/")

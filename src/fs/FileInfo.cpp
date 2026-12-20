@@ -883,6 +883,112 @@ static void viewSZX(FIL* f, FSIZE_t fileSize, string& info, int& lines) {
     }
 }
 
+// ---- Opus Discovery / Microdrive: one line per file ----
+// The Spectrum file header both systems store in front of the data: type, length,
+// start, program length (+ the autostart line on a Microdrive).
+static void addZxFile(string& info, int& lines, const uint8_t* name, const uint8_t* h, uint32_t bytes) {
+    static const char* const kType[4] = { "BASIC", "NUM", "STR", "CODE" };
+    char nm[11], line[48];
+    for (int i = 0; i < 10; i++) nm[i] = name[i] >= 32 && name[i] < 127 ? (char)name[i] : '?';
+    nm[10] = 0;
+    if (!h || h[0] > 3) snprintf(line, sizeof(line), "%s DATA  %6u", nm, (unsigned)bytes);
+    else {
+        const unsigned len = h[1] | (h[2] << 8), at = h[3] | (h[4] << 8);
+        if (h[0] == 3) snprintf(line, sizeof(line), "%s %-5s %6u @%u", nm, kType[3], len, at);
+        else           snprintf(line, sizeof(line), "%s %-5s %6u", nm, kType[h[0]], len);
+    }
+    addLine(info, lines, line);
+}
+
+// Opus: sectors of 256 bytes, sector 0 = the boot sector, block n = sector n + 1. The
+// catalogue starts at block 0, 16 bytes an entry: bytes in the last block - 1, first
+// block, last block, name[10]. The first entry is the catalogue itself (its name = the
+// disk's), the last one has last block = FFFF and the block count as its first block.
+static void viewOPD(FIL* f, FSIZE_t fileSize, string& info, int& lines) {
+    ScopedHeap sh(256);
+    if (!sh) return;
+    uint8_t* sec = sh.as<uint8_t>();
+    char line[48];
+    UINT br = 0;
+    string list;
+    int files = 0, nlines = 0;
+    unsigned used = 0, total = 0;
+    bool sane = false;
+    for (unsigned n = 0; n < 1024 && !total; n++) {
+        if (f_lseek(f, 256 + (FSIZE_t)(n & ~15u) * 16) != FR_OK || f_read(f, sec, 256, &br) != FR_OK || br != 256) break;
+        const uint8_t* e = sec + (n & 15) * 16;
+        const unsigned tail = e[0] | (e[1] << 8), first = e[2] | (e[3] << 8), last = e[4] | (e[5] << 8);
+        if (last == 0xFFFF) { total = first; sane = n > 0; break; }
+        if (first > last || tail > 255 || ((FSIZE_t)last + 2) * 256 > fileSize) break;
+        if (!n) {
+            char nm[11];
+            for (int i = 0; i < 10; i++) nm[i] = e[6 + i] >= 32 && e[6 + i] < 127 ? (char)e[6 + i] : '?';
+            nm[10] = 0;
+            snprintf(line, sizeof(line), "Disk: %s", nm);
+            addLine(info, lines, line);
+        } else {
+            uint8_t h[7], name[10];
+            memcpy(name, e + 6, 10);
+            const bool ok = f_lseek(f, ((FSIZE_t)first + 1) * 256) == FR_OK && f_read(f, h, 7, &br) == FR_OK && br == 7;
+            addZxFile(list, nlines, name, ok ? h : nullptr, (last - first) * 256 + tail + 1);
+            files++;
+        }
+        used += last - first + 1;
+    }
+    if (!sane) { addLine(info, lines, "No Opus catalogue"); return; }
+    info += list; lines += nlines;
+    snprintf(line, sizeof(line), "%d file(s), %uK free", files, (total - used) / 4);
+    addLine(info, lines, line);
+}
+
+// Microdrive cartridge: sectors of 543 bytes (speccy/devices/disk/If1.h). Header: 1 = a
+// sector, its number, the cartridge name at 4. Record at 15: flags (bit 1 = the file's last
+// record, bit 2 = not a PRINT file), number, length, the file name at 19, data at 30.
+static void viewMDR(FIL* f, FSIZE_t fileSize, string& info, int& lines) {
+    struct File { uint8_t name[10], h[7]; bool head; uint32_t bytes; };
+    static constexpr int MAX_FILES = 128;       // a cartridge holds 254 records at most
+    const unsigned n = (unsigned)(fileSize / 543);
+    if (n < 10 || n > 254 || fileSize % 543 > 1) { addLine(info, lines, "Not a cartridge image"); return; }
+    ScopedHeap sh(MAX_FILES * sizeof(File));
+    if (!sh) return;
+    File* fl = sh.as<File>();
+    int files = 0;
+    unsigned freeSec = 0;
+    char line[48];
+    UINT br = 0;
+    for (unsigned s = 0; s < n; s++) {
+        uint8_t b[37];                          // both headers and the data's first 7 bytes
+        if (f_lseek(f, (FSIZE_t)s * 543) != FR_OK || f_read(f, b, sizeof(b), &br) != FR_OK || br != sizeof(b)) return;
+        if (!s) {
+            char nm[11];
+            for (int i = 0; i < 10; i++) nm[i] = b[4 + i] >= 32 && b[4 + i] < 127 ? (char)b[4 + i] : '?';
+            nm[10] = 0;
+            snprintf(line, sizeof(line), "Cartridge: %s", nm);
+            addLine(info, lines, line);
+        }
+        const uint8_t* r = b + 15;
+        const unsigned len = r[2] | (r[3] << 8);
+        if (!(r[0] & 2) && !len) { freeSec++; continue; }
+        if (len > 512) continue;
+        int i = 0;
+        while (i < files && memcmp(fl[i].name, r + 4, 10)) i++;
+        if (i == files) {
+            if (files == MAX_FILES) continue;
+            memcpy(fl[i].name, r + 4, 10);
+            fl[i].head = false; fl[i].bytes = 0;
+            files++;
+        }
+        fl[i].bytes += len;
+        if (!r[1] && (r[0] & 4)) { fl[i].head = true; memcpy(fl[i].h, b + 30, 7); }
+    }
+    for (int i = 0; i < files; i++) addZxFile(info, lines, fl[i].name, fl[i].head ? fl[i].h : nullptr, fl[i].bytes);
+    snprintf(line, sizeof(line), "%d file(s), %uK free", files, freeSec / 2);
+    addLine(info, lines, line);
+    uint8_t wp = 0;
+    if (fileSize % 543 && f_lseek(f, fileSize - 1) == FR_OK && f_read(f, &wp, 1, &br) == FR_OK && wp)
+        addLine(info, lines, "Write-protected");
+}
+
 // ---- DSK (CPCEMU / Extended, the +3's format) ----
 // Deliberately parses the header here rather than going through DskImage: this runs on
 // a file the user has merely highlighted in the browser, so it must never allocate a
@@ -1290,6 +1396,8 @@ static void viewInfoAs(const string& path, const string& title, const string& no
     else if (ext == "fdi") viewFDI(&f, fileSize, info, lines);
     else if (ext == "dsk") viewDSK(&f, fileSize, info, lines);
     else if (ext == "mgt") viewMGT(&f, fileSize, info, lines);
+    else if (ext == "opd" || ext == "opu") viewOPD(&f, fileSize, info, lines);
+    else if (ext == "mdr") viewMDR(&f, fileSize, info, lines);
     else if (ext == "udi") viewUDI(&f, fileSize, info, lines);
     else if (ext == "hdf") viewHDF(&f, fileSize, info, lines);
     else if (ext == "pro") viewPRO(&f, fileSize, info, lines);
