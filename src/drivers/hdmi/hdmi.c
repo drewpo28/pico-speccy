@@ -93,7 +93,7 @@ static int dma_chan_pal_conv __attribute__((unused));
 // a control record then (front porch and the next line's hsync), so the pixel loop is
 // not executing the word being replaced. Otherwise the word is the instruction the
 // program has there anyway (hdmi_lp_idle: the grille's `in x, 1`, or the x3
-// program's own instruction 14).
+// program's `in null, 1` = set 0).
 static int dma_chan_pg;
 static uint32_t hdmi_lp_idle = HDMI_CV_IN_X1;
 static volatile uint32_t hdmi_lp_instr = HDMI_CV_IN_X1;
@@ -251,7 +251,7 @@ static uint32_t irq_inx = 0;
 // grey. They are slots of the CONTROL page (HDMI_CTL, numbers from hdmi_conv_prog.h),
 // not palette indices: since the counted converter (2026-12-18) the palette pages
 // hold colours only, all 256 of them. A control number is what a line byte of a
-// control record holds (x3: HDMI_CV_X3_CTL of it).
+// control record holds.
 #define BASE_HDMI_CTRL_INX  HDMI_CV_SYNC        // +0 idle, +1 hsync, +2 vsync, +3 both
 #if HDMI_EXPANDER
 #define IDX_SCANLINE        (244)               // the palette index hdmi_set_scanlines keeps grey
@@ -563,13 +563,12 @@ const struct pio_program pio_program_conv_addr_HDMI = {
 };
 
 // THREE output pixels per byte (the x3 modes), from a separate 16 KB-aligned block
-// (hdmi_x3_page): palette slots in its first 8 KB, control slots above. A slot is 32
-// bytes = four 64-bit pixel words, the address is
-// (Y << 14) | (ctl << 13) | (byte << 5) | (phase << 3), and the data DMA moves THREE
+// (hdmi_x3_page): one 8 KB palette set, or two for the DS80 row palette, then the control
+// slots. A slot is 32 bytes = four 64-bit pixel words, and the data DMA moves THREE
 // words: [w0 w1 w0] at phase 0 and [w1 w0 w1] at phase 1, so over every pair of bytes
 // the six characters are three balanced pairs, exactly as in the 2-px modes. The
 // phase is the record counter's bit 0 (hdmi_cv_phase); control slots are written per
-// phase (hdmi_x3_cput).
+// phase (hdmi_x3_cput). Addresses: hdmi_conv_prog.h.
 const uint16_t pio_program_instructions_conv_HDMI_3px[] = HDMI_CV3_INSTRUCTIONS;
 const struct pio_program pio_program_conv_addr_HDMI_3px = {
     .instructions = pio_program_instructions_conv_HDMI_3px,
@@ -577,6 +576,8 @@ const struct pio_program pio_program_conv_addr_HDMI_3px = {
     .origin = -1,
 };
 static const struct pio_program *hdmi_conv_prog = &pio_program_conv_addr_HDMI;
+// The instruction of the loaded converter that the line-end DMA word replaces.
+#define HDMI_PAGE_AT() (hdmi_conv_prog == &pio_program_conv_addr_HDMI_3px ? HDMI_CV3_PAGE_AT : HDMI_CV2_PAGE_AT)
 #endif // !HDMI_EXPANDER
 
 //программа видеовывода
@@ -1069,14 +1070,15 @@ static hdmi_x3_layout_t hdmi_x3_L;   // the live one, in RAM (read by the line I
 #define IDX_X3_EDGE    HDMI_CV_X3_EDGE   // the byte the active area ends in
 #define IDX_X3_VPRE    HDMI_CV_X3_VPRE   // +0..3: control + video preamble + guard, 4 bytes
 #define IDX_X3_FILL    HDMI_CV_X3_FILL   // a background byte of the active area, see hdmi_x3_fill
-// An x3 control byte: the odd value whose bit 0 the converter turns into the control
-// half of the block (hdmi_conv_prog.h).
-#define HDMI_X3_C(n)   HDMI_CV_X3_CTL(n)
-// The x3 block: 256 palette slots (8 KB), then the control slots, indexed by the
-// control BYTE (odd values up to 2 * HDMI_CV_NCTL - 1). 16 KB aligned: the converter
-// builds the address from block >> 14 and the half bit.
-#define HDMI_X3_HALF   (8192u / sizeof(hdmi_word_t))
+// The x3 block: hdmi_x3_sets palette sets of 256 slots (8 KB each), then the control
+// slots. The second set exists only when the machine is a Profi / Karabas at boot
+// (hdmi_x3_two_sets, Video.cpp): the DS80 row palette shows one set while the line ISR
+// writes the next row's colours into the other.
+#define HDMI_X3_SET    (8192u / sizeof(hdmi_word_t))
 static hdmi_word_t *hdmi_x3_page = NULL;
+static hdmi_word_t *hdmi_x3_ctl = NULL;
+static uint8_t hdmi_x3_sets = 0;
+extern bool hdmi_x3_two_sets;
 static volatile bool hdmi_x3_on = false;
 // 1: the active area is an odd number of bytes above 255, which a pixel record cannot
 // count (hdmi_cv_pix_ok). Its last byte, background in every layout, is then the first
@@ -1086,7 +1088,11 @@ static uint8_t hdmi_x3_fill = 0;
 static bool hdmi_x3_alloc(void) {
     if (!hdmi_x3_page) {
         extern void *memalign(size_t, size_t);
-        hdmi_x3_page = (hdmi_word_t *)memalign(16384, 8192 + 2 * HDMI_CV_NCTL * 4 * sizeof(hdmi_word_t));
+        for (int n = hdmi_x3_two_sets ? 2 : 1; n && !hdmi_x3_page; n--) {
+            hdmi_x3_page = (hdmi_word_t *)memalign(16384, (n * HDMI_X3_SET + HDMI_CV_NCTL * 4) * sizeof(hdmi_word_t));
+            hdmi_x3_ctl = hdmi_x3_page + n * HDMI_X3_SET;
+            hdmi_x3_sets = (uint8_t)n;
+        }
         if (!hdmi_x3_page) printf("hdmi: no heap for the x3 palette block - x3 off\n");
     }
     return hdmi_x3_page != NULL;
@@ -1105,7 +1111,7 @@ static inline __attribute__((always_inline)) hdmi_word_t hdmi_cw(uint n, uint px
 // words 0..2 of a slot at phase 0 and 1..3 at phase 1.
 static inline void __not_in_flash_func(hdmi_x3_cput)(uint n, uint ph, hdmi_word_t a,
                                                       hdmi_word_t b, hdmi_word_t c) {
-    volatile hdmi_word_t *w = &hdmi_x3_page[HDMI_X3_HALF + HDMI_X3_C(n) * 4 + (ph & 1)];
+    volatile hdmi_word_t *w = &hdmi_x3_ctl[n * 4 + (ph & 1)];
     w[0] = a; w[1] = b; w[2] = c;
 }
 static void hdmi_x3_edge(void);
@@ -1120,9 +1126,13 @@ static bool hdmi_x3_pairs = false;
 static void hdmi_x3_mirror(uint slot) {
     if (!hdmi_x3_page) return;
     const hdmi_word_t w0 = hdmi_pa(slot, 0), w1 = hdmi_pa(slot, 1);
-    volatile hdmi_word_t *w = &hdmi_x3_page[slot * 4];
-    if (hdmi_x3_pairs) { w[0] = w0; w[1] = w0; w[2] = w1; w[3] = w1; }
-    else               { w[0] = w0; w[1] = w1; w[2] = w0; w[3] = w1; }
+    for (int n = 0; n < hdmi_x3_sets; n++) {
+        volatile hdmi_word_t *w = &hdmi_x3_page[n * HDMI_X3_SET + slot * 4];
+        w[0] = w0;
+        w[1] = hdmi_x3_pairs ? w0 : w1;
+        w[2] = hdmi_x3_pairs ? w1 : w0;
+        w[3] = w1;
+    }
 }
 // The Data Island of set `set` (line bytes 0..14): hsync control, 8 preamble, 2
 // guard, 32 data, 2 trailing guard = 45 characters, read out of the control page
@@ -1187,17 +1197,17 @@ static void __not_in_flash_func(hdmi_x3_line)(uint8_t *s, bool active, const uin
                                               bool vsl, bool island, bool vguard, uint set) {
     const hdmi_cv_layout_t *l = &hdmi_cv_L;
     uint8_t *buf = s + 1;                                   // line byte 0
-    nf_memset(buf + HDMI_X3_HS, HDMI_X3_C(BASE_HDMI_CTRL_INX + (vsl ? 2 : 0)), l->len - 1 - HDMI_X3_HS);
-    nf_memset(buf, HDMI_X3_C(BASE_HDMI_CTRL_INX + (vsl ? 3 : 1)), HDMI_X3_HS);
+    nf_memset(buf + HDMI_X3_HS, (uint8_t)(BASE_HDMI_CTRL_INX + (vsl ? 2 : 0)), l->len - 1 - HDMI_X3_HS);
+    nf_memset(buf, (uint8_t)(BASE_HDMI_CTRL_INX + (vsl ? 3 : 1)), HDMI_X3_HS);
     if (island) {
         const uint d = set ? IDX_DI_DATA2_BASE : IDX_DI_DATA_BASE;
-        for (uint k = 0; k < 15; k++) buf[k] = HDMI_X3_C(d + k);
+        for (uint k = 0; k < 15; k++) buf[k] = (uint8_t)(d + k);
     }
     if (!active) { hdmi_cv_stamp(s, false); return; }
     if (vguard) {
         uint8_t *v = buf + HDMI_X3_HS + HDMI_X3_BP - 4;
-        v[0] = HDMI_X3_C(IDX_X3_VPRE);     v[1] = HDMI_X3_C(IDX_X3_VPRE + 1);
-        v[2] = HDMI_X3_C(IDX_X3_VPRE + 2); v[3] = HDMI_X3_C(IDX_X3_VPRE + 3);
+        v[0] = (uint8_t)(IDX_X3_VPRE);     v[1] = (uint8_t)(IDX_X3_VPRE + 1);
+        v[2] = (uint8_t)(IDX_X3_VPRE + 2); v[3] = (uint8_t)(IDX_X3_VPRE + 3);
     }
     uint8_t *a = s + l->pix;
     nf_memset(a, 255, l->pixn);
@@ -1208,8 +1218,8 @@ static void __not_in_flash_func(hdmi_x3_line)(uint8_t *s, bool active, const uin
         for (int k = 0; k < words; k++) { const uint32_t v = in[k]; o[k] = (v >> 16) | (v << 16); }
     }
     uint8_t *e = s + l->post;
-    if (hdmi_x3_fill) *e++ = HDMI_X3_C(IDX_X3_FILL);
-    *e = HDMI_X3_C(IDX_X3_EDGE);
+    if (hdmi_x3_fill) *e++ = (uint8_t)(IDX_X3_FILL);
+    *e = (uint8_t)(IDX_X3_EDGE);
     hdmi_cv_stamp(s, true);
 }
 #endif
@@ -1816,7 +1826,7 @@ static inline bool hdmi_init() {
     hdmi_progs_loaded = true;
     // X is the record counter (the program loads it); Y the block the slots are in.
     if (hdmi_conv_prog == &pio_program_conv_addr_HDMI_3px) {
-        pio_set_y(PIO_VIDEO_ADDR, SM_conv, ((uint32_t)hdmi_x3_page >> 14));
+        pio_set_y(PIO_VIDEO_ADDR, SM_conv, hdmi_cv3_y((uint32_t)hdmi_x3_page, (uint32_t)hdmi_x3_ctl));
     } else {
         // The 128 KB block conv_color starts. The control page is found as page 2
         // through the low bits of this very value (`in y, 4` = 1): check both.
@@ -1828,7 +1838,7 @@ static inline bool hdmi_init() {
     pio_set_x(PIO_VIDEO_ADDR, SM_conv, 0);
     // The word the line-end DMA writes over the page instruction when nothing asks
     // for another page: the instruction that is there (not a jmp: no relocation).
-    hdmi_lp_idle = hdmi_conv_prog->instructions[HDMI_CV2_PAGE_AT];
+    hdmi_lp_idle = hdmi_conv_prog->instructions[HDMI_PAGE_AT()];
     if (!hdmi_lpal_on) hdmi_lp_instr = hdmi_lp_idle;
 #endif // !HDMI_EXPANDER
 
@@ -2135,7 +2145,7 @@ static inline bool hdmi_init() {
     dma_lines[1] = (uint32_t *)((uint8_t *)hdmi_line1 + 2);
     // Prime both with a blanking line: the converter parses whatever plays first.
     {
-        const uint8_t idle = hdmi_x3_on ? HDMI_X3_C(BASE_HDMI_CTRL_INX) : (uint8_t)BASE_HDMI_CTRL_INX;
+        const uint8_t idle = (uint8_t)BASE_HDMI_CTRL_INX;
         for (int k = 0; k < 2; k++) {
             nf_memset(dma_lines[k], idle, line_dma);
             hdmi_cv_stamp((uint8_t *)dma_lines[k], false);
@@ -2183,7 +2193,7 @@ static inline bool hdmi_init() {
     dma_channel_configure(
         dma_chan_pg,
         &cfg_dma,
-        &PIO_VIDEO_ADDR->instr_mem[offs_prg1 + HDMI_CV2_PAGE_AT],
+        &PIO_VIDEO_ADDR->instr_mem[offs_prg1 + HDMI_PAGE_AT()],
         (const void *)&hdmi_lp_instr,
         1,
         false
@@ -3170,7 +3180,7 @@ void hdmi_set_profi_ds80_mode(bool active,
 // 2k+3, so the even ISR at line 2k switches X to row k-1 (starting now) and fills
 // set k & 1, which nothing shows until line 2k+2: race-free, and the even ISRs did
 // no work before. Sync, porch and island slots are in the control page, out of both sets.
-// Off: the CRT grille (pages differ), the x3 modes (their own block, one set). Scanlines: the
+// x3: the two sets of its own block. Off: the CRT grille (pages differ). Scanlines: the
 // sets are written by the odd ISRs instead (hdmi_lpal_line).
 // ============================================================
 #if !HDMI_EXPANDER
@@ -3232,25 +3242,32 @@ static inline __attribute__((always_inline)) hdmi_word_t hdmi_lp_paper(const hdm
     return w;
 }
 
+static inline __attribute__((always_inline)) void hdmi_lp_put(hdmi_word_t *pg, uint x3, uint ix, hdmi_word_t w) {
+    pg += ix << x3;
+    pg[0] = w;
+    pg[x3] = w;
+}
 // Cell c of set s becomes rgb: every slot it owns as ink or as paper.
 static void __not_in_flash_func(hdmi_lp_cell)(hdmi_lp_state_t *st, int s, int c, uint32_t rgb) {
     hdmi_lp_rec_t *rec = st->rec[s];
     hdmi_lp_encode(st, &rec[c], rgb);
     st->rgb[s][c] = rgb;
-    hdmi_word_t *pg = (hdmi_word_t *)(conv_color + s * 1024);
+    // 2 px: slot words (ink, paper) of page s; x3: (ink ink paper paper) of set s.
+    const uint x3 = hdmi_x3_on ? 1 : 0;
+    hdmi_word_t *pg = x3 ? hdmi_x3_page + s * HDMI_X3_SET : (hdmi_word_t *)(conv_color + s * 1024);
     const uint8_t *lut = hdmi_lp_pair_lut;
     const hdmi_word_t ink_c = rec[c].w[0] | rec[c].w[1] | rec[c].w[2];
     for (int p = 0; p < 16; p++) {
         const uint8_t slot = lut[c * 16 + p];
         if (st->owner[slot] != (uint16_t)(c << 4 | p)) continue;
-        pg[HDMI_SLOT_IX(slot, 0)] = ink_c;
-        pg[HDMI_SLOT_IX(slot, 1)] = hdmi_lp_paper(st, &rec[c], &rec[p]);
+        hdmi_lp_put(pg, x3, HDMI_SLOT_IX(slot, 0), ink_c);
+        hdmi_lp_put(pg, x3, HDMI_SLOT_IX(slot, 1), hdmi_lp_paper(st, &rec[c], &rec[p]));
     }
     for (int i = 0; i < 16; i++) {
         if (i == c) continue;
         const uint8_t slot = lut[i * 16 + c];
         if (st->owner[slot] != (uint16_t)(i << 4 | c)) continue;
-        pg[HDMI_SLOT_IX(slot, 1)] = hdmi_lp_paper(st, &rec[i], &rec[c]);
+        hdmi_lp_put(pg, x3, HDMI_SLOT_IX(slot, 1), hdmi_lp_paper(st, &rec[i], &rec[c]));
     }
 }
 
@@ -3287,7 +3304,7 @@ static void __attribute__((noinline)) __not_in_flash_func(hdmi_lpal_line)(uint l
     const uint q = line - (hdmi_scanlines ? 1u : 2u);
     if (q >= (uint)m->v_active) return;      // before the first one (wraps) or past the last
     const uint k = vm ? vm[q] : q >> 1;
-    hdmi_lp_instr = (k & 1) ? HDMI_CV_IN_Y1 : HDMI_CV_IN_NULL1;
+    hdmi_lp_instr = !(k & 1) ? HDMI_CV_IN_NULL1 : hdmi_x3_on ? HDMI_CV_IN_OSR1 : HDMI_CV_IN_Y1;
     if (q && (vm ? vm[q - 1] : (q - 1) >> 1) == k) return;   // its set is written already
     const uint rows = (uint)m->v_active >> 1;
     if (k >= rows) return;
@@ -3340,9 +3357,11 @@ bool hdmi_lpal_enable(bool on, const uint16_t *rows, const uint8_t *cnt, int nro
     if (hdmi_lpal_on) return true;
     const struct video_mode_t *m = &hdmi_isr_mode;
     if (!profi_ds80_active || !hdmi_lp_pair_lut || !rows || !cnt || nrows <= 0
-        || hdmi_conv_prog != &pio_program_conv_addr_HDMI || hdmi_x3_on
-        || m->x3 || hdmi_crt_level || !hdmi_cv_ok)
+        || (m->x3 && (!hdmi_x3_on || hdmi_x3_sets < 2)) || hdmi_crt_level || !hdmi_cv_ok) {
+        if (hdmi_x3_on && hdmi_x3_sets < 2)
+            printf("hdmi_lpal: one x3 palette set (not a Profi at boot, or no heap) - restart to get the row palette\n");
         return false;
+    }
     extern void* tryMalloc(size_t n);
     hdmi_lp_state_t *st = (hdmi_lp_state_t *)tryMalloc(sizeof *st);
     if (!st) return false;

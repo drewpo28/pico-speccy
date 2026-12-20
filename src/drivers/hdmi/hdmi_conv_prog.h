@@ -10,7 +10,7 @@
 // the program picks the page by record kind:
 //
 //   control record   bytes resolve in the control page (2-px: page 2 of the 128 KB
-//                    block conv_color starts; x3: the upper 8 KB of the x3 block)
+//                    block conv_color starts; x3: a table of its own, hdmi_cv3_y)
 //   pixel record     bytes resolve in the palette pages, every index a colour
 //
 // Zero CPU per line, as before: the counts are header bytes the line ISR stamps into
@@ -19,24 +19,20 @@
 // line, or two control records in a row).
 //
 // The DMA writes BYTES into the TX FIFO and the bus replicates a narrow write, so a
-// pulled OSR is the byte four times over (b * 0x01010101). Two things lean on it:
-//   - `out x, 9` on a count byte gives b | (b & 1) << 8: a pixel record is an odd
-//     count up to 255 or an even one 258..512, from ONE header byte (every 2-px
-//     active width is even and >= 320);
-//   - `in osr, 9` on an x3 control byte gives the byte and its own bit 0 again, which
-//     lands on the address bit that selects the upper half of the x3 block: x3
-//     control values are all ODD (HDMI_CV_X3_CTL), no register holds that constant.
+// pulled OSR is the byte four times over (b * 0x01010101). `out x, 9` on a count byte
+// leans on it: b | (b & 1) << 8, a pixel record is an odd count up to 255 or an even one
+// 258..512, from ONE header byte (every 2-px active width is even and >= 320).
 //
 // X is the down counter, Y the block base (2-px: conv_color >> 17, a value whose low
 // bits happen to be 0x1001 & 0x1F = 1 and & 0xF = 1: `in y, 4` after `in null, 1` is
-// page 2; x3: block >> 14). The aperture-grille page of a pixel byte (even source
+// page 2; x3: see hdmi_cv3_y). The aperture-grille page of a pixel byte (even source
 // pixel / odd source pixel) is the counter's bit 0: pixel counts are even, so the
 // FIRST byte of a record reads page 1 and the next page 0. HDMI_CV2_PAGE_AT is that
 // one instruction; the DS80 row palette overwrites it in instruction memory through
 // the line-end DMA word (`in null, 1` = page 0 for the whole row, `in y, 1` = page 1).
 //
 // Instruction budget: the TMDS output program is 10 and shares the PIO block, so a
-// converter may be 22 at most. 2-px: 19, x3: 20.
+// converter may be 22 at most. 2-px: 19, x3: 22 (the block is full in an x3 mode).
 //
 // Shared with the host model (tools/hdmi_conv_test.c), which runs these very arrays
 // through a PIO interpreter against every PIO line geometry of the mode table.
@@ -79,40 +75,55 @@
 }
 
 // ---- 3 output pixels per byte (the x3 modes) -----------------------------------
-// address = (Y << 14) | (ctl << 13) | (byte << 5) | (phase << 3)
+// pixel byte:   address = block   | (set << 13) | (byte << 5) | (phase << 3)
+// control byte: address = control               | (byte << 5) | (phase << 3)
 // A slot is 32 bytes = four pixel words; the data DMA moves three, from word 0 at
 // phase 0 and from word 1 at phase 1. The phase is the counter's bit 0, i.e. the
 // distance to the END of the record: hdmi_cv_phase().
-#define HDMI_CV3_LEN      20
+// block = 16 KB aligned, one or two 8 KB palette sets; HDMI_CV3_PAGE_AT picks the set and
+// is what the line-end DMA word replaces (DS80 row palette). control = 8 KB aligned.
+#define HDMI_CV3_LEN      22
+#define HDMI_CV3_PAGE_AT  18
+#define HDMI_CV_IN_OSR1   0x40e1u         // in osr, 1  : set 1 (OSR is all ones there)
 #define HDMI_CV3_INSTRUCTIONS { \
     /*     .wrap_target */ \
     0x80a0, /*  0: pull   block                                            */ \
     0x6028, /*  1: out    x, 8        ; control bytes - 1                  */ \
-    0x80a0, /*  2: pull   block       ; -- control byte (odd value)        */ \
+    0x80a0, /*  2: pull   block       ; -- control byte                    */ \
     0x4021, /*  3: in     x, 1        ; phase                              */ \
     0x4061, /*  4: in     null, 1                                          */ \
-    0x40e9, /*  5: in     osr, 9      ; byte, and its bit 0 = control half */ \
-    0x4052, /*  6: in     y, 18                                            */ \
-    0x8020, /*  7: push   block                                            */ \
-    0x0042, /*  8: jmp    x--, 2                                           */ \
-    0x80a0, /*  9: pull   block                                            */ \
-    0x6029, /* 10: out    x, 9        ; pixel bytes - 1, 0 = no record     */ \
-    0x0020, /* 11: jmp    !x, 0                                            */ \
-    0x80a0, /* 12: pull   block       ; -- pixel byte                      */ \
-    0x4021, /* 13: in     x, 1        ; phase                              */ \
-    0x4061, /* 14: in     null, 1                                          */ \
-    0x40e8, /* 15: in     osr, 8                                           */ \
-    0x4061, /* 16: in     null, 1     ; palette half                       */ \
-    0x4052, /* 17: in     y, 18                                            */ \
-    0x8020, /* 18: push   block                                            */ \
-    0x004c, /* 19: jmp    x--, 12                                          */ \
+    0x40e8, /*  5: in     osr, 8                                           */ \
+    0xa0f2, /*  6: mov    osr, ::y                                         */ \
+    0x40f3, /*  7: in     osr, 19     ; control >> 13                      */ \
+    0x8020, /*  8: push   block                                            */ \
+    0x0042, /*  9: jmp    x--, 2                                           */ \
+    0x80a0, /* 10: pull   block                                            */ \
+    0x6029, /* 11: out    x, 9        ; pixel bytes - 1, 0 = no record     */ \
+    0x0020, /* 12: jmp    !x, 0                                            */ \
+    0x80a0, /* 13: pull   block       ; -- pixel byte                      */ \
+    0x4021, /* 14: in     x, 1        ; phase                              */ \
+    0x4061, /* 15: in     null, 1                                          */ \
+    0x40e8, /* 16: in     osr, 8                                           */ \
+    0xa0eb, /* 17: mov    osr, ~null                                       */ \
+    0x4061, /* 18: in     null, 1     ; set 0 (patched: in osr, 1 = set 1) */ \
+    0x4052, /* 19: in     y, 18       ; block >> 14                        */ \
+    0x8020, /* 20: push   block                                            */ \
+    0x004d, /* 21: jmp    x--, 13                                          */ \
     /*     .wrap */ \
+}
+// Y for that program. Bits 17..0 = block >> 14. Read backwards, its low 19 bits are
+// control >> 13: the free bits 31..18 give address bits 13..26, and bits 17..13 - the
+// block's own address bits 31..27, 00100 for all of SRAM - come out as address bits
+// 27..31 = 00100 again, the same pattern either way round.
+static inline uint32_t hdmi_cv3_y(uint32_t block, uint32_t control) {
+    uint32_t y = block >> 14;
+    for (int i = 0; i < 14; i++) if (control & (1u << (13 + i))) y |= 1u << (31 - i);
+    return y;
 }
 
 // ---- control slots -------------------------------------------------------------
 // Control words have a page of their own, so their numbers are free: 0..HDMI_CV_NCTL-1,
-// in the order below. A 2-px line byte is the number itself; an x3 line byte is
-// HDMI_CV_X3_CTL(number), an odd value (see the top).
+// in the order below; a line byte of a control record is the number itself.
 enum {
     HDMI_CV_SYNC = 0,           // 0..3: (V idle, H idle), (V idle, H), (V, H idle), (V, H)
     HDMI_CV_DI_PRE = 4,         // Data Island preamble, V idle
@@ -132,7 +143,6 @@ enum {
     HDMI_CV_X3_FILL = 50,       // x3: a background byte moved out of the pixel record
     HDMI_CV_NCTL = 51
 };
-#define HDMI_CV_X3_CTL(n) ((uint8_t)(2 * (n) + 1))
 
 // ---- record counts -------------------------------------------------------------
 // Header byte of a control record of n bytes, 1..256.

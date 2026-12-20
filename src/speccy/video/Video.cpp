@@ -145,6 +145,9 @@ extern "C" volatile uint hdmi_current_line;
 #ifdef VGA_HDMI
 extern "C" bool hdmi_lpal_enable(bool on, const uint16_t *rows, const uint8_t *cnt, int nrows);
 extern "C" void hdmi_lpal_base(const uint32_t *palette16_rgb888);
+// HDMI PIO x3: give the palette block a second 8 KB set (the DS80 row palette needs two).
+// Read once, by hdmi_init() at boot; set in VIDEO::Init.
+extern "C" { bool hdmi_x3_two_sets = false; }
 extern "C" bool vga_lpal_enable(bool on, const uint16_t *rows, const uint8_t *cnt, int nrows);
 extern "C" void vga_lpal_base(const uint32_t *palette16_rgb888);
 #endif
@@ -5867,6 +5870,7 @@ void VIDEO::Init() {
     // this (Video > HDMI > Clock drive). Pad registers only, so it is also what
     // the live menu hook calls.
     graphics_set_hdmi_clock_drive(Config::hdmi_clock_drive == 1);
+    hdmi_x3_two_sets = Config::arch == A_PROFI || Config::arch == A_KARABAS;
     int Mode = fbModeIndex();
     OSD::scrW = vidmodes[Mode][vmodeproperties::hRes];
     OSD::scrH = vidmodes[Mode][vmodeproperties::vRes] / vidmodes[Mode][vmodeproperties::vDiv];

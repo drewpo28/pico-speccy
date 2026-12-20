@@ -84,6 +84,14 @@ static void step(pio_t *p) {
             p->isr = 0;
         }
         break;
+    case 5: {                                                   // mov osr, [~|::]src
+        uint32_t v = src_val(p, in & 7);
+        const int mop = (in >> 3) & 3;
+        if (((in >> 5) & 7) != 7 || mop == 3) { fprintf(stderr, "model: unsupported MOV %04x\n", in); exit(2); }
+        if (mop == 1) v = ~v;
+        else if (mop == 2) { uint32_t r = 0; for (int b = 0; b < 32; b++) if (v & (1u << b)) r |= 1u << (31 - b); v = r; }
+        p->osr = v;
+        break; }
     default:
         fprintf(stderr, "model: unsupported opcode %04x at %d\n", in, p->pc); exit(2);
     }
@@ -138,8 +146,8 @@ static int build(const hdmi_cv_layout_t *L, int active, uint8_t *s, what_t *w, i
         w[o].hdr = 1; o++;
         for (unsigned i = 0; i < cnt; i++, o++, p++) {
             CHECK(!isheader[o], "header inside a record at %d", o);
-            // distinct values; x3 control bytes are odd
-            const uint8_t v = isctl ? (x3 ? HDMI_CV_X3_CTL((p * 7 + 3) % HDMI_CV_NCTL) : (uint8_t)((p * 7 + 3) % HDMI_CV_NCTL2))
+            // distinct values
+            const uint8_t v = isctl ? (uint8_t)((p * 7 + 3) % (x3 ? HDMI_CV_NCTL : HDMI_CV_NCTL2))
                                     : (uint8_t)(p * 13 + 5);
             s[o] = v;
             w[o].hdr = 0; w[o].pos = p; w[o].ctl = isctl; w[o].rec_n = (int)cnt; w[o].rec_i = (int)i;
@@ -192,7 +200,7 @@ static void test2(const geom2_t *g, uint16_t page_instr, int want_page) {
     }
 }
 
-static void test3(const geom3_t *g, int gi) {
+static void test3(const geom3_t *g, int gi, uint32_t block, uint32_t control, uint16_t page_instr, int set) {
     // An odd pixel record above 255 cannot be counted: its last byte becomes a control
     // one (HDMI_CV_X3_FILL), as the driver does.
     int pixn = g->act;
@@ -206,10 +214,10 @@ static void test3(const geom3_t *g, int gi) {
     static uint8_t s[5 * MAXS]; static what_t w[5 * MAXS]; static uint32_t rx[5 * MAXS];
     int n = 0;
     for (unsigned k = 0; k < 5; k++) n += build(&L, seq[k], s + n, w + n, 1);
-    const uint32_t block = 0x2004c000u;                        // 16 KB aligned
     pio_t p; memset(&p, 0, sizeof p);
     memcpy(p.prog, prog3, sizeof prog3); p.len = HDMI_CV3_LEN;
-    p.y = block >> 14; p.x = 0x12345678;
+    p.prog[HDMI_CV3_PAGE_AT] = page_instr;
+    p.y = hdmi_cv3_y(block, control); p.x = 0x12345678;
     p.tx = s; p.tx_n = (size_t)n; p.rx = rx; p.rx_cap = 5 * MAXS;
     run(&p);
     CHECK(p.pc == 0, "x3 #%d: stream ended at pc %d", gi, p.pc);
@@ -219,7 +227,7 @@ static void test3(const geom3_t *g, int gi) {
         if (w[o].hdr) continue;
         const uint32_t a = rx[r++];
         const unsigned ph = hdmi_cv_phase((unsigned)w[o].rec_n, (unsigned)w[o].rec_i);
-        const uint32_t want = block | (w[o].ctl ? 0x2000u : 0u) | ((uint32_t)s[o] << 5) | (ph << 3);
+        const uint32_t want = (w[o].ctl ? control : block + 0x2000u * (unsigned)set) | ((uint32_t)s[o] << 5) | (ph << 3);
         CHECK(a == want, "x3 #%d: stream %d (line pos %d, %s): %08x, want %08x", gi, o, w[o].pos,
               w[o].ctl ? "ctl" : "pix", a, want);
         // the first record (island, hsync, video preamble) has one phase per position
@@ -227,9 +235,6 @@ static void test3(const geom3_t *g, int gi) {
         if (w[o].ctl && w[o].pos < g->hs + g->bp)
             CHECK(ph == (unsigned)((g->hs + g->bp - 1 - w[o].pos) & 1), "x3 #%d: first-record phase at %d", gi, w[o].pos);
     }
-    // the control half must hold every control value: 2n+1 < 256, and the slots end
-    // inside 8 KB
-    CHECK(HDMI_CV_X3_CTL(HDMI_CV_NCTL - 1) == 2 * (HDMI_CV_NCTL - 1) + 1, "x3 control values overflow a byte");
 }
 
 int main(void) {
@@ -251,7 +256,13 @@ int main(void) {
         test2(&geom2[i], HDMI_CV_IN_NULL1, 0);      // row palette: page 0
         test2(&geom2[i], HDMI_CV_IN_Y1, 1);         // row palette: page 1
     }
-    for (size_t i = 0; i < sizeof geom3 / sizeof geom3[0]; i++) test3(&geom3[i], (int)i);
+    for (size_t i = 0; i < sizeof geom3 / sizeof geom3[0]; i++)
+        for (uint32_t block = 0x20000000u; block < 0x20080000u; block += 0x4000u)
+            for (int sets = 1; sets <= 2; sets++)
+                for (int set = 0; set < sets; set++)
+                    test3(&geom3[i], (int)i, block, block + 0x2000u * (unsigned)sets,
+                          (uint16_t)(set ? HDMI_CV_IN_OSR1 : HDMI_CV_IN_NULL1), set);
+    CHECK(prog3[HDMI_CV3_PAGE_AT] == HDMI_CV_IN_NULL1, "x3 page instruction moved");
     printf("%s: %d checks, %d failed\n", fails ? "FAILED" : "ok", checks, fails);
     return fails ? 1 : 0;
 }

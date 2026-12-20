@@ -1681,7 +1681,9 @@ The grey slot (244) is the same on both pages and outside pair_lut.
 
 ### DS80 row palette in the big modes (2026-12-20, `debug/UVp2w-lpalbig-1.1.7`, build 18:31:09)
 
-hw: x4 confirmed by the owner 2026-12-20 (output not stated); x2, x3 and the other outputs NOT hw-tested.
+hw: x4 and HDMI PIO x3 (`debug/UVp2w-lpalx3-1.1.7`) confirmed by the owner 2026-12-20 (board, the
+output of the x4 run and the x3 resolution not stated); x2, the other outputs and other machines in
+PIO x3 (new converter program) NOT reported.
 
 The Palette Test fell back to two colours a frame in x2 / x3 / x4: all three drivers refused.
 - **HSTX, VGA: every big mode.** The pair table is read when a row is rendered, so the big
@@ -1691,9 +1693,18 @@ The Palette Test fell back to two colours a frame in x2 / x3 / x4: all three dri
   page word comes from it, and the set is written when that row is new. The first shown row
   also takes the entries of the rows cut off above it (v_offset). A model of the buffer /
   page / set order (x4, x2, pairs, scanlines, odd and even v_total) had no race and no wrong row.
-- **HDMI PIO x3 (800x600 x3, 1024x768 x3, 1280x720, 1440x576) still refuses**: its 16 KB block
-  holds one palette set, the upper half is control slots, and the 20-word converter has no
-  page bit. Needs a second 8 KB set and a converter change.
+- **HDMI PIO x3 (800x600 x3, 1024x768 x3, 1280x720, 1440x576), hw-confirmed 2026-12-20,
+  `debug/UVp2w-lpalx3-1.1.7` (build 18:39:07):** the x3 block gets a second 8 KB palette
+  set. x2 / x4 need none: their two 4 KB pages exist anyway for the CRT grille and hold the
+  same colours with it off. The set is allocated once, at boot, and only when the machine
+  is a Profi / Karabas then (`hdmi_x3_two_sets`, VIDEO::Init): a live switch to Profi from
+  another machine keeps the per-frame palette until a restart (`hdmi_lpal:` log line).
+  Converter: 22 instructions, the PIO block is FULL in x3 modes (22 + 10). The set is the
+  instruction at `HDMI_CV3_PAGE_AT` (`in null,1` / `in osr,1` with OSR = ~0); the control
+  slots moved behind the sets, their address sits bit-reversed in Y's free high bits
+  (`hdmi_cv3_y`, `mov osr, ::y`). Other machines: the block is 9.8 KB, was 11.4 KB.
+  Host model: 5.4 M checks over every 16 KB block of SRAM, both sets; the row schedule
+  model has no race at x3 and at 1440x576 (x2 down).
 - CRT mask still refuses everywhere.
 - Three separate branches cost +116 B and moved the Z80 registers over 0x20040000; the one
   formula is +4 B.
@@ -2437,7 +2448,7 @@ is always true; `hdmi_mode_uses_x3` is gone. Still not HDMI's: 0..15 ZX, 152..16
 - **Programs live in `src/drivers/hdmi/hdmi_conv_prog.h`** (instruction arrays, control
   slot numbers, the line layout builder) so that the host model
   `tools/hdmi_conv_test.c` runs the very words the firmware loads. Read the header's
-  comment before touching either. 19 instructions (2 px per byte) / 20 (x3) + the 10 of
+  comment before touching either. 19 instructions (2 px per byte) / 22 (x3, 20 until 2026-12-20) + the 10 of
   the TMDS program on the same PIO.
 - **The line buffer is a stream of records** `[count][bytes]`, CONTROL and PIXEL records
   alternating, a pixel count of 0 = "no pixels here". Control bytes are slot numbers of
@@ -2462,7 +2473,8 @@ is always true; `hdmi_mode_uses_x3` is gone. Still not HDMI's: 0..15 ZX, 152..16
   (`HDMI_CV2_PAGE_AT`): `in null,1` = page 0, `in y,1` = page 1, idle = the `in x,1`
   already there. No `pio_sm_set_wrap` any more. The DS80 snapshot restore copies all 256
   slots (it used to skip the island ones).
-- **x3 (3 px per byte):** address = (Y<<14) | ctl<<13 | byte<<5 | phase<<3; the block is
+- **x3 (3 px per byte)** (as first built; since 2026-12-20 the control slots have their own
+  address and any number, see "DS80 row palette in the big modes"): address = (Y<<14) | ctl<<13 | byte<<5 | phase<<3; the block is
   a 16 KB-aligned heap block, palette half + control half. Control bytes are ODD
   (`HDMI_CV_X3_CTL(n)`), phase = counter bit 0 (`hdmi_cv_phase`), so a control slot is
   written once per phase (`hdmi_x3_cput`). Extra x3 control slots: 4 x video preamble
