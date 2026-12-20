@@ -1118,7 +1118,11 @@ static string runLoop() {
                     s_dir = "/";
                 } else {
                     s_dir.pop_back();
-                    s_dir = s_dir.substr(0, s_dir.find_last_of('/') + 1);
+                    const size_t cut = s_dir.find_last_of('/') + 1;
+                    // The position stack lives for one browser session. Reopened inside
+                    // a folder (after a launch) it is empty: land on that folder by name.
+                    if (!s_stack_top) s_goto = char(DIR_MARKER) + s_dir.substr(cut);
+                    s_dir.resize(cut);
                 }
                 if (s_stack_top > 0) { s_top = s_stack[--s_stack_top].top; s_sel = s_stack[s_stack_top].sel; }
                 else { s_top = s_sel = 0; }

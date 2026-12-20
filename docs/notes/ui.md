@@ -92,6 +92,12 @@ pick (`Config::turbo` / `multUser`) or a guest register that reset already undoe
 "CPU turbo off" toast when it was on — in `commit()` for any arch/romset change and in
 `commitAlf()`. Host: Alt+F2 twice (14 MHz) then Pentagon 128 -> `[MACH switch] mult=0`.
 
+## F5 browser: ".." after a reopen lands on the folder left (hw-confirmed 2026-12-20, UVp2w)
+
+The parent positions (`s_stack`) live for one `runLoop`, so a browser reopened inside a
+folder (after any launch, not only a `.256`) had nothing to pop and ".." put the cursor
+on row 0. With an empty stack the UP branch now sets `s_goto` to the folder's own record.
+
 ## F5 browser: extension list matched in place (hw-confirmed 2026-11-15, DVp2w)
 
 `browseFile` split the type's comma list into a `vector<string>`: ~200 entries for
