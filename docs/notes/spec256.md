@@ -42,8 +42,20 @@ black men in Renegade, black palm in Treasure Island Dizzy, missing furniture in
 all five right now. Ten of the 33 games carry windows; only they pay for the test on every read. Under
 `PICOSPECCY_S256CHECK` a window over 4000-FFFF is always on, so the fuzz covers each pointer pair: 0 bad.
 
-**Not done:** RUL1 master opcodes (Sabre Wulf, for "Colours: Original" only), BGX1 scene rules (the
-default background stays), GRX1 ROM font, ZX-Poly modes. The log line `[S256] not done yet` says which of these a game asks for.
+**Backgrounds by scene (BGX1, hw-confirmed by the owner 2026-12-20).** Up to four pictures and eight rules; a rule = two probes of RAM
+(1-4 bytes, mask, = / != / < / >=) and a picture, 4 = none, 255 = keep. `bgSelect()` looks once a frame, when the frame
+ends, as the RTL does at VBLANK; a change repaints the screen. Blank pictures take no memory. Five games have rules: Army
+Moves, Game Over 1 and 2, Phantis, That Sinking Feeling; in most "the other scene" is a blank picture, i.e. no
+background in the menu. The host logs every switch (`[S256] background 0 -> 1`). Build: `debug/UVp2w-spec256e-1.1.7.elf`.
+Seen on the host: Game Over 1 / 2 (key 3) and Army Moves go menu -> game with the picture back, That Sinking Feeling
+takes its zone's picture; Phantis only with its probe byte set in a copy of the file.
+**ROM font (GRX1, same build, hw-confirmed).** Planes reading 3D00-3FFF get the file's coloured words while the 48K ROM is paged in
+(`g_font`, `rd()`); seven games carry one. Off under `PICOSPECCY_S256CHECK`, where planes must equal the master. Without it Jetpac's
+menu was white and Bruce Lee's score line was not there at all.
+
+**Not done:** RUL1 master opcodes (Sabre Wulf, for "Colours: Original" only), ZX-Poly modes, RUL1 flags 2-5. The log line
+`[S256] not done` says which of these a game asks for.
+
 **Speed** (UVp2w on the board, owner 2026-12-19): the first version ran at 30 FPS, IDL -12 ms. PC profile of core0:
 `renderLine` 27 % + `plainSlot` 3 % (a fifth of it waiting for the planes in PSRAM, a quarter for the background),
 `MemESP::readbyte` 19 % (seven opcode bytes fetched one call each), `before` 8 %, `after` + helpers ~11 %.

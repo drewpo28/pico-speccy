@@ -29,6 +29,8 @@ bool g_monoArith = false;
 bool g_check = false;
 uint32_t* g_dirty = nullptr;
 const ReadRules* g_rules = nullptr;
+const uint64_t* g_font = nullptr;
+uint8_t g_fontRom = 0;
 
 // ── the file (SPEC256_MISTER tools/README.md, "The .256 format") ─────────────────────────
 enum : uint32_t {
@@ -46,6 +48,11 @@ enum { MIX_BRIGHT = 1, MIX_UP_PAPER = 2, MIX_BK_OVER_FF = 8, MIX_PRESENT = 0x80 
 
 enum { SLOTS = 222, NO_SLOT = 0 };  // 0 = the ZX black, never one of ours
 
+// One probe of a background rule: up to 4 bytes of RAM against a value (op 0 = always true).
+struct BgPred { uint32_t mask, want; uint16_t off; uint8_t bank, op, n; };
+struct BgRule { BgPred p[2]; uint8_t bg; };
+enum { BG_NONE = 4 };               // 0..3 = a picture, 4 = none; larger = keep the one shown
+
 struct State {
     uint8_t plain[256];             // palette index -> hardware slot, NO_SLOT = not met yet
     uint8_t mixed[16][256];         // the same averaged with an attribute colour
@@ -55,6 +62,9 @@ struct State {
     uint8_t up, down, flags;        // UpColorsMixed, DownColorsMixed, MIX_*
     bool dos;
     const uint8_t* bg;              // nullptr = none
+    uint8_t* bgs[4];                // the game's backgrounds; nullptr = absent or blank
+    uint8_t bgNow, bgDefault, bgRuleN;
+    BgRule bgRules[8];
     uint32_t dirty[192];            // g_dirty
     uint8_t shown[192];             // screen bank a line was last painted from
     const uint32_t* lastDst;
@@ -64,7 +74,6 @@ struct State {
     ReadRules rules;
 };
 static State* s_st = nullptr;
-static uint8_t* s_bg = nullptr;
 
 // Everything but the ZX colours (0..15), the nm:: UI block (152..167), the HSTX scanline
 // grey (244) and the fill outside the framebuffer (255): ElmHgfx.cpp palSlot's set.
@@ -243,13 +252,48 @@ static void hotLoad() {}
 static void hotFree() {}
 #endif
 
+static bool bgTest(const BgPred& q) {
+    if (!q.op) return true;
+    const uint8_t* ram = MemESP::ram[q.bank].direct();
+    if (!ram) return false;
+    uint32_t v = 0;
+    memcpy(&v, ram + q.off, q.n);
+    v &= q.mask;
+    switch (q.op) {
+        case 1: return v == q.want;
+        case 2: return v != q.want;
+        case 3: return v < q.want;
+        case 4: return v >= q.want;
+    }
+    return false;
+}
+// The first rule that hits wins (MiSTer bg_rule_hit, sampled when the picture ends).
+void bgSelect() {
+    State& s = *s_st;
+    uint8_t want = s.bgDefault;
+    for (int i = 0; i < s.bgRuleN; i++)
+        if (bgTest(s.bgRules[i].p[0]) && bgTest(s.bgRules[i].p[1])) { want = s.bgRules[i].bg; break; }
+    if (want > BG_NONE || want == s.bgNow) return;
+#if HOST_BUILD
+    Debug::log("[S256] background %d -> %d%s, frame %u", s.bgNow, want, want == BG_NONE || !s.bgs[want] ? " (none)" : "", s.frame);
+#endif
+    s.bgNow = want;
+    const uint8_t* const bg = want == BG_NONE ? nullptr : s.bgs[want];
+    if (bg == s.bg) return;
+    s.bg = bg;
+    repaintAll();
+}
+
 void stop() {
     active = false;
     hotFree();
     for (auto& p : g_planes) { if (p) Buffer::pfree(p); p = nullptr; }
-    if (s_bg) Buffer::pfree(s_bg);
-    if (s_st) Buffer::pfree(s_st);
-    s_bg = nullptr; s_st = nullptr; g_dirty = nullptr; g_rules = nullptr;
+    if (s_st) {
+        for (uint8_t* p : s_st->bgs) if (p) Buffer::pfree(p);
+        Buffer::pfree(s_st);
+    }
+    if (g_font) Buffer::pfree((void*)g_font);
+    g_font = nullptr; s_st = nullptr; g_dirty = nullptr; g_rules = nullptr;
 }
 
 static bool fail(const char* msg) {
@@ -342,15 +386,55 @@ bool load(const std::string& path) {
     if (g_check) { s.rules.n = 1; s.rules.rule[0] = { 0x40, 0xFF, 0, 0, 0, 0 }; }   // every read a ruled one
     if (s.rules.n) g_rules = &s.rules;
 
-    const int bgNo = bgxOk && bgx[6] < 4 ? bgx[6] : 0;
-    const uint32_t bgAt = bgNo ? BGX_AT + 8 + (bgNo - 1) * BG_SIZE : BG_AT;
-    if (size >= bgAt + BG_SIZE) {
-        s_bg = (uint8_t*)Buffer::palloc(BG_SIZE, Buffer::NEED_POINTER | Buffer::PREFER_PSRAM);
-        if (!s_bg) return fail("no memory");
-        for (uint32_t i = 0; i < BG_SIZE; i += 4096)
-            if (!readAt(f, bgAt + i, buf, 4096)) return fail("read error");
-            else memcpy(s_bg + i, buf, 4096);
-        s.bg = s_bg;
+    // Backgrounds: B00 after the registers, up to three more and the scene rules in BGX1.
+    // Blank ones are files' padding or "no background": no memory for them, nothing to read.
+    for (int k = 0; k < (bgxOk ? 4 : 1); k++) {
+        const uint32_t at = k ? BGX_AT + 8 + (k - 1) * BG_SIZE : BG_AT;
+        if (size < at + BG_SIZE) break;
+        s.bgs[k] = (uint8_t*)Buffer::palloc(BG_SIZE, Buffer::NEED_POINTER | Buffer::PREFER_PSRAM);
+        if (!s.bgs[k]) return fail("no memory");
+        bool blank = true;
+        for (uint32_t i = 0; i < BG_SIZE; i += 4096) {
+            if (!readAt(f, at + i, buf, 4096)) return fail("read error");
+            memcpy(s.bgs[k] + i, buf, 4096);
+            for (int b = 0; blank && b < 4096; b++) blank = !buf[b];
+        }
+        if (blank) { Buffer::pfree(s.bgs[k]); s.bgs[k] = nullptr; }
+    }
+    s.bg = s.bgs[0];
+    if (bgxOk && size >= GRX_AT) {
+        s.bgDefault = bgx[6];
+        s.bgRuleN = bgx[5] < 8 ? bgx[5] : 8;
+        if (!readAt(f, GRX_AT - 8 * 64, buf, 8 * 64)) return fail("read error");
+        for (int i = 0; i < s.bgRuleN; i++) {
+            const uint8_t* q = buf + i * 64;
+            s.bgRules[i].bg = q[0];
+            for (int k = 0; k < 2; k++) {            // 17-bit RAM address, op and width, mask, value
+                const uint8_t* e = q + 2 + k * 16;
+                BgPred& p = s.bgRules[i].p[k];
+                p.off = w16(e) & 0x3FFF;
+                p.bank = (uint8_t)((e[1] >> 6) | (e[2] & 1) << 2);
+                p.op = e[3] >> 4;
+                p.n = e[3] & 15;
+                if (p.n > 4) p.n = 4;
+                if (p.off + p.n > 0x4000) p.n = (uint8_t)(0x4000 - p.off);
+                memcpy(&p.mask, e + 4, 4);
+                memcpy(&p.want, e + 8, 4);
+                p.want &= p.mask;
+            }
+        }
+    }
+
+    const bool font = !memcmp(grx, "GRX1", 4) && !g_check;
+    if (font) {
+        uint64_t* w = (uint64_t*)Buffer::palloc(768 * 8, Buffer::NEED_POINTER | Buffer::PREFER_PSRAM);
+        if (!w) return fail("no memory");
+        g_font = w;
+        g_fontRom = is48 ? 0 : 1;
+        for (int i = 0; i < 2; i++) {
+            if (!readAt(f, GRX_AT + 4 + i * 3072, buf, 3072)) return fail("read error");
+            memcpy((uint8_t*)w + i * 3072, buf, 3072);
+        }
     }
 
     // Registers, in the order of the core's load port.
@@ -385,18 +469,17 @@ bool load(const std::string& path) {
 
     hotLoad();
     cpuReset();
+    bgSelect();
     active = true;
-    Debug::log("[S256] %s: %s, %s render, %s arithmetic, mix %u/%u flags %02X, background %d of %d, read windows %d%s",
+    Debug::log("[S256] %s: %s, %s render, %s arithmetic, mix %u/%u flags %02X, background %d of %d, %d scene rules, ROM font %d, read windows %d%s",
                path.c_str(), is48 ? "48K" : "128K", s.dos ? "DOS" : "EmuZWin",
-               g_monoArith ? "mono" : "plane", s.up, s.down, s.flags, bgNo, bgxOk ? bgx[4] : 1, s.rules.n,
+               g_monoArith ? "mono" : "plane", s.up, s.down, s.flags, s.bgNow, bgxOk ? bgx[4] : 1, s.bgRuleN, font, s.rules.n,
                g_check ? ", SELF-CHECK" : "");
     if (VIDEO::gigascreen_enabled || Config::timex_video)
         OSD::notify(VIDEO::gigascreen_enabled ? " Spec256: turn Gigascreen off for the colours "
                                               : " Spec256: Timex video on, colours may be missing ", LEVEL_INFO, 4000);
-    if ((rulOk && (masterOps || rul[7] || (rul[5] & 0x30))) || (bgxOk && bgx[5]) || !memcmp(grx, "GRX1", 4))
-        Debug::log("[S256] not done yet: master opcodes %u, flags %02X, ZX-Poly %u, background rules %u, ROM font %d",
-                   masterOps, rulOk ? rul[5] : 0, rulOk ? rul[7] : 0, bgxOk ? bgx[5] : 0,
-                   !memcmp(grx, "GRX1", 4));
+    if (rulOk && (masterOps || rul[7] || (rul[5] & 0x30)))
+        Debug::log("[S256] not done: master opcodes %u, flags %02X, ZX-Poly %u", masterOps, rul[5], rul[7]);
     return true;
 }
 

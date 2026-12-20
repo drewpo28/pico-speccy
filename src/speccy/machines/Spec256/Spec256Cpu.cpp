@@ -81,7 +81,8 @@ S256_HOT static __attribute__((noinline)) uint64_t rdRuled(uint16_t a, const uin
 S256_HOT static uint64_t rd(uint16_t a, const uint64_t* pair = nullptr, int d = 0) {
     if (g_rules && a >= 0x4000) return rdRuled(a, pair, d);
     if (a >= 0x4000) if (const uint64_t* p = cell(a)) return *p;
-    return bcast(MemESP::readbyte(a));    // ROM has no colour here
+    if (g_font && a >= 0x3D00 && MemESP::romInUse == g_fontRom) return g_font[a - 0x3D00];
+    return bcast(MemESP::readbyte(a));    // the rest of the ROM has no colour
 }
 S256_HOT static void wr(uint16_t a, uint64_t v) {
     if (a < 0x4000) return;
@@ -430,6 +431,7 @@ static void fuzzSeed() {
     cpuReset();
 }
 void frameEnd() {
+    bgSelect();
     if (!g_check) return;
     static const bool fuzz = !strcmp(getenv("PICOSPECCY_S256CHECK"), "fuzz");
     s_frames++;
@@ -455,7 +457,7 @@ void frameEnd() {
     }
 }
 #else
-void frameEnd() {}
+void frameEnd() { bgSelect(); }
 #endif
 
 void cpuReset() {

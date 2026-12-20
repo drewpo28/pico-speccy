@@ -11,8 +11,8 @@
 // Needs butter PSRAM: 384 KB (48K game) or 1 MB (128K) of planes. 16 MB images only.
 //
 // STAGE 1 (2026-12-19, runs on the board; speed in docs/notes/spec256.md): executor, loader, both renderers.
-// RUL1 read windows are in (2026-12-20). Not here yet: master opcodes, background scene rules (BGX1),
-// the coloured ROM font (GRX1), ZX-Poly modes. load() logs what a game asks for of these.
+// RUL1 read windows, BGX1 background rules and the GRX1 ROM font are in (2026-12-20). Not here:
+// master opcodes, ZX-Poly modes. load() logs what a game asks for of these.
 #pragma once
 #include <stdint.h>
 #include <string>
@@ -32,7 +32,7 @@ void stop();                              // ESPectrum::reset: planes freed, pla
 // The instructions of one frame, master and planes (CPU::loopSpec256). A pointer: the code is
 // copied to SRAM for the time a game runs (Spec256Int.h, S256_HOT).
 extern void (*frame)();
-void frameEnd();                          // host self-check report; nothing else
+void frameEnd();                          // scene background; host self-check report
 
 // Paper line 0..191 into the framebuffer (VIDEO::col16DrawTick).
 extern void (*renderLine)(uint32_t* dst, uint32_t line);

@@ -29,6 +29,13 @@ struct ReadRules {
 };
 extern const ReadRules* g_rules;
 
+// GRX1: the coloured character set, ROM 3D00-3FFF, 768 words like a bank's. Only while the 48K
+// ROM (number g_fontRom) is paged in. nullptr = the game has none.
+extern const uint64_t* g_font;
+extern uint8_t g_fontRom;
+
+void bgSelect();                          // BGX1: the scene's background, once a frame
+
 // Cells to repaint: a word a line, a bit a column. The executor marks every store to a screen
 // bank, renderLine takes a line's word. SRAM, inside the loader's State.
 extern uint32_t* g_dirty;
