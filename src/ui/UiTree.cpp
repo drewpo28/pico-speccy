@@ -21,6 +21,7 @@
 #include "UiStrings.h"
 #include "UiRender.h"   // SYM_* glyphs for the persist verb lists
 #include "app/Config.h"
+#include "app/QmiSck.h"         // the Overclock Flash / PSRAM rows: the SCK each limit gives
 #include "speccy/machines/If2.h"
 #include "speccy/machines/Element/Element.h"   // Elm::personality() for the subheader name
 #include "fs/FileUtils.h"
@@ -593,17 +594,45 @@ static const Option* vregOpts(uint8_t& cnt) {
     return hiddenTailOpts(opt_vreg, NM_COUNT(opt_vreg), kVregShown,
                           Stage::get(SET_VREG), Config::vreq_voltage, opts, cnt);
 }
-static const Option opt_flash_freq[] = {
-    { "33 MHz", 33 }, { "66 MHz", 66 }, { "84 MHz", 84 },
-    { "100 MHz", 100 }, { "133 MHz", 133 }, { "166 MHz", 166 },
-};
-static const Option opt_psram_freq[] = {
-    { "66 MHz", 66 }, { "84 MHz", 84 }, { "100 MHz", 100 },
-    { "133 MHz", 133 }, { "166 MHz", 166 },
-    // No 180: QMI divisor 3 at 504 MHz = 168 MHz SCK, tried 2026-09-07 for the
-    // TS-Conf PSRAM-miss budget — the APS6404 on the DVp2 does not hold it
-    // (Config::load clamps a stored value back to 166).
-};
+// The limits the Overclock menu offers, and what storage.nvs keeps
+// (Config::max_flash_freq / max_psram_freq). The QMI divides clk_sys by a whole
+// number, so a limit is not a clock: the rows show the SCK each one gives at the
+// CPU clock staged in the menu, applied or not (app/QmiSck.h, the rule main.cpp
+// programs the QMI with), and limits that give the same SCK are one row: the stored
+// one if it is among them, else the lowest (which stays the lowest if the CPU
+// clock goes up later). PSRAM: the 135 MHz ceiling is in that rule too.
+// No 180 for PSRAM: QMI divisor 3 at 504 MHz = 168 MHz SCK, tried 2026-09-07 for the
+// TS-Conf PSRAM-miss budget - the APS6404 on the DVp2 does not hold it
+// (Config::load clamps a stored value back to 166).
+static const uint16_t kFlashLimits[] = { 33, 66, 84, 100, 133, 166 };
+static const uint16_t kPsramLimits[] = { 66, 84, 100, 133, 166 };
+static const Option* sckOptions(const uint16_t* lim, uint8_t nlim, bool psram,
+                                Option* out, char (*lbl)[12], uint8_t& cnt) {
+    const uint32_t cpu = (uint32_t)Stage::get(SET_CPU_MHZ);
+    const uint32_t stored = (uint32_t)Stage::get(psram ? SET_PSRAM_FREQ : SET_FLASH_FREQ);
+    uint32_t last = 0;
+    cnt = 0;
+    for (uint8_t i = 0; i < nlim; i++) {
+        const uint32_t khz = psram ? qmi_psram_sck_khz(cpu, lim[i]) : qmi_flash_sck_khz(cpu, lim[i]);
+        if (cnt && khz == last) {
+            if (lim[i] == stored) out[cnt - 1].value = lim[i];
+            continue;
+        }
+        qmi_khz_str(lbl[cnt], sizeof lbl[cnt], khz);
+        out[cnt] = Option{ lbl[cnt], (int32_t)lim[i], nullptr };
+        last = khz;
+        cnt++;
+    }
+    return out;
+}
+static const Option* flashFreqOpts(uint8_t& cnt) {
+    static Option o[NM_COUNT(kFlashLimits)]; static char l[NM_COUNT(kFlashLimits)][12];
+    return sckOptions(kFlashLimits, NM_COUNT(kFlashLimits), false, o, l, cnt);
+}
+static const Option* psramFreqOpts(uint8_t& cnt) {
+    static Option o[NM_COUNT(kPsramLimits)]; static char l[NM_COUNT(kPsramLimits)][12];
+    return sckOptions(kPsramLimits, NM_COUNT(kPsramLimits), true, o, l, cnt);
+}
 
 // ── Machine ────────────────────────────────────────────────────────────────────
 // Every machine row is a radio over ITS OWN ROM sets, all sharing SET_MACHINE. Since a
@@ -1441,8 +1470,8 @@ static const Option* ide_schemeOpts(uint8_t& cnt) {
 static const Node kOverclock[] = {
     NM_RADIO_D(TXT_OC_CPU,  SET_CPU_MHZ,   cpu_mhzOpts,    nullptr),
     NM_RADIO_D(TXT_OC_VREG, SET_VREG,      vregOpts,       nullptr),
-    NM_RADIO(TXT_OC_FLASH, SET_FLASH_FREQ, opt_flash_freq, nullptr),
-    NM_RADIO(TXT_OC_PSRAM, SET_PSRAM_FREQ, opt_psram_freq, nullptr),
+    NM_RADIO_D(TXT_OC_FLASH, SET_FLASH_FREQ, flashFreqOpts, nullptr),
+    NM_RADIO_D(TXT_OC_PSRAM, SET_PSRAM_FREQ, psramFreqOpts, nullptr),
     // SD bus clock: CMD6 high-speed mode, live on a mounted card (sdcard.c keeps a
     // rate only when its CRC16 self-test passes, so Off is for the card it
     // misbehaves on in a way the test does not catch). PIO-SD boards only.

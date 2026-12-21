@@ -282,6 +282,18 @@ static int overclockWarn(DescLine* out, int max) {
     return rule(out, n, max, "after reboot", "");
 }
 
+// Flash / PSRAM rows: the label is the SCK at the staged CPU clock (UiTree.cpp's
+// sckOptions); what is kept is the limit it came from, and another CPU clock
+// divides it anew.
+static int qmiFreqDesc(int32_t v, DescLine* out, int max) {
+    int n = overclockWarn(out, max);
+    char cpu[12], lim[16];
+    snprintf(cpu, sizeof cpu, "%u MHz", (unsigned)Stage::get(SET_CPU_MHZ));
+    snprintf(lim, sizeof lim, "<= %d MHz", (int)v);
+    n = sub(out, n, max, "At CPU", cpu, DESC_PLAIN);
+    return sub(out, n, max, "Kept as limit", lim, DESC_PLAIN);
+}
+
 int describe(const Node& n, int32_t value, DescLine* out, int max) {
     if (n.kind != K_RADIO && n.kind != K_BOOL) return 0;
     switch (n.setting) {
@@ -293,7 +305,7 @@ int describe(const Node& n, int32_t value, DescLine* out, int max) {
         case SET_CPU_MHZ:
         case SET_VREG:
         case SET_FLASH_FREQ:
-        case SET_PSRAM_FREQ: return overclockWarn(out, max);
+        case SET_PSRAM_FREQ: return qmiFreqDesc(value, out, max);
         case SET_TIMEX:
             return value ? portClash(out, timexMachines(out, max), max, "SAA1099", SET_SAA1099) : 0;
         case SET_SAA1099:

@@ -140,6 +140,18 @@ auto-enables Z-Controller in MachineSwitch; Profi/Karabas keep the ZiFi NIC on b
 WITH butter PSRAM (boot gate, MachineSwitch, autoDisabledMask). Not hw-confirmed beyond
 the owner reading the screens.
 
+Overclock > Flash / PSRAM frequency (2026-12-21, after pico-amiga 400b7ab): storage.nvs
+keeps a LIMIT (flash 33..166, PSRAM 66..166), and the QMI divides clk_sys by a whole
+number, so the rows are labelled with the SCK each limit gives at the CPU clock STAGED in
+the menu (applied or not): `app/QmiSck.h`, the same rule `flash_timing_for` /
+`psram_retiming` program the QMI with (PSRAM ceiling 135 MHz inside it). Limits that give
+the same SCK are one row (the stored one if among them, else the lowest). The old labels
+lied: 504 MHz "100" = 84, 378 "84" = 75.6. The description adds "At CPU" + "Kept as
+limit". Alt+F1 (and Chip Info) append the SCK to `Flash size` / `+PSRAM on GP##`, read from the QMI CLKDIV
+(`qmiSckKhz`, OSDMain.cpp), not the setting. Flash 166 at 630 MHz = 157.5 MHz: unproven
+(pico-amiga dropped 166 after 168 MHz locked the first flash fetch). hw-confirmed 2026-12-21
+(owner, UVp2w-qmisck2: menu rows + Alt+F1).
+
 ## The Machine menu is by FAMILY now, and the subheader names both halves (2026-09-11, NOT hw-tested)
 
 Five rows became three: **Spectrum** (48K, 48K Spanish, 128K, 128K Spanish, +2,

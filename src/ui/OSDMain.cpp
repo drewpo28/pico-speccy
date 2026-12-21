@@ -45,6 +45,7 @@ visit https://zxespectrum.speccy.org/contacto
 #include <hardware/flash.h>
 #include <hardware/xip_cache.h>   // xip_cache_invalidate_all (post-write QMI re-tune)
 #include <hardware/vreg.h>
+#include <hardware/structs/qmi.h>   // Alt+F1: the SCK from the QMI dividers
 #include <hardware/adc.h>
 #include <pico/bootrom.h>
 #include <pico/multicore.h>
@@ -63,6 +64,7 @@ visit https://zxespectrum.speccy.org/contacto
 #include "app/ESPectrum.h"
 #include "app/messages.h"
 #include "app/Config.h"
+#include "app/QmiSck.h"       // Alt+F1: the SCK on the Flash size / PSRAM on GP lines
 #include "speccy/machines/TsConf/ZxEvoAvr.h"
 #include "app/Debug.h"
 #include "speccy/core/Snapshot.h"
@@ -6431,6 +6433,13 @@ int chipTempX10() {
     return 270 - (uv10 - 7060) * 1000 / 1721 + Config::temp_offset * 10;
 }
 
+// The SCK the QMI drives now on chip select `cs` (0 flash, 1 butter PSRAM), kHz:
+// clk_sys over the window's CLKDIV as the register holds it (0 = 256).
+static uint32_t qmiSckKhz(unsigned cs) {
+    const uint32_t d = qmi_hw->m[cs & 1u].timing & 0xFFu;   // CLKDIV = bits 7:0 (the host stub has no field macros)
+    return clock_get_hz(clk_sys) / 1000u / (d ? d : 256u);
+}
+
 static void buildHWInfoText() {
     char* const hwtext = osdInfoBuf();
     if (!hwtext) return;
@@ -6503,10 +6512,13 @@ static void buildHWInfoText() {
 
     {
         uint32_t flash_size = (1 << rx[3]);
+        // SCK as the QMI divider gives it now (not the Overclock limit).
+        char sck[16];
+        qmi_khz_str(sck, sizeof sck, qmiSckKhz(0));
         pos += snprintf(hwtext + pos, OSD_INFO_BUF_SZ - pos,
-            " Flash size     : %d MB\n"
+            " Flash size     : %d MB, %s\n"
             " Flash JEDEC ID : %02X-%02X-%02X-%02X\n",
-            (int)(flash_size >> 20), rx[0], rx[1], rx[2], rx[3]);
+            (int)(flash_size >> 20), sck, rx[0], rx[1], rx[2], rx[3]);
         if (flash_qe) {
             pos += snprintf(hwtext + pos, OSD_INFO_BUF_SZ - pos,
                 " Flash QE bit   : %s\n", flash_qe_text());
@@ -6538,10 +6550,12 @@ static void buildHWInfoText() {
 #ifdef BUTTER_PSRAM
     if (butter_psram_size()) {
         uint32_t psram32 = butter_psram_size();
-        if (psram32)
+        if (psram32) {
+            char sck[16];
+            qmi_khz_str(sck, sizeof sck, qmiSckKhz(1));
             pos += snprintf(hwtext + pos, OSD_INFO_BUF_SZ - pos,
-                "+PSRAM on GP%02d  : %d MB (QSPI)\n", psram_pin, (int)(psram32 >> 20));
-        else
+                "+PSRAM on GP%02d  : %d MB (QSPI), %s\n", psram_pin, (int)(psram32 >> 20), sck);
+        } else
             pos += snprintf(hwtext + pos, OSD_INFO_BUF_SZ - pos,
                 " PSRAM on GP%02d  : Not found\n", psram_pin);
     }
@@ -6668,10 +6682,13 @@ void OSD::ChipInfo() {
 
     {
         uint32_t flash_size = (1 << rx[3]);
+        // SCK as the QMI divider gives it now (not the Overclock limit).
+        char sck[16];
+        qmi_khz_str(sck, sizeof sck, qmiSckKhz(0));
         pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos,
-            " Flash size     : %d MB\n"
+            " Flash size     : %d MB, %s\n"
             " Flash JEDEC ID : %02X-%02X-%02X-%02X\n",
-            (int)(flash_size >> 20), rx[0], rx[1], rx[2], rx[3]);
+            (int)(flash_size >> 20), sck, rx[0], rx[1], rx[2], rx[3]);
         if (flash_qe) {
             pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos,
                 " Flash QE bit   : %s\n", flash_qe_text());
@@ -6707,9 +6724,11 @@ void OSD::ChipInfo() {
         if (psram32) {
             size_t butter_used = (size_t)butter_pages * MEM_PG_SZ;
             size_t butter_free = psram32 > butter_used ? psram32 - butter_used : 0;
+            char sck[16];
+            qmi_khz_str(sck, sizeof sck, qmiSckKhz(1));
             pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos,
-                "+PSRAM on GP%02d  : %d MB (QSPI)\n"
-                " Free PSRAM     : %d KB\n", psram_pin, (int)(psram32 >> 20), (int)(butter_free / 1024));
+                "+PSRAM on GP%02d  : %d MB (QSPI), %s\n"
+                " Free PSRAM     : %d KB\n", psram_pin, (int)(psram32 >> 20), sck, (int)(butter_free / 1024));
         }
     }
 #endif

@@ -50,6 +50,7 @@ extern "C" void pcprof_core1_poll(void);         // PcProf.cpp (a no-op without 
 #include "app/ESPectrum.h"
 #include "speccy/devices/sound/MidiSynth.h"
 #include "app/Config.h"
+#include "app/QmiSck.h"
 #include "drivers/board/BoardPins.h"
 #include "net/WifiNet.h"
 #include "fs/FileUtils.h"
@@ -572,18 +573,11 @@ static bool psram_disabled_runtime = false;
 uint8_t* PSRAM_DATA = (uint8_t*)0x11000000;
 static int BUTTER_PSRAM_SIZE = -1;
 
-// Hard ceiling on the butter PSRAM SCK, whatever the menu's 166 says: the highest
-// SCK hw-proven on these APS6404s is 135 MHz (540 / 4); 168 (504 / 3) failed. At
-// every other clock the menu limit already lands lower (252/378/504 -> 126, 540 -> 135);
-// it only bites at 630, where /4 would be 157.5 MHz — /5 = 126 instead.
-#define PSRAM_QMI_SCK_HW_MAX_MHZ 135
-
+// The divider (and the 135 MHz ceiling, PSRAM_QMI_SCK_HW_MAX_MHZ) is app/QmiSck.h's:
+// the Overclock menu labels its rows with the same rule.
 static void __not_in_flash_func(psram_retiming)() {
-    const int max_psram_freq = (Config::max_psram_freq < PSRAM_QMI_SCK_HW_MAX_MHZ
-                                ? Config::max_psram_freq : PSRAM_QMI_SCK_HW_MAX_MHZ) * MHZ;
     const int clock_hz = clock_get_hz(clk_sys);
-    int divisor = (clock_hz + max_psram_freq - 1) / max_psram_freq;
-    if (divisor == 1 && clock_hz > 100000000) divisor = 2;
+    int divisor = (int)qmi_psram_clkdiv((uint32_t)clock_hz, Config::max_psram_freq);
     int rxdelay = divisor;
     if (clock_hz / divisor > 100000000) rxdelay += 1;
     const int clock_period_fs = 1000000000000000ll / clock_hz;
@@ -1195,12 +1189,8 @@ void __attribute__((naked)) sigbus(void) {
 // QMI M0 (flash) timing for a given sys_clk: CLKDIV keeps SCK under
 // Config::max_flash_freq, RXDELAY (half sys-clock units) places the read sample.
 static void __not_in_flash_func(flash_timing_for)(int mhz, int* divisor_out, int* rxdelay_out) {
-        const int max_flash_freq = Config::max_flash_freq * MHZ;
         const int clock_hz = mhz * MHZ;
-        int divisor = (clock_hz + max_flash_freq - 1) / max_flash_freq;
-        if (divisor == 1 && clock_hz > 100000000) {
-            divisor = 2;
-        }
+        int divisor = (int)qmi_flash_clkdiv((uint32_t)clock_hz, Config::max_flash_freq);   // app/QmiSck.h, as the menu
         int rxdelay = divisor;
         if (clock_hz / divisor > 100000000) {
             rxdelay += 1;
