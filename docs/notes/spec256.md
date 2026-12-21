@@ -127,6 +127,10 @@ SRAM heap block taken by `load()` and freed by `stop()`, so other machines pay 3
 section `.s256hot`: no relative branch may leave it (`-mlong-calls`) and no `.word` jump table may point into it
 (`-fno-jump-tables`; one did, and would have sent the frame loop back to flash for good). `tools/check_s256hot.sh
 <build dir>` checks both. The log says where it landed: `[S256] hot code ... at 2xxxxxxx`.
+One-off slowdown (owner 2026-12-21, DVp2w 504 MHz, build Dec 21 11:37): four games ran slower than usual in one
+session after a cold boot; a settings reboot cured it, and it did NOT come back with 1.60 V or 1.65 V, nor with the BT
+DS4 pad connected. The log had nothing to tell the sessions apart (hot code in SRAM, ~120 KB heap, Gigascreen off).
+If it returns: take F8 IDL and a `[PERF]` line BEFORE rebooting.
 Closed here by the owner: more speed is not worth the resources. The lever left: the screen bank's planes in SRAM
 (55 KB; the 48K heap has ~120 KB free).
 
