@@ -18,7 +18,9 @@ using namespace InputLogic;
 namespace InputRules {
 static bool s_ui = false;
 static bool s_nav = false;
+static bool s_padTest = false;
 bool uiFocus() { return s_ui; }
+void padTest(bool on) { s_padTest = on; }
 bool uiMenuNav() { return s_ui && s_nav; }
 UiFocusScope::UiFocusScope(bool menuNav) : prev(s_ui), prevNav(s_nav) { s_ui = true; s_nav = menuNav; }
 UiFocusScope::~UiFocusScope() { s_ui = prev; s_nav = prevNav; }
@@ -239,6 +241,11 @@ void padEx(uint8_t dev, uint8_t ctl, bool down, VirtualKey menu, VirtualKey extr
             fabgl::VK_MENU_HOME, fabgl::VK_MENU_BS, fabgl::VK_MENU_ENTER, fabgl::VK_NONE
         };
         if (ctl < 8) menu = kMenu[ctl];
+        // B is Back in the nm:: UI, as on every console pad (owner 2026-12-21): Left
+        // was the only way out. Esc only while a menu has the input: in the game Esc
+        // is a key, and Joystick > Test needs B lit (it leaves on a held B itself).
+        if (ctl == PC_B && InputRules::uiMenuNav() && !InputRules::s_padTest)
+            menu = fabgl::VK_ESCAPE;
     }
     if (menu != fabgl::VK_ASCII) p.add(O_KEY, menu);
     if (ctl < 8) {
@@ -250,6 +257,12 @@ void padEx(uint8_t dev, uint8_t ctl, bool down, VirtualKey menu, VirtualKey extr
         profile(p, ctl);
         p.typematic = kSlotRaw[ctl - 8];   // as before: the extras auto-repeat (Setup mode skips the repeats)
     }
+    // Select + Start (either order) on one pad = F1, the menu, as the NESPAD always had
+    // (owner 2026-12-21): USB / XInput / BT pads had no way into the menu at all.
+    // NesPadSrc already passes F1 as its Start extra; it is not doubled.
+    if (extra == fabgl::VK_NONE &&
+        ((ctl == PC_START && held(dev, PC_SELECT)) || (ctl == PC_SELECT && held(dev, PC_START))))
+        extra = fabgl::VK_F1;
     p.add(O_KEY, extra);
     press(dev, ctl, p, g_joySrc);
 }

@@ -39,6 +39,8 @@ namespace InputRules {
 bool uiFocus();
 // The nm:: menu, not the debugger: WASD + K/L walk it in game mode (uiMenuNav).
 bool uiMenuNav();
+// Joystick > Test is on: pad B is a control to light, not Back (no Esc twin).
+void padTest(bool on);
 // Keyboard game mode on / off (ScrollLock, Ctrl+J): Config::kbdJoy, the Scroll Lock
 // LED, saved, and a notify naming the overlays it turns on.
 void setKbdJoy(bool on);

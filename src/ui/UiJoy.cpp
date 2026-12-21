@@ -28,6 +28,7 @@
 #include "app/Config.h"
 #include "app/ESPectrum.h"
 #include "app/JoyProfiles.h"
+#include "app/input/InputPhys.h"     // InputRules::padTest
 #include "app/TryAlloc.h"
 #include "fs/FileUtils.h"
 #include "drivers/input/fabutils.h"
@@ -429,6 +430,7 @@ static void mappingPage() {
 
     auto leaveTest = [&]() {
         s_test = false;
+        InputRules::padTest(false);
         memset(s_lit, 0, sizeof(s_lit));
         Config::joystick = liveType;
         memcpy(Config::joydef, liveMap, sizeof(liveMap));
@@ -494,6 +496,7 @@ static void mappingPage() {
                     Config::joystick = s_work.type;
                     memcpy(Config::joydef, s_work.map, sizeof(liveMap));
                     s_test = true;
+                    InputRules::padTest(true);   // B lights its cell, not Esc
                     testExit = 0;
                     drawChromeJoy();
                     continue;
@@ -537,6 +540,7 @@ static void mappingPage() {
     }
 
     Config::kbdJoy = savedKbdJoy;
+    InputRules::padTest(false);
     gfxEnd();
 }
 

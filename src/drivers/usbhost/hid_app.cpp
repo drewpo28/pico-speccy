@@ -1388,7 +1388,7 @@ static void process_mouse_report(hid_mouse_report_t const * report, uint16_t len
 //   [5] high nibble = face buttons : 0x10=X, 0x20=A, 0x40=B, 0x80=Y
 //   [6] shoulders/system           : 0x01=L, 0x02=R, 0x10=Select, 0x20=Start
 // Mapping to emulator: D-pad and B (fire) feed Kempston via VK_DPAD_*; A is
-// alt-fire; Start opens OSD (F1); Select is Backspace in menu.
+// alt-fire; Select + Start opens the menu (F1, InputRules padEx).
 static void process_hid_gamepad(uint8_t instance, uint8_t const* report, uint16_t len)
 {
     JoySrcScope joySrc(JSRC_USB);   // Joystick > Setup mode banner
@@ -1581,7 +1581,7 @@ static void process_ds4_gamepad(uint8_t instance, uint8_t const* report, uint16_
 //          Create 0x10, Options 0x20, L3 0x40, R3 0x80
 //   [9]    PS 0x01, TouchClick 0x02, Mute 0x04
 // Same emulator mapping as DS4: Cross=Fire, Circle=AltFire,
-// Options=Start/F1, Create=Select/Backspace, Square/Triangle/L1/R1
+// Options=Start, Create=Select (Select + Start = F1), Square/Triangle/L1/R1
 // → VK_JOY_X/Y/Z/C.
 static void process_ds5_gamepad(uint8_t instance, uint8_t const* report, uint16_t len)
 {

@@ -1053,6 +1053,35 @@ DEQUEUED, so `emptyVirtualKeyQueue()` after `do_OSD` (Down held, F1, Esc in the 
 frame) threw the release away. The interim fix (`joyTwin`, a `joyMap` replay of dropped
 releases) is gone with the layers.
 
+## Pad B is Back in the nm:: UI (2026-12-21, hw-confirmed 2026-12-21 owner, BT pad)
+
+Owner (BT pad): in the menu only Left went back. No pad had a Back: `PC_B` had no menu
+twin, and Select's twin `VK_MENU_BS` is not read by `UiNav` (only browser / dialogs /
+player know it). pico-amiga does it as `VK_MENU_BACK` -> Esc in `nm::uiReadKey`.
+Here `InputPhys::padEx` gives `PC_B` the twin `VK_ESCAPE`, ONLY while
+`InputRules::uiMenuNav()` (in the game Esc is a key; not in the debugger) and not in
+Joystick > Test (`InputRules::padTest`, set by UiJoy: B must light its cell, the test
+leaves on a held B). Covers USB / XInput / BT alike; NESPAD keeps its own twin
+(B = Enter). Host: `PICOSPECCY_PAD` B = keyboard Esc frame for frame (a level up, then
+close). Test image `debug/UVp2w-padback-1.1.7`.
+- BT "Wireless Controller" (DS4 / clones) through the generic parser numbers its
+  buttons Square 1, Cross 2, Circle 3: there Cross is `PC_B` (Back) and Square fires,
+  unlike the USB DS4 handler (Cross fire, Circle B). Not remapped yet.
+- **Select + Start = F1 (the menu) on every pad** (owner 2026-12-21; hw-confirmed 2026-12-21 USB + BT). Before, only the
+  NESPAD had it (`NesPadSrc` Start extra); USB / XInput / BT pads had NO way into the menu
+  (the "Start opens OSD" comments were stale: Start's twin `VK_MENU_HOME` is Home inside
+  the menu). `padEx`: a Start press with Select held on the same `dev`, or the other way
+  round, gets F1 as its extra; in the menu that F1 closes it. The guest still sees
+  Select/Start, as with NESPAD. Host: Select->Start opens, Start->Select closes, Start alone
+  nothing. Test image `debug/UVp2w-padmenu-1.1.7` (has the B = Back change too).
+- **BT pads: stuck Alt + Win after connecting** (fixed, hw-confirmed 2026-12-21 BT "Wireless Controller"). A classic
+  device in report mode streams reports before `HID_SUBEVENT_DESCRIPTOR_AVAILABLE`;
+  `BtHost` parsed them with the BOOT descriptor (`-> kbd rel` in the log), and a DS4-style
+  `01 84 7F ..` set modifier 0x84 = LAlt + RGUI that no later report released (the pad is
+  a gamepad once the descriptor is in). Select+Start then gave Alt+F1. Now reports wait for
+  the descriptor (`s_hidDescDone`), and its arrival calls `inputRelease()`.
+  `debug/UVp2w-padmenu2-1.1.7`.
+
 ## Joystick > Setup mode (v1 hw-confirmed 2026-11-29 DVp2w; v2 host-checked, NOT hw-tested)
 
 Menu row Joystick > Setup mode (On/Off, runtime only, `Config::joySetup`, never saved).

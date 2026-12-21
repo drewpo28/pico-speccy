@@ -36,7 +36,7 @@ static xinput_snap_t xinput_snap[CFG_TUH_XINPUT];
 
 // Mapping mirrors hid_app.cpp process_ds4_gamepad/process_hid_gamepad:
 // D-pad+stick → Kempston (VK_DPAD_*) + OSD nav (VK_MENU_*), no cursor
-// overlay. A=Fire, B=AltFire, Start=F1/Start, Back=Select, X/Y/LB/RB →
+// overlay. A=Fire, B=AltFire (and menu Back), Start, Back=Select (Select + Start = F1), X/Y/LB/RB →
 // VK_JOY_X/Y/Z/C and LT/RT → VK_JOY_L2/R2 for joydef rebinding. Left
 // analog stick falls back to D-pad direction so games requiring
 // Kempston work without the hat.

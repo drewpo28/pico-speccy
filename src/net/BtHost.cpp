@@ -1040,6 +1040,11 @@ uint32_t   s_leConnMs  = 0;         // when the current LE link came up
 uint16_t   s_hidCid  = 0;           // classic hid_host
 hid_protocol_mode_t s_hidMode = HID_PROTOCOL_MODE_REPORT;
 bool       s_hidDescOk = false;
+// The classic descriptor query has answered (either way). Until then a report-mode
+// device's reports are dropped: read as the BOOT keyboard they pressed modifiers
+// that never let go (DS4-style "Wireless Controller": 01 84 .. = LAlt + RGUI held,
+// so the pad's Select+Start F1 became Alt+F1; owner 2026-12-21).
+bool       s_hidDescDone = false;
 hci_con_handle_t s_leHandle = HCI_CON_HANDLE_INVALID;
 uint16_t   s_hidsCid = 0;           // BLE hids_host
 btstack_packet_callback_registration_t s_sm_reg;
@@ -1456,6 +1461,7 @@ void inputClosed(const char* why) {
     infoReset();
     s_hidCid = 0; s_hidsCid = 0; s_leHandle = HCI_CON_HANDLE_INVALID;
     s_hidDescOk = false;
+    s_hidDescDone = false;
     if (s_in != I_FAILED) s_in = I_IDLE;
     blog("%s: %s", s_inName[0] ? s_inName : "input", why);
     if (s_inLe) leAutoConnect(true);       // wait for it to come back
@@ -1490,6 +1496,7 @@ void hidHandler(uint8_t type, uint16_t, uint8_t* p, uint16_t) {
             }
             s_hidCid = hid_subevent_connection_opened_get_hid_cid(p);
             s_hidMode = HID_PROTOCOL_MODE_REPORT;
+            s_hidDescOk = false; s_hidDescDone = false;
             blog("connected, reading its HID descriptor...");
             break;
         }
@@ -1500,6 +1507,8 @@ void hidHandler(uint8_t type, uint16_t, uint8_t* p, uint16_t) {
             if (s_hidDescOk) { axesScan(dd, dl); descKind(dd, dl); }
             blog(s_hidDescOk ? "descriptor %u bytes" : "no descriptor (boot protocol)", (unsigned)dl);
             s_repLog = 0;
+            s_hidDescDone = true;
+            inputRelease();        // whatever an earlier report may have pressed
             inputReady();
             if (s_hidDescOk && switchDescriptor(dd, dl)) switchBegin();
             break;
@@ -1514,6 +1523,7 @@ void hidHandler(uint8_t type, uint16_t, uint8_t* p, uint16_t) {
             if (n < 1 || r[0] != 0xA1) break;        // DATA | Input
             r++; n--;
             if (s_sw && n && (r[0] == 0x30 || r[0] == 0x21)) { switchReport(r, n); break; }
+            if (s_hidMode != HID_PROTOCOL_MODE_BOOT && !s_hidDescDone) break;
             if (s_hidMode == HID_PROTOCOL_MODE_BOOT || !s_hidDescOk)
                 inputReport(btstack_hid_get_boot_descriptor_data(), btstack_hid_get_boot_descriptor_len(), r, n);
             else
