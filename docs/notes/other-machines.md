@@ -2841,6 +2841,13 @@ not by T-states); MAME's intf1.cpp only logs the ports. ROM `src/speccy/roms/if1
   Taken for the ROM's tape-end sector, not investigated.
 - Eight drives (`If1::DRIVES`, owner 2026-12-20; two at first): the ROM clocks a chain of eight motors (0x1565),
   drive N = bit N-1 of the shift register. `mdv0.file` .. `mdv7.file`; PSI1 holds 12 bytes per drive, fewer is fine.
+- **`ERASE` that "does not work" = a name mismatch** (owner, 2026-12-21; hw-confirmed 2026-12-21 by the owner
+  with the full name): the name is 10 bytes compared whole, case and padding included, and a name that
+  is not on the cartridge still answers "0 OK" (IF1 ROM, same on the Opus and G+DOS). The owner's file
+  after a Multiface 128 save was `ttt      1` (a "1" in the 10th byte; how the MF ROM builds the name not
+  read): erased only when typed with all 6 spaces.
+  Host bench the same day: 48K one-sector and 52-sector files, FORMAT -> SAVE -> ERASE, 128K; Opus
+  `ERASE "m";1;"EX"` and Plus D `ERASE d1"COVER"` change only the catalogue sector.
 - Not done: RS-232 and the network, ROM edition 1.
 
 ## Multiface 128 (2026-12-20, hw-confirmed 2026-12-20 by the owner: button + Return on 48K and 128K, save to Opus or +D and reload, the Plus D chooser)
