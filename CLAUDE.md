@@ -64,7 +64,7 @@ Each rule cost at least one hardware round; the story is in the notes file named
 
 - Machines: `next`, `tsconf`, `tsconf-vdac2` (VDAC2/FT812), `atm-evo`, `scorpion`, `pentagon`,
   `plus3`, `timex`, `spec256`, `other-machines` (Didaktik, Leningrad, Quorum, SAM Coupe,
-  Enterprise, PK Hobbit, eLeMeNt, Plus D, Opus, IF1/IF2, Multiface 128, ...)
+  Enterprise, Camputers Lynx, PK Hobbit, eLeMeNt, Plus D, Opus, IF1/IF2, Multiface 128, ...)
 - Devices: `neogs-gs`, `sound`, `z80-core` (+ Z80 DMA), `storage-tape`, `network`
 - Platform: `video-hdmi-vga`, `memory-sram-flash`, `boards`, `ui`, `tools-tests`, `tree-and-build`
 

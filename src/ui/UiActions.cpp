@@ -1680,6 +1680,7 @@ void slots_buildMb02(DynRows& d) { buildSlots(d, IFACE_MB02); }
 void slots_buildP3  (DynRows& d) { buildSlots(d, IFACE_PLUS3); }
 void slots_buildSam (DynRows& d) { buildSlots(d, IFACE_SAM); }
 void slots_buildEp  (DynRows& d) { buildSlots(d, IFACE_EP); }
+void slots_buildLynx(DynRows& d) { buildSlots(d, IFACE_LYNX); }
 void slots_buildMdv (DynRows& d) { buildSlots(d, IFACE_MDV); }
 void slots_keyMdv (int32_t s, uint8_t k) { keySlots(IFACE_MDV, s, k); }
 void slots_buildEsx (DynRows& d) { buildSlots(d, IFACE_ESX);  }
@@ -1691,6 +1692,7 @@ void slots_keyMb02(int32_t s, uint8_t k) { keySlots(IFACE_MB02, s, k); }
 void slots_keyP3  (int32_t s, uint8_t k) { keySlots(IFACE_PLUS3, s, k); }
 void slots_keySam (int32_t s, uint8_t k) { keySlots(IFACE_SAM, s, k); }
 void slots_keyEp  (int32_t s, uint8_t k) { keySlots(IFACE_EP, s, k); }
+void slots_keyLynx(int32_t s, uint8_t k) { keySlots(IFACE_LYNX, s, k); }
 void slots_keyEsx (int32_t s, uint8_t k) { keySlots(IFACE_ESX,  s, k); }
 void slots_keyIde (int32_t s, uint8_t k) { keySlots(IFACE_IDE,  s, k); }
 

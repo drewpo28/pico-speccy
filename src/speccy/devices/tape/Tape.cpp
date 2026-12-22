@@ -105,10 +105,10 @@ uint32_t Tape::tapeBlkPauseLen;
 // one place, so Play / Read / the snapshot restore all agree.
 static inline uint64_t tapeClock() {
     const uint64_t t = CPU::global_tstates + CPU::tstates;
-    return Z80Ops::isSam ? t * 7 / 12 : Z80Ops::isEnt ? t * 7 / 8 : t;   // 6 MHz / 4 MHz CPUs to 3.5 MHz T
+    return Z80Ops::isSam || Config::romSet == R_LYNX128 ? t * 7 / 12 : Z80Ops::isEnt || Z80Ops::isLynx ? t * 7 / 8 : t;   // 6 MHz / 4 MHz CPUs to 3.5 MHz T
 }
 static inline uint32_t tapeFrameT() {
-    return Z80Ops::isSam ? CPU::statesInFrame * 7 / 12 : Z80Ops::isEnt ? CPU::statesInFrame * 7 / 8 : CPU::statesInFrame;
+    return Z80Ops::isSam || Config::romSet == R_LYNX128 ? CPU::statesInFrame * 7 / 12 : Z80Ops::isEnt || Z80Ops::isLynx ? CPU::statesInFrame * 7 / 8 : CPU::statesInFrame;
 }
 
 uint32_t Tape::tapeNext;
@@ -376,7 +376,7 @@ static inline bool tapeFastMachineOk() {
     // takes over only when the OS gives the load back to the deck (menu "Tape
     // Loader", no .tapein: Z80::next_os_tape_decline). So the deck must stay
     // STOPPED after a mount here too, or it spools past the header.
-    return Config::arch != A_ALF && Config::arch != A_SAM && Config::arch != A_ENT &&
+    return Config::arch != A_ALF && Config::arch != A_SAM && Config::arch != A_ENT && Config::arch != A_LYNX &&
            Config::romSet != R_ZX81P && Config::romSet != R_48K_CS &&
            Config::romSet != R_128K_CS && !If2::live();   // a cartridge is not the 48K ROM
 }
@@ -450,7 +450,7 @@ void Tape::LoadTape(const string& mFile_) {
         // Read and analyze tap file
         Tape::MP3_Open(mFile);
         ESPectrum::TapeNameScroller = 0;
-        if (Config::arch != A_ENT) Tape::Play();     // Enterprise: the remote starts the deck
+        if (Config::arch != A_ENT && Config::arch != A_LYNX) Tape::Play();     // Enterprise: the remote starts the deck, on the Lynx its motor
     } else if (FileUtils::hasWAVextension(mFile)) {
         string keySel = mFile.substr(0,1);
         mFile.erase(0, 1);
@@ -458,7 +458,7 @@ void Tape::LoadTape(const string& mFile_) {
         // Read and analyze tap file
         Tape::WAV_Open(mFile);
         ESPectrum::TapeNameScroller = 0;
-        if (Config::arch != A_ENT) Tape::Play();     // Enterprise: the remote (Dave #B5) starts the deck
+        if (Config::arch != A_ENT && Config::arch != A_LYNX) Tape::Play();     // Enterprise: the remote (Dave #B5) starts the deck
     } else if (FileUtils::hasEPTextension(mFile) ||
                (FileUtils::hasTAPextension(mFile) && Tape::isEpteFile(FileUtils::TAP_Path + mFile.substr(1)))) {
         // Enterprise tape (EPTE): pulses for Dave #B6, the EP's remote starts it.
@@ -632,7 +632,8 @@ void Tape::LoadTape(const string& mFile_) {
         Tape::tapeFileType != TAPE_FTYPE_EPTE &&
         Tape::tapeFileName != "none" &&   // CSW: started by its own branch / the auto-start
         Config::arch != A_SAM &&          // SAM: Sam::portIn starts it when LOAD polls
-        Config::arch != A_ENT;            // Enterprise: the remote (Dave #B5 bits 6-7) starts it
+        Config::arch != A_ENT &&          // Enterprise: the remote (Dave #B5 bits 6-7) starts it
+        Config::arch != A_LYNX;           // Lynx: the motor bit of its port 80
 #if TIMEX_PORT_TRACE
     // "the tape does nothing" has four possible causes and they are indistinguishable
     // from the screen: the caller asked for L not R, auto-start is off, flashload's

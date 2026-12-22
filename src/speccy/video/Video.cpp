@@ -42,6 +42,7 @@ visit https://zxespectrum.speccy.org/contacto
 #include "speccy/machines/Element/Element.h"
 #include "speccy/machines/Element/ElmHgfx.h"
 #include "speccy/machines/Enterprise/Ep.h"
+#include "speccy/machines/Lynx/Lynx.h"
 #include "speccy/machines/Spec256/Spec256.h"
 #include "speccy/machines/Sam/SamFdc.h"
 #include "app/PerfScope.h"
@@ -5635,6 +5636,7 @@ bool VIDEO::gigascreenModeIncompatible() {
         || Config::arch == A_SAM
         // Enterprise: its own line renderer (Ep::lineOut), no prev-FB.
         || Config::arch == A_ENT
+        || Config::arch == A_LYNX   // Lynx::renderLine
         // Spec256: the game's colours are dealt over the same slots, and a page flip must
         // not arm Auto (that frame would go out in ZX colours).
         || Spec256::active
@@ -5964,7 +5966,7 @@ void VIDEO::pickMachineVideoMode() {
     {
         switch (Config::baseVideoMode(vmSel)) {
             case Config::VM_640x480_50:
-                if (Config::arch == A_48K || Config::arch == A_PROFI || Config::arch == A_SAM || Config::arch == A_ENT || (Config::arch == A_SCORP && !Config::isScorpEvo()) || (Config::arch == A_ATM && !Config::isEvoBase()) || Config::isEvo48Raster() || Config::isElm48Raster() || Config::isQuorumKvRaster() || nk == 0) video_mode = 2;
+                if (Config::arch == A_48K || Config::arch == A_PROFI || Config::arch == A_SAM || Config::arch == A_ENT || Config::arch == A_LYNX || (Config::arch == A_SCORP && !Config::isScorpEvo()) || (Config::arch == A_ATM && !Config::isEvoBase()) || Config::isEvo48Raster() || Config::isElm48Raster() || Config::isQuorumKvRaster() || nk == 0) video_mode = 2;
                 else if (Config::arch == A_128K || Config::arch == A_ALF || Config::isEvo128Raster() || Config::isElm128Raster() || nk == 1) video_mode = 3;
                 else video_mode = 1; // Pentagon
                 break;
@@ -5972,7 +5974,7 @@ void VIDEO::pickMachineVideoMode() {
                 video_mode = 7;
                 break;
             case Config::VM_720x576_50:
-                if (Config::arch == A_48K || Config::arch == A_PROFI || Config::arch == A_SAM || Config::arch == A_ENT || (Config::arch == A_SCORP && !Config::isScorpEvo()) || (Config::arch == A_ATM && !Config::isEvoBase()) || Config::isEvo48Raster() || Config::isElm48Raster() || Config::isQuorumKvRaster() || nk == 0) video_mode = 5;
+                if (Config::arch == A_48K || Config::arch == A_PROFI || Config::arch == A_SAM || Config::arch == A_ENT || Config::arch == A_LYNX || (Config::arch == A_SCORP && !Config::isScorpEvo()) || (Config::arch == A_ATM && !Config::isEvoBase()) || Config::isEvo48Raster() || Config::isElm48Raster() || Config::isQuorumKvRaster() || nk == 0) video_mode = 5;
                 else if (Config::arch == A_128K || Config::arch == A_ALF || Config::isEvo128Raster() || Config::isElm128Raster() || nk == 1) video_mode = 6;
                 else video_mode = 4; // Pentagon
                 break;
@@ -5989,7 +5991,7 @@ void VIDEO::pickMachineVideoMode() {
                 video_mode = 0;
                 break;
             case Config::VM_640x480_50:
-                if (Config::arch == A_48K || Config::arch == A_PROFI || Config::arch == A_SAM || Config::arch == A_ENT || (Config::arch == A_SCORP && !Config::isScorpEvo()) || (Config::arch == A_ATM && !Config::isEvoBase()) || Config::isEvo48Raster() || Config::isElm48Raster() || Config::isQuorumKvRaster() || nk == 0) video_mode = 2;
+                if (Config::arch == A_48K || Config::arch == A_PROFI || Config::arch == A_SAM || Config::arch == A_ENT || Config::arch == A_LYNX || (Config::arch == A_SCORP && !Config::isScorpEvo()) || (Config::arch == A_ATM && !Config::isEvoBase()) || Config::isEvo48Raster() || Config::isElm48Raster() || Config::isQuorumKvRaster() || nk == 0) video_mode = 2;
                 else if (Config::arch == A_128K || Config::isEvo128Raster() || Config::isElm128Raster() || nk == 1) video_mode = 3;
                 else video_mode = 1; // Pentagon
                 break;
@@ -5998,7 +6000,7 @@ void VIDEO::pickMachineVideoMode() {
                 break;
             case Config::VM_720x576_169:
             case Config::VM_720x576_50:
-                if (Config::arch == A_48K || Config::arch == A_PROFI || Config::arch == A_SAM || Config::arch == A_ENT || (Config::arch == A_SCORP && !Config::isScorpEvo()) || (Config::arch == A_ATM && !Config::isEvoBase()) || Config::isEvo48Raster() || Config::isElm48Raster() || Config::isQuorumKvRaster() || nk == 0) video_mode = 5;
+                if (Config::arch == A_48K || Config::arch == A_PROFI || Config::arch == A_SAM || Config::arch == A_ENT || Config::arch == A_LYNX || (Config::arch == A_SCORP && !Config::isScorpEvo()) || (Config::arch == A_ATM && !Config::isEvoBase()) || Config::isEvo48Raster() || Config::isElm48Raster() || Config::isQuorumKvRaster() || nk == 0) video_mode = 5;
                 else if (Config::arch == A_128K || Config::arch == A_ALF || Config::isEvo128Raster() || Config::isElm128Raster() || nk == 1) video_mode = 6;
                 else video_mode = 4; // Pentagon
                 break;
@@ -6014,7 +6016,7 @@ void VIDEO::pickMachineVideoMode() {
     if (Config::isBigVideoMode(vmSel)) {
         // The big modes are per machine too (except the 60 Hz entries):
         // 0 = Pentagon, 1 = 48K/Profi/Scorpion, 2 = 128K — the 720x576 grouping.
-        const int klass = (Config::arch == A_48K || Config::arch == A_PROFI || Config::arch == A_SAM || Config::arch == A_ENT || (Config::arch == A_SCORP && !Config::isScorpEvo()) || (Config::arch == A_ATM && !Config::isEvoBase()) || Config::isEvo48Raster() || Config::isElm48Raster() || Config::isQuorumKvRaster() || nk == 0) ? 1
+        const int klass = (Config::arch == A_48K || Config::arch == A_PROFI || Config::arch == A_SAM || Config::arch == A_ENT || Config::arch == A_LYNX || (Config::arch == A_SCORP && !Config::isScorpEvo()) || (Config::arch == A_ATM && !Config::isEvoBase()) || Config::isEvo48Raster() || Config::isElm48Raster() || Config::isQuorumKvRaster() || nk == 0) ? 1
                         : (Config::arch == A_128K || Config::arch == A_ALF || Config::isEvo128Raster() || Config::isElm128Raster() || nk == 1) ? 2 : 0;
         // VGA runs them at its own pixel clocks (63 / 42 MHz, integer at 252/378/504),
         // so it takes the entry the HDMI mode would use at its own clock.
@@ -6618,6 +6620,18 @@ void VIDEO::Reset() {
         DrawBorder = &Border_Blank;
         epPaletteFlush();
     }
+
+#if LYNX_ROM
+    if (Z80Ops::isLynx) {
+        // The 6845's lines are rendered from the frame loop (Lynx::catchUp).
+        gigascreen_enabled = false;
+        tStatesPerLine = 128;
+        Draw = &Lynx::draw;
+        Draw_Opcode = &Lynx::drawOpcode;
+        Draw_OSD169 = &Lynx::draw;
+        DrawBorder = &Border_Blank;
+    }
+#endif
 
     osdGeomRecalc();
 }
@@ -8058,7 +8072,7 @@ static void samPairOff() {
     // the machine's own slots back (SAM: the CLUT; Enterprise: the 128 Nick colours)
     if (Config::arch == A_ENT) epPaletteFlush();
     else if (Config::isElm()) Hgfx::paletteLost();
-    else samPaletteFlush();
+    else if (Config::arch != A_LYNX) samPaletteFlush();   // the Lynx: the ZX slots, untouched
     Debug::log("[VID] 512 px pair mode off");
 }
 
@@ -10195,7 +10209,7 @@ __attribute__((noinline)) void VIDEO::lateSkipPark() {
 // keeps its learning through a passing mode - Gigascreen page flips, ULA+, hi-res - and
 // gives the memory back on any other machine).
 __attribute__((noinline)) static bool declashFrame() {
-    const bool classic = !(Z80Ops::isTsconf || Z80Ops::isNext || Z80Ops::isEnt || Z80Ops::isElm ||
+    const bool classic = !(Z80Ops::isTsconf || Z80Ops::isNext || Z80Ops::isEnt || Z80Ops::isElm || Z80Ops::isLynx ||
                            Z80Ops::isSam || Z80Ops::isAtm || Z80Ops::isProfi || Z80Ops::isTc2068);
     if (classic) {
         const bool giga = VIDEO::gigascreen_enabled &&
@@ -10209,7 +10223,7 @@ __attribute__((noinline)) static bool declashFrame() {
 
 // Video > Remaster, once a frame (flash): a plain ZX screen in the bordered framebuffer.
 __attribute__((noinline)) static bool remasterFrame() {
-    const bool classic = !(Z80Ops::isTsconf || Z80Ops::isNext || Z80Ops::isEnt || Z80Ops::isElm ||
+    const bool classic = !(Z80Ops::isTsconf || Z80Ops::isNext || Z80Ops::isEnt || Z80Ops::isElm || Z80Ops::isLynx ||
                            Z80Ops::isSam || Z80Ops::isAtm || Z80Ops::isProfi || Z80Ops::isTc2068);
     const bool ok = classic && !Spec256::active && !VIDEO::gigascreen_enabled && !VIDEO::ulaplus_enabled &&
         !VIDEO::timex_hires_live && !VIDEO::gmx_ext_live && !VIDEO::mode16col_enabled &&
@@ -10246,7 +10260,10 @@ IRAM_ATTR void VIDEO::EndFrame() {
 
     if (__builtin_expect(Z80Ops::isElm, 0)) Elm::frameEnd();   // HGFX: mode change, the picture
 
-    if (Z80Ops::isEnt) {
+    if (Z80Ops::isEnt || Z80Ops::isLynx) {
+#if LYNX_ROM
+        if (Z80Ops::isLynx) Lynx::frameEnd(); else
+#endif
         Ep::frameEnd();                          // lines up to the frame end; rebase the line clock
         gigascreenModeGate();
         LED::decay();
@@ -11196,6 +11213,7 @@ void VIDEO::RedrawPausedFrame() {
     // SAM Coupe: no beam walk — redraw the frame from the current state.
     if (Z80Ops::isSam) { Sam::renderFrame(); return; }
     if (Z80Ops::isEnt) { Ep::renderFrame(); return; }
+    if (Z80Ops::isLynx) return;   // the fb holds it
     if (paper_hold) Hgfx::repaint();
 
     // A TS-Conf palette change still waiting for the beam has to be applied

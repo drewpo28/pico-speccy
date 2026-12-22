@@ -47,9 +47,10 @@
 #include "app/ESPectrum.h"
 #include "speccy/video/Video.h"
 #include "speccy/devices/disk/wd1793.h"
+#include "speccy/machines/Lynx/LynxFdc.h"
 #include "speccy/machines/Sam/SamFdc.h"
 #include "speccy/z80/z80.h"              // must precede z80operations.h (RegisterPair)
-#include "speccy/z80/z80operations.h"   // Z80Ops::isSam / isEnt (F9 = New MGT / New IMG)
+#include "speccy/z80/z80operations.h"   // Z80Ops::isSam / isEnt (F9 = New MGT / New IMG / New LDF)
 #include "speccy/machines/Enterprise/EpFdc.h"
 #include "speccy/z80/CPU.h"
 #include "drivers/sound/PinSerialData_595.h"
@@ -275,6 +276,7 @@ static const char* typeLabel(const string& lcext) {
      || rawCpmIsExt(lcext.c_str()))                         return "CP/M disk";
     if (lcext == "dsk")                                     return "+3 / SAM disk";
     if (lcext == "mgt" || lcext == "sad")                   return "SAM Coupe disk";
+    if (lcext == "ldf")                                     return "Lynx disk";
     if (lcext == "hdd" || lcext == "img") return "Raw disk image";
     if (lcext == "vhd") return "VHD disk image";
     if (lcext == "mmc" || lcext == "hdf")                   return "esxDOS image";
@@ -509,7 +511,7 @@ static void drawInfo() {
         { "F6", "Rename",   mng && !up },
         { "F7", "New dir",  mng },
         { "F8", "Delete",   mng && !up },
-        { "F9", Z80Ops::isSam ? "New MGT" : Z80Ops::isEnt ? "New IMG" : "New TRD",  all },
+        { "F9", Z80Ops::isSam ? "New MGT" : Z80Ops::isEnt ? "New IMG" : Z80Ops::isLynx ? "New LDF" : "New TRD",  all },
     };
     for (const auto& vb : verbs) {
         if (!vb.on) continue;
@@ -1298,6 +1300,20 @@ static string runLoop() {
                 }
                 continue;
             }
+#if LYNX_ROM
+            if (all && k.vk == fabgl::VK_F9 && Z80Ops::isLynx) {        // new LDF (Lynx, 200 KB)
+                OSD::clickNoPause();
+                string nn;
+                if (footerAsk("New LDF:", nn)) {
+                    if (nn.size() < 4 || nn.substr(nn.size() - 4) != ".ldf") nn += ".ldf";
+                    status("Creating LDF...", -1);
+                    LynxFdc::createEmpty(s_dir + nn);
+                    s_goto = nn;
+                    break;
+                }
+                continue;
+            }
+#endif
             if (all && k.vk == fabgl::VK_F9 && Z80Ops::isSam) {         // new MGT (SAM Coupe)
                 OSD::clickNoPause();
                 string nn;

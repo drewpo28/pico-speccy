@@ -37,6 +37,7 @@ visit https://zxespectrum.speccy.org/contacto
 #include "speccy/devices/disk/Opus.h"
 #include "speccy/devices/Multiface.h"
 #include "speccy/machines/Sam/SamFdc.h"
+#include "speccy/machines/Lynx/LynxTape.h"
 #include "speccy/core/Pss.h"
 #include <malloc.h>
 #include <hardware/watchdog.h>
@@ -1936,7 +1937,7 @@ static bool notifyPaint(const char* text, uint8_t level, bool nmUi, bool left) {
         if (px1 > (int)VIDEO::vga.xres) px1 = (int)VIDEO::vga.xres;
         if (px1 - px0 < textw) return false;
         VIDEO::setNoticeCarve(px0, y, px1, y + NOTIFY_BAND_H);
-    } else if (Z80Ops::isSam || Z80Ops::isEnt) {
+    } else if (Z80Ops::isSam || Z80Ops::isEnt || Z80Ops::isLynx) {
         // SAM Coupe (and Enterprise, the same shape: Nick lines): the standard band geometry, but no border machine — every fb
         // row (border included) is rendered on the beam by Sam::renderRow, which
         // keeps only the rects VIDEO::rowCarves names. Without the carve the banner
@@ -2695,6 +2696,9 @@ void OSD::loadAnyFile() {
             // Enterprise: no loader snapshot — type LOAD "TAPE:" and let the
             // remote start the deck (EpFile.cpp).
             if (Config::arch == A_ENT && Config::tape_autostart) Ep::launchTape();
+#if LYNX_ROM
+            if (Config::tape_autostart) LynxTape::launch();     // types LOAD "name"
+#endif
         }
         else if (FileUtils::ifaceForExt(ext) == IFACE_BETA) {
             // TR-DOS disk. Enter in the browser mounts into Drive A;
@@ -2735,6 +2739,19 @@ void OSD::loadAnyFile() {
             if (!Ep::launchDisk(fname))
                 OSD::osdCenteredMsg(MSG_NET_UNSUPPORTED, LEVEL_WARN, 2200);
         }
+#if LYNX_ROM
+        else if (FileUtils::ifaceForExt(ext) == IFACE_LYNX) {
+            // A Lynx disk: Enter mounts it in drive 0 and starts it, F5 = the slot picker.
+            if (!fromZip) FileUtils::DSK_Path = FileUtils::ALL_Path;
+            if (forcePopup) {
+                nm::runDiskSlots(IFACE_LYNX, fname.c_str());
+                forcePopup = false;
+                goto f5_retry;
+            }
+            if (!LynxTape::launchDisk(fname))
+                OSD::osdCenteredMsg(MSG_NET_UNSUPPORTED, LEVEL_WARN, 2200);
+        }
+#endif
         else if (FileUtils::ifaceForPath(fname) == IFACE_SAM) {
             // A SAM Coupe or Plus D disk: Enter mounts it in drive 1 and boots it,
             // F5 opens the slot picker.

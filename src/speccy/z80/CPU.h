@@ -38,6 +38,7 @@ visit https://zxespectrum.speccy.org/contacto
 
 #include <inttypes.h>
 #include "app/ESPectrum.h"
+#include "speccy/core/ArchRom.h"   // LYNX_ROM
 
 #define TSTATES_PER_FRAME_48 69888
 #define TSTATES_PER_FRAME_SAM 119808   // SAM Coupe: 6 MHz, 384 T x 312 lines
@@ -209,6 +210,9 @@ public:
     static void tsFrameLoop(uint64_t loop_t0, bool pbbp, int nbp, uint32_t zifi_pump_due); // TS-Conf frame, in the .tsovl window (CPU.cpp)
     static void nextFrameLoop(uint64_t loop_t0, bool pbbp, int nbp, uint32_t zifi_pump_due);
     static void epFrameLoop(uint64_t loop_t0, bool pbbp, int nbp);  // Enterprise frame (flash, CPU.cpp)
+#if LYNX_ROM
+    static void lynxFrameLoop(uint64_t loop_t0, bool pbbp, int nbp); // Camputers Lynx frame (flash, CPU.cpp)
+#endif
     static void samFrameLoop(uint64_t loop_t0, bool pbbp, int nbp, uint32_t zifi_pump_due); // SAM Coupe frame (flash, CPU.cpp) // Next frame rest, in the .nxovl window (CPU.cpp)
     template <bool NEXT> static void frameRest(uint64_t loop_t0, bool pbbp, int nbp, uint32_t zifi_pump_due);
 

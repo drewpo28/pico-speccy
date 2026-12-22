@@ -676,7 +676,8 @@ static void present(SDL_Renderer* ren, SDL_Texture*& tex, int& tw, int& th, bool
                         uint32_t hold = 6;
                         const size_t h = name.rfind(':');
                         if (h != std::string::npos && h > 0) { hold = (uint32_t)atoi(name.c_str() + h + 1); name.resize(h); }
-                        const SDL_Scancode sc = SDL_GetScancodeFromName(name.c_str());
+                        // "," separates the items here: that key is "Comma".
+                        const SDL_Scancode sc = name == "Comma" ? SDL_SCANCODE_COMMA : SDL_GetScancodeFromName(name.c_str());
                         if (sc != SDL_SCANCODE_UNKNOWN) hk.push_back({(uint32_t)atoi(item.c_str()), sc, hold});
                         else fprintf(stderr, "host: PICOSPECCY_KEYS: unknown key '%s'\n", name.c_str());
                     }

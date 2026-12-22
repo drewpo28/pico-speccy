@@ -18,6 +18,8 @@
 #include "speccy/machines/Sam/SamFdc.h"
 #include "speccy/machines/Enterprise/EpFdc.h"
 #include "speccy/machines/Enterprise/Ep.h"
+#include "speccy/machines/Lynx/LynxFdc.h"
+#include "speccy/core/ArchRom.h"
 #include "speccy/devices/storage/DivMMC.h"
 #include "speccy/devices/storage/IDE.h"
 
@@ -30,6 +32,7 @@ namespace DiskSlots {
             case IFACE_PLUS3: return 2;   // the +3 decodes US0 only: A: and B:
             case IFACE_SAM:   return 2;   // SAM Coupe drives 1 and 2
             case IFACE_EP:    return 2;   // Enterprise EXDOS A: and B:
+            case IFACE_LYNX:  return 2;   // Lynx drives 0 and 1
             case IFACE_MDV:   return If1::DRIVES;
             case IFACE_ESX:
                 // Slots visible in popup depend on the active esxDOS interface.
@@ -46,7 +49,7 @@ namespace DiskSlots {
     // Only the floppy interfaces carry a write-protect flag.
     inline bool slotHasWP(DiskIface iface) {
         return iface == IFACE_BETA || iface == IFACE_MB02 || iface == IFACE_PLUS3 || iface == IFACE_SAM
-            || iface == IFACE_EP || iface == IFACE_MDV;
+            || iface == IFACE_EP || iface == IFACE_LYNX || iface == IFACE_MDV;
     }
     inline string slotLabel(DiskIface iface, uint8_t idx) {
         if (iface == IFACE_BETA) return string("Drive ") + (char)('A' + idx);
@@ -57,6 +60,7 @@ namespace DiskSlots {
         if (iface == IFACE_PLUS3) return string("Drive ") + (char)('A' + idx) + ":";
         if (iface == IFACE_SAM || iface == IFACE_MDV) return string("Drive ") + (char)('1' + idx);
         if (iface == IFACE_EP) return string("Drive ") + (char)('A' + idx) + ":";
+        if (iface == IFACE_LYNX) return string("Drive ") + (char)('0' + idx);
         if (iface == IFACE_ESX) {
             char b[8]; snprintf(b, sizeof(b), "hd%u", (unsigned)idx);
             return string(b);
@@ -76,6 +80,9 @@ namespace DiskSlots {
         if (iface == IFACE_PLUS3) return Plus3Fdc::fname(idx);
         if (iface == IFACE_SAM) return SamFdc::fname(idx);
         if (iface == IFACE_EP) return EpFdc::fname(idx);
+#if LYNX_ROM
+        if (iface == IFACE_LYNX) return LynxFdc::fname(idx);
+#endif
         if (iface == IFACE_MDV) return If1::fname(idx);
         if (iface == IFACE_ESX) return Config::esxdos_hdf_image[idx];
         if (iface == IFACE_IDE) return Config::ide_image[idx];
@@ -88,6 +95,7 @@ namespace DiskSlots {
         if (iface == IFACE_PLUS3) return Config::p3WP[idx];
         if (iface == IFACE_SAM) return Config::samWP[idx];
         if (iface == IFACE_EP) return Config::epWP[idx];
+        if (iface == IFACE_LYNX) return Config::lxWP[idx];
         if (iface == IFACE_MDV) return If1::writeProtected(idx);   // the cartridge's own flag
         return false;
     }
@@ -115,6 +123,12 @@ namespace DiskSlots {
             Config::epWP[idx] = !Config::epWP[idx];
             EpFdc::setWriteProtect(idx, Config::epWP[idx]);
         }
+#if LYNX_ROM
+        else if (iface == IFACE_LYNX) {
+            Config::lxWP[idx] = !Config::lxWP[idx];
+            LynxFdc::setWriteProtect(idx, Config::lxWP[idx]);
+        }
+#endif
         else if (iface == IFACE_MDV) If1::toggleWP(idx);
     }
     // Eject the disk/image currently mounted in `idx`. No-op for empty slots.
@@ -140,6 +154,12 @@ namespace DiskSlots {
             EpFdc::eject(idx);
             Config::epDiskFile[idx].clear();
         }
+#if LYNX_ROM
+        else if (iface == IFACE_LYNX) {
+            LynxFdc::eject(idx);
+            Config::lxDiskFile[idx].clear();
+        }
+#endif
         else if (iface == IFACE_MDV) {
             If1::eject(idx);
             Config::mdvFile[idx].clear();
@@ -208,6 +228,15 @@ namespace DiskSlots {
                 Ep::diskMountNote();     // EXDOS is not on the bus yet: say F11 starts it
             }
         }
+#if LYNX_ROM
+        else if (iface == IFACE_LYNX) {
+            if (LynxFdc::mount(idx, fname)) {
+                Config::lxDiskFile[idx] = fname;
+                LynxFdc::setWriteProtect(idx, Config::lxWP[idx]);
+                LastRun::note(fname);
+            }
+        }
+#endif
         else if (iface == IFACE_ESX) {
             Config::esxdos_hdf_image[idx] = fname;
             if (idx == 0) Config::esx_raw = 0;   // one medium per drive (see slotEject)

@@ -419,6 +419,26 @@ still records. (2) F11 is the RESET button = EXOS warm start: a game that stored
 FF:3FF8 gets control back (Cyrus Chess) — authentic, kept. Alt+F11 on the EP offers Soft (warm) /
 Hard (cold: `Ep::coldStart` zeroes FF:3FF8 first, EXOS logo).
 
+## Camputers Lynx 48K / 96K / 128K (A_LYNX, 2026-12-22, phases 0-2, host-tested, NOT hw-tested)
+
+Status, references and the open assumptions: `docs/lynx-plan.md`; hardware: header of
+`src/speccy/machines/Lynx/Lynx.h`. 16 MB images only (`LYNX_ROM`). What is easy to get wrong:
+
+- Two different paging schemes: 48K / 96K port 7F (bits are active LOW for user RAM, high
+  for the banks, gated by port 80), 128K port 82 (no A7 in the decode).
+- /INT is the 6845 CURSOR output, so its place in the frame follows R14 / R15, not VSYNC.
+- The port 80 plane gates change in the middle of a line while the ROM prints: a line drawn
+  with the state at its end gave full-width coloured lines through the text. `gateChange()`
+  draws the characters before the write first.
+- The frame is the 48K's 624 samples: 79872 T at 4 MHz, 119808 T at 6 MHz (128K).
+- Joystick: one pad on both ports (7A, 7B) cancels out in games that XOR them; the socket is a setting (`lxJoy`).
+- Tape (`LynxTape.cpp`): a fast load can start and stop the motor inside one frame, so the launch
+  takes the motor from the port write, not from a per-frame sample (RUN was never typed).
+- SAVE bits: a 1 is 2 zeros long on the 48K / 96K, 3 on the 128K.
+- Disk (`LynxFdc.cpp`): a 40-track image must stop the head at track 41, the DOS FORMAT counts the
+  steps back to track 0 and otherwise lays out 80x2 on a 200K image.
+- After a finished sector `s_pos` stays 512 with no transfer active: that is a valid `.pss` record.
+
 ## MGT SAM Coupe (A_SAM, 2026-10-22, phase 0, NOT hw-tested)
 
 Plan + status: `docs/sam-coupe-plan.md`. Model = SimCoupe (`Base/SAMIO.cpp`,

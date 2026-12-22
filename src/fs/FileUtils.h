@@ -94,6 +94,8 @@ enum DiskIface {
     IFACE_ZC = 8,
     // ZX Microdrives on the Interface 1: .mdr cartridges — Drive 1/2.
     IFACE_MDV = 9,
+    // Camputers Lynx (FD1793): .ldf — Drive 0/1. 16 MB images only (LYNX_ROM).
+    IFACE_LYNX = 10,
 };
 
 class FileUtils

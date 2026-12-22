@@ -178,6 +178,9 @@ bool commit(ArchIdx arch, RomsetIdx romset) {
             } else if (arch == A_ENT) {
                 Config::romSet = romset;
                 Config::romSetEp = romset;
+            } else if (arch == A_LYNX) {
+                Config::romSet = romset;
+                Config::romSetLynx = romset;
             } else if (arch == A_ELM) {
                 Config::romSet = romset;
                 if (!Config::dma_mode) Config::dma_mode = 1;   // part of the board
@@ -211,13 +214,14 @@ bool commit(ArchIdx arch, RomsetIdx romset) {
         else if (Config::arch == A_ATM && Config::pref_romSetAtm == R_LAST) Config::romSetAtm = Config::romSet;
         else if (Config::arch == A_SAM) Config::romSetSam = Config::romSet;
         else if (Config::arch == A_ENT) Config::romSetEp = Config::romSet;
+        else if (Config::arch == A_LYNX) Config::romSetLynx = Config::romSet;
         // Mutual exclusivity
         bool isByte = (romset == R_48K_BY || romset == R_128K_BY);
         // The +3 is a romset of the 128K arch (like +2), so its exclusions key on the
         // romset the same way Byte's do.
         const bool isP3 = isPlus3Romset(romset);
         if (Config::mb02 && (arch == A_PENT || arch == A_P512 || arch == A_P1024 ||
-            arch == A_PROFI || arch == A_SCORP || arch == A_TSCONF || arch == A_ATM || arch == A_SAM || arch == A_ENT || isP3 || isByte)) {
+            arch == A_PROFI || arch == A_SCORP || arch == A_TSCONF || arch == A_ATM || arch == A_SAM || arch == A_ENT || arch == A_LYNX || isP3 || isByte)) {
             Config::mb02 = 0;
             MB02::init();
             Debug::log("[MACH switch] MB-02+ disabled: not available on %s (its SRAM took the top %d pages of the strip)",
@@ -260,7 +264,7 @@ bool commit(ArchIdx arch, RomsetIdx romset) {
         Multiface::powerOn();
         // Byte has no SCLD; on Profi/Karabas port #FF belongs to the FDC SYS
         // register / native RTC AS latch / SAA select (see CPU::reset backstop).
-        if (Config::timex_video && (isByte || arch == A_PROFI || arch == A_TSCONF || arch == A_ATM || arch == A_SAM || arch == A_ENT || isP3)) {
+        if (Config::timex_video && (isByte || arch == A_PROFI || arch == A_TSCONF || arch == A_ATM || arch == A_SAM || arch == A_ENT || arch == A_LYNX || isP3)) {
             Config::timex_video = false;
             VIDEO::timex_port_ff = 0;
             VIDEO::timex_mode = 0;
@@ -300,7 +304,7 @@ bool commit(ArchIdx arch, RomsetIdx romset) {
         // SAM Coupe: no Beta (its own disk controller comes in phase 2), and the SAA1099
         // is on the board.
         // Enterprise: no Beta either (EXDOS, its own disk card, is a later phase).
-        if ((arch == A_ENT || arch == A_ELM) && Config::betadisk) { Config::betadisk = false; OSD::osdCenteredMsg("Betadisk disabled", LEVEL_WARN, 1500); }
+        if ((arch == A_ENT || arch == A_ELM || arch == A_LYNX) && Config::betadisk) { Config::betadisk = false; OSD::osdCenteredMsg("Betadisk disabled", LEVEL_WARN, 1500); }
         if (arch == A_SAM) {
             if (Config::betadisk) { Config::betadisk = false; OSD::osdCenteredMsg("Betadisk disabled", LEVEL_WARN, 1500); }
             Config::SAA1099 = true;
@@ -430,7 +434,7 @@ bool commit(ArchIdx arch, RomsetIdx romset) {
         // ATM: its memory manager can put RAM or ROM in any window and its BIOS
         // runs from all four at reset — DivMMC's automap would page over it.
         // Quorum / Navigator / Hobbit: isNoEsxdosRomset (ArchRom.h).
-        if ((Config::arch == A_PROFI || Config::arch == A_TSCONF || Config::arch == A_ATM || Config::arch == A_SAM || Config::arch == A_ENT ||
+        if ((Config::arch == A_PROFI || Config::arch == A_TSCONF || Config::arch == A_ATM || Config::arch == A_SAM || Config::arch == A_ENT || Config::arch == A_LYNX ||
              isNoEsxdosRomset(Config::romSet)) && Config::esxdos) {
             Config::esxdos = 0;
             DivMMC::init();   // teardown path frees buffers

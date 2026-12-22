@@ -16,6 +16,9 @@
 // the samples packed MSB-first in 4096-sample blocks (512 x bits bytes each). It is
 // a SAMPLED stream (a recording), played here as runs of equal samples = pulses.
 //
+// Third: a Camputers Lynx .tap (machines/Lynx/LynxTape.cpp has the reader and the
+// pulses; here a sample is one T).
+//
 // Like the standalone CSW it is ONE pulse stream in its own phase (TAPE_PHASE_EPTEF):
 // Tape::Read calls EPTE_Step() when a pulse has run out. No fast load (EXOS reads
 // the pulses through Dave #B6); the Enterprise's remote (Dave #B5 bits 6-7) starts
@@ -32,6 +35,10 @@
 #include "app/messages.h"
 #include "app/Debug.h"
 #include "speccy/z80/CPU.h"
+#include "speccy/core/ArchRom.h"
+#if LYNX_ROM
+#include "speccy/machines/Lynx/LynxTape.h"
+#endif
 
 using namespace std;
 
@@ -63,6 +70,11 @@ bool s_open = false;
 
 // The ep128emu sampled kind (format parameters survive a rewind, the position does not).
 bool     s_sampled = false;
+#if LYNX_ROM
+bool     s_lynx = false;
+#else
+constexpr bool s_lynx = false;
+#endif
 uint8_t  s_bits = 1;
 uint32_t s_rate = 24000, s_nSamples = 0, s_cueCnt = 0;
 uint32_t s_tq16 = SAMPLE_T_Q16;    // one sample in 3.5 MHz T, Q16
@@ -122,6 +134,13 @@ void leaderDone() {
 // Returns the pulse length in samples (0 = the tape has ended).
 uint32_t nextPulse() {
     if (s_ep.ended) return 0;
+#if LYNX_ROM
+    if (s_lynx) {
+        const uint32_t t = LynxTape::pulse(Tape::tape, s_ep.level);
+        if (!t) s_ep.ended = true;
+        return t;
+    }
+#endif
     if (s_sampled) return nextPulseSampled();
     s_ep.level ^= 1;
     uint32_t dur;
@@ -172,7 +191,10 @@ bool rewind() {
     s_ep.fileSize = size;
     s_ep.bytesRemaining = size > 512 ? size - 512 : 0;
     s_pos = 0; s_winByte = 0xFFFFFFFFu;
-    f_lseek(&Tape::tape, 512);
+#if LYNX_ROM
+    if (s_lynx) LynxTape::rewind();
+#endif
+    if (!s_lynx) f_lseek(&Tape::tape, 512);
     const uint32_t d = nextPulse();
     if (!d) { s_ep.ended = true; return false; }
     s_ep.curT = samplesToT(d);
@@ -197,12 +219,20 @@ bool Tape::isEpteFile(const string& path) {
     FIL f;
     if (f_open(&f, path.c_str(), FA_READ) != FR_OK) return false;
     bool sampled = false;
-    const bool ok = epMagic(f, sampled);
+    bool ok = epMagic(f, sampled);
+#if LYNX_ROM
+    if (!ok) ok = LynxTape::probe(f);
+#endif
     f_close(&f);
     return ok;
 }
 
-void Tape::EPTE_Close() { s_open = false; }
+void Tape::EPTE_Close() {
+    s_open = false;
+#if LYNX_ROM
+    LynxTape::close();
+#endif
+}
 
 void Tape::EPTE_Open(const string& name) {
     EPTE_Close();
@@ -216,12 +246,17 @@ void Tape::EPTE_Open(const string& name) {
         return;
     }
     tapeFileSize = f_size(&tape);
-    if (!epMagic(tape, s_sampled)) {
+    const bool ep = epMagic(tape, s_sampled);
+#if LYNX_ROM
+    s_lynx = !ep && LynxTape::open(tape);
+#endif
+    if (!ep && !s_lynx) {
         OSD::osdCenteredMsg("Unsupported tape file", LEVEL_ERROR);
         f_close(&tape);
         return;
     }
-    s_tq16 = SAMPLE_T_Q16;
+    s_tq16 = s_lynx ? 65536u : SAMPLE_T_Q16;
+    if (s_lynx) s_sampled = false;
     if (s_sampled) {
         // ep128emu header: [2] bits per sample, [3] rate, [4..] cue points (big-endian).
         uint8_t h[16];
@@ -267,6 +302,10 @@ void Tape::EPTE_Open(const string& name) {
     if (s_sampled) {
         Debug::log("[EPTE] %s: ep128emu tape, %u-bit %u Hz, %u samples (%u s), %u cue point(s)", name.c_str(),
                    s_bits, (unsigned)s_rate, (unsigned)s_nSamples, (unsigned)(s_nSamples / s_rate), (unsigned)s_cueCnt);
+        return;
+    }
+    if (s_lynx) {
+        Debug::log("[EPTE] %s: Lynx tape", name.c_str());
         return;
     }
     // Chunks: table entries until the first zero after the first (the magic lives
@@ -328,6 +367,9 @@ void Tape::EPTE_RewindTo0() {
 string Tape::epteBlockReadData() {
     char buf[48];
     if (!s_open) return "EPTE";
+#if LYNX_ROM
+    if (s_lynx) return LynxTape::row();
+#endif
     if (s_sampled) {
         // The cue point the position has passed = the chunk being played.
         uint32_t k = 0;

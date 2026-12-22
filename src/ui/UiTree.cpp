@@ -158,6 +158,12 @@ static const Option opt_secondjoy[] = {          // 1-based in Config, do not sh
     { "DPAD #2", 2 },
     { "NUMPAD",  3 },
 };
+#if LYNX_ROM
+static const Option opt_lynxjoy[] = {            // which one a game reads differs; the second pad gets the other
+    { "Left (7A)",  0, "7A" },
+    { "Right (7B)", 1, "7B" },
+};
+#endif
 static const Option opt_kport[] = {              // port numbers, not indices
     { "0x1F", 0x1F },
     { "0x37", 0x37 },
@@ -976,6 +982,13 @@ static const Option opt_mach_atm[] = {
 };
 // SAM Coupe: internal 256K / 512K, plus the external megabytes (LEPR/HEPR).
 // Enterprise: EP64 (EXOS 2.0 + BASIC 2.0, 64K) / EP128 (EXOS 2.1 + BASIC 2.1, 128K).
+#if LYNX_ROM
+static const Option opt_mach_lynx[] = {
+    { "48K",    NM_MACH(A_LYNX, R_LYNX48),  "48K"  },
+    { "96K",    NM_MACH(A_LYNX, R_LYNX96),  "96K"  },
+    { "128K",   NM_MACH(A_LYNX, R_LYNX128), "128K" },
+};
+#endif
 static const Option opt_mach_ep[] = {
     { "EP64",   NM_MACH(A_ENT, R_EP64),  "EP64"  },
     { "EP128",  NM_MACH(A_ENT, R_EP128), "EP128" },
@@ -1103,6 +1116,22 @@ static const Node kTimexCart[] = {
     NM_ACTION(TXT_DCK_EJECT,  act_dckEject,  nullptr),
 };
 
+#if LYNX_ROM
+static bool p_lynxActive() {
+    const int32_t m = Stage::get(SET_MACHINE);
+    if (m < 0) return Config::arch == A_LYNX;
+    return ((m >> 8) & 0xFF) == A_LYNX;
+}
+static const Node kLynx[] = {
+    // 48K / 96K: the coloured dashes over text while BASIC prints (a plane is dark while
+    // the CPU owns its CAS, Lynx::render48). On = as on the board; MiSTer has the same switch.
+    NM_BOOL (TXT_MACH_LYNX_CAS, SET_LYNX_CASBLANK, nullptr),
+    // Pixels as wide as on a PAL CRT (1.25 x the line height): the line 5:4 in half pixels,
+    // the 48K / 96K then use the 128K's pair mode (Lynx::render48w / render128w).
+    NM_BOOL (TXT_MACH_LYNX_CRT, SET_LYNX_CRT,      nullptr),
+};
+#endif
+
 static const Node kMachine[] = {
     NM_RADIO  (TXT_MACH_SPECTRUM, SET_MACHINE, opt_mach_spectrum, nullptr),
     // Byte is a 48K/128K romset: pages 0-7 only, so no extended-RAM gate (shown on a
@@ -1124,6 +1153,10 @@ static const Node kMachine[] = {
     // Its pages above the base 128K need extended-RAM backing, same gate as P512.
     NM_RADIO(TXT_MACH_SAM,   SET_MACHINE, opt_mach_sam,   p_showSam),
     NM_RADIO(TXT_MACH_EP,    SET_MACHINE, opt_mach_ep,    p_showEp),
+#if LYNX_ROM
+    NM_RADIO(TXT_MACH_LYNX,  SET_MACHINE, opt_mach_lynx,  nullptr),
+    NM_SUB  (NM_IND TXT_MACH_OPTS, kLynx, p_lynxActive),
+#endif
     NM_RADIO_D(TXT_MACH_SCORP, SET_MACHINE, mach_scorpOpts, p_extRam),
     // KAY is a Scorpion-arch family (ArchRom.h isKayRomset), so it sits right under it.
     NM_RADIO  (TXT_MACH_KAY,   SET_MACHINE, opt_mach_kay,   p_extRam),
@@ -1342,12 +1375,14 @@ static bool devPent()  {
     const ArchIdx a = devArch();
     return a == A_PENT || a == A_P512 || a == A_P1024;
 }
-static bool devOwnBus() {        // SAM, Enterprise, Next, eLeMeNt: no Spectrum interface on the bus
+static bool devOwnBus() {        // SAM, Enterprise, Lynx, Next, eLeMeNt: no Spectrum interface on the bus
     const ArchIdx a = devArch();
-    return a == A_SAM || a == A_ENT || a == A_NEXT || a == A_ELM;
+    return a == A_SAM || a == A_ENT || a == A_LYNX || a == A_NEXT || a == A_ELM;
 }
 static bool p_samOn()   { return devArch() == A_SAM; }
 static bool p_epOn()    { return devArch() == A_ENT; }
+static bool p_lynxOn()  { return devArch() == A_LYNX; }
+static bool p_lynxDisk() { return devArch() == A_LYNX && devRomset() != R_LYNX48; }   // the 48K has no interface
 static bool p_plus3On() { return isPlus3Romset(devRomset()); }
 // Beta-128 on the board: Config forces it on there, so a machine picked in this very
 // session has live drive rows before the commit has caught the setting up.
@@ -1387,13 +1422,13 @@ static bool p_zcOn() { return Stage::get(SET_ZCONTROLLER) != 0; }
 static bool p_ideRow() {
     const ArchIdx a = devArch();
     const RomsetIdx r = devRomset();
-    if (!p_hasSD() || a == A_ENT || a == A_NEXT || a == A_ELM) return false;
+    if (!p_hasSD() || a == A_ENT || a == A_LYNX || a == A_NEXT || a == A_ELM) return false;
     return a != A_ATM || atmHasIde(r) || isEvoBaseRomset(r);
 }
 // A clock chip answers on neither of these (Quorum's Gluk is a romset of the 48K arch).
 static bool p_rtcRow() {
     const ArchIdx a = devArch();
-    if (a == A_ENT) return false;
+    if (a == A_ENT || a == A_LYNX) return false;
     return (a != A_48K && a != A_128K) || isQuorum64Romset(devRomset());
 }
 // The disks: DivMMC's hd0 image, DivIDE's hd0 (an image or the card's own sectors) +
@@ -1623,7 +1658,7 @@ static const Node kBoard[] = {
 // Devices: the tape, then what takes a disk, what takes a card or a hard disk, what plugs
 // in as a cartridge, the rest (owner, 2026-12-20).
 static bool p_grpDisk() {
-    return p_diskBeta() || p_plus3On() || p_samOn() || p_epOn() || p_plusdRow() ||
+    return p_diskBeta() || p_plus3On() || p_samOn() || p_epOn() || p_lynxDisk() || p_plusdRow() ||
            p_opusRow() || p_if1Row() || p_mb02Row();
 }
 static bool p_grpCard() { return p_esxRow() || p_zcRow() || p_ideRow(); }
@@ -1635,6 +1670,7 @@ static const Node kHardware[] = {
     NM_SUB     (NM_IND TXT_P3_DRIVES,     kDiskP3,   p_plus3On),
     NM_DYN     (NM_IND TXT_SAM_DRIVES,    slots_buildSam, slots_keySam, p_samOn),
     NM_DYN     (NM_IND TXT_EP_DRIVES,     slots_buildEp,  slots_keyEp,  p_epOn),
+    NM_DYN     (NM_IND TXT_LYNX_DRIVES,   slots_buildLynx, slots_keyLynx, p_lynxDisk),
     NM_SUBV    (NM_IND TXT_PLUSD,         kPlusD, vl_plusd, p_plusdRow),
     NM_SUBV    (NM_IND TXT_OPUS,          kOpus,  vl_opus,  p_opusRow),
     NM_SUBV    (NM_IND TXT_IF1,           kIf1,   vl_if1,   p_if1Row),
@@ -2006,6 +2042,9 @@ static const Node kJoyPrefs[] = {
     NM_BOOL (TXT_JOY_RIGHT_ENTER, SET_RIGHT_SPACE,  nullptr),
     NM_RADIO(TXT_JOY_SECOND,      SET_SECOND_JOY,   opt_secondjoy, nullptr),
     NM_RADIO(TXT_JOY_KPORT,       SET_KEMPSTON_PORT, opt_kport,    nullptr),
+#if LYNX_ROM
+    NM_RADIO(TXT_JOY_LYNX,        SET_LYNX_JOY,      opt_lynxjoy,  p_lynxOn),
+#endif
 };
 
 // The footer verb line of the profile list (K_PICK keeps it in opts[0]).
@@ -2413,6 +2452,7 @@ const Node* slotNodeFor(int iface) {
                           : p_opusOn() ? findDyn(kOpus, NM_COUNT(kOpus), slots_buildSam)
                                                     : findDyn(kPlusD, NM_COUNT(kPlusD), slots_buildSam);
         case IFACE_EP:    return findDyn(kHardware, NM_COUNT(kHardware), slots_buildEp);
+        case IFACE_LYNX:  return findDyn(kHardware, NM_COUNT(kHardware), slots_buildLynx);
         case IFACE_MDV:   return findDyn(kIf1, NM_COUNT(kIf1), slots_buildMdv);
         case IFACE_ZC:    return findDyn(kZc, NM_COUNT(kZc), slots_buildZc);
         default:         return nullptr;

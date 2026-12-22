@@ -37,6 +37,9 @@ visit https://zxespectrum.speccy.org/contacto
 #include "speccy/machines/Hobbit.h"
 #include "speccy/machines/Sam/Sam.h"
 #include "speccy/machines/Enterprise/Ep.h"
+#include "speccy/machines/Lynx/Lynx.h"
+#include "speccy/machines/Lynx/LynxTape.h"
+#include "speccy/machines/Lynx/LynxFdc.h"
 #include "speccy/machines/Sam/SamClock.h"
 #include "speccy/machines/Sam/SamFdc.h"
 #include "speccy/machines/Enterprise/EpFdc.h"
@@ -62,6 +65,7 @@ visit https://zxespectrum.speccy.org/contacto
 #include "FlashRoms.h"
 #include "speccy/z80/CPU.h"
 #include "Config.h"
+#include "app/input/PadBits.h"
 #include "speccy/machines/TsConf/ZxEvoAvr.h"
 #include "ESPectrum.h"
 #include "MachineSwitch.h"
@@ -1373,6 +1377,8 @@ void ESPectrum::setup() {
         Config::romSet = Config::romSetSam;
       } else if (Config::arch == A_ENT) {
         Config::romSet = Config::romSetEp;
+      } else if (Config::arch == A_LYNX) {
+        Config::romSet = Config::romSetLynx;
       } else if (Config::isElm()) {
         Config::romSet = R_ELM;
       } else {
@@ -1976,16 +1982,16 @@ void ESPectrum::setup() {
   // twin). Scorpion Green (316-line frame) gets its own exact set below.
   if (Config::arch == A_NEXT) {
     nextAudioSet();   // the machine timing's set (48K / 128K / Pentagon / 60 Hz)
-  } else if (Config::arch == A_SAM) {
-    // SAM Coupe: 119808 T / 624 samples = 192 T a sample, 31250 Hz at 50.08 fps.
+  } else if (Config::arch == A_SAM || (Config::arch == A_LYNX && Config::romSet == R_LYNX128)) {
+    // SAM Coupe (and the Lynx 128K): 119808 T / 624 samples = 192 T a sample, 31250 Hz at 50.08 fps.
     samplesPerFrame = ESP_AUDIO_SAMPLES_48;
     audioOverSampleDivider = 32;
     audioAYDivider = 192;
     audioSampleDivider = 6;
     Audio_freq = ESP_AUDIO_FREQ_48;
     tstatesPerSampleFP = (TSTATES_PER_FRAME_SAM << 8) / ESP_AUDIO_SAMPLES_48;
-  } else if (Config::arch == A_ENT) {
-    // Enterprise: 79872 T / 624 samples = 128 T a sample, 31250 Hz at 50.08 fps.
+  } else if (Config::arch == A_ENT || Config::arch == A_LYNX) {
+    // Enterprise, Lynx 48K / 96K: 79872 T / 624 samples = 128 T a sample, 31250 Hz at 50.08 fps.
     samplesPerFrame = ESP_AUDIO_SAMPLES_48;
     audioOverSampleDivider = 32;
     audioAYDivider = 128;
@@ -2190,6 +2196,9 @@ void ESPectrum::setup() {
   }
 
   if (Config::arch == A_SAM) Sam::bootResume();
+#if LYNX_ROM
+  if (Config::arch == A_LYNX) LynxTape::launchResume();
+#endif
   if (Config::arch == A_ENT) {
     Ep::launchResume();                     // a .COM launch that rebooted
     // The EXDOS ROM joins the bus at a reset while a disk is in a drive, and the
@@ -2556,6 +2565,9 @@ void ESPectrum::reset(uint8_t romInUse) {
   Sam::clearKeysOverride();
   Ep::clearKeysOverride();
   Ep::launchAbort();          // a typed LOAD in progress dies with the BASIC it was for
+#if LYNX_ROM
+  LynxTape::launchAbort();
+#endif
   VIDEO::timexHiresForceOff();// Timex hi-res 512x192: ditto (VIDEO::Reset zeroes timex_mode)
   VIDEO::blPairForceOff();    // borderless pair scaler: blRecalc re-arms it
   // Timex TC2068 SCLD: HSR = 0 and DEC bit 7 = 0, i.e. the whole 64 KB is HOME
@@ -2806,16 +2818,16 @@ void ESPectrum::reset(uint8_t romInUse) {
   // its own exact 632-sample set below.
   if (Config::arch == A_NEXT) {
     nextAudioSet();   // the machine timing's set (48K / 128K / Pentagon / 60 Hz)
-  } else if (Config::arch == A_SAM) {
-    // SAM Coupe: 119808 T / 624 samples = 192 T a sample, 31250 Hz at 50.08 fps.
+  } else if (Config::arch == A_SAM || (Config::arch == A_LYNX && Config::romSet == R_LYNX128)) {
+    // SAM Coupe (and the Lynx 128K): 119808 T / 624 samples = 192 T a sample, 31250 Hz at 50.08 fps.
     samplesPerFrame = ESP_AUDIO_SAMPLES_48;
     audioOverSampleDivider = 32;
     audioAYDivider = 192;
     audioSampleDivider = 6;
     Audio_freq = ESP_AUDIO_FREQ_48;
     tstatesPerSampleFP = (TSTATES_PER_FRAME_SAM << 8) / ESP_AUDIO_SAMPLES_48;
-  } else if (Config::arch == A_ENT) {
-    // Enterprise: 79872 T / 624 samples = 128 T a sample, 31250 Hz at 50.08 fps.
+  } else if (Config::arch == A_ENT || Config::arch == A_LYNX) {
+    // Enterprise, Lynx 48K / 96K: 79872 T / 624 samples = 128 T a sample, 31250 Hz at 50.08 fps.
     samplesPerFrame = ESP_AUDIO_SAMPLES_48;
     audioOverSampleDivider = 32;
     audioAYDivider = 128;
@@ -3175,6 +3187,50 @@ static void epKeys(fabgl::Keyboard* Kbd) {
     Ep::joy[0] = j;
     Ep::joy[1] = 0xFF;
 }
+
+#if LYNX_ROM
+// Camputers Lynx keyboard (Lynx::keys, port #0n80), by key POSITION like the two above.
+// BREAK = Pause: it is not in the matrix, it pulls /INT. The host's = is the Lynx's @,
+// the quote key its colon.
+static void lynxKeys(fabgl::Keyboard* Kbd) {
+    using namespace fabgl;
+    struct K { VirtualKey a, b; uint8_t row, bit; };
+    static const K map[] = {
+        {VK_1, VK_EXCLAIM, 0, 0}, {VK_CAPSLOCK, VK_NONE, 0, 3}, {VK_UP, VK_NONE, 0, 4}, {VK_DOWN, VK_NONE, 0, 5},
+        {VK_ESCAPE, VK_NONE, 0, 6}, {VK_LSHIFT, VK_RSHIFT, 0, 7},
+        {VK_3, VK_HASH, 1, 0}, {VK_4, VK_DOLLAR, 1, 1}, {VK_E, VK_e, 1, 2}, {VK_X, VK_x, 1, 3}, {VK_D, VK_d, 1, 4}, {VK_C, VK_c, 1, 5},
+        {VK_2, VK_AT, 2, 0}, {VK_Q, VK_q, 2, 1}, {VK_W, VK_w, 2, 2}, {VK_Z, VK_z, 2, 3}, {VK_S, VK_s, 2, 4}, {VK_A, VK_a, 2, 5},
+        {VK_LCTRL, VK_RCTRL, 2, 6},
+        {VK_5, VK_PERCENT, 3, 0}, {VK_R, VK_r, 3, 1}, {VK_T, VK_t, 3, 2}, {VK_V, VK_v, 3, 3}, {VK_G, VK_g, 3, 4}, {VK_F, VK_f, 3, 5},
+        {VK_6, VK_CARET, 4, 0}, {VK_Y, VK_y, 4, 1}, {VK_H, VK_h, 4, 2}, {VK_SPACE, VK_NONE, 4, 3}, {VK_N, VK_n, 4, 4}, {VK_B, VK_b, 4, 5},
+        {VK_7, VK_AMPERSAND, 5, 0}, {VK_8, VK_ASTERISK, 5, 1}, {VK_U, VK_u, 5, 2}, {VK_M, VK_m, 5, 3}, {VK_J, VK_j, 5, 5},
+        {VK_9, VK_LEFTPAREN, 6, 0}, {VK_I, VK_i, 6, 1}, {VK_O, VK_o, 6, 2}, {VK_COMMA, VK_LESS, 6, 3}, {VK_K, VK_k, 6, 5},
+        {VK_0, VK_RIGHTPAREN, 7, 0}, {VK_P, VK_p, 7, 1}, {VK_L, VK_l, 7, 2}, {VK_PERIOD, VK_GREATER, 7, 3}, {VK_SEMICOLON, VK_COLON, 7, 5},
+        {VK_MINUS, VK_UNDERSCORE, 8, 0}, {VK_EQUALS, VK_PLUS, 8, 1}, {VK_LEFTBRACKET, VK_LEFTBRACE, 8, 2}, {VK_SLASH, VK_QUESTION, 8, 3},
+        {VK_QUOTE, VK_QUOTEDBL, 8, 5},
+        {VK_BACKSPACE, VK_NONE, 9, 0}, {VK_RIGHTBRACKET, VK_RIGHTBRACE, 9, 1}, {VK_LEFT, VK_NONE, 9, 2}, {VK_RETURN, VK_KP_ENTER, 9, 3},
+        {VK_RIGHT, VK_NONE, 9, 5},
+    };
+    uint8_t k[10];
+    memset(k, 0xFF, sizeof(k));
+    for (const K& e : map)
+        if (Kbd->isVKDown(e.a) || (e.b != VK_NONE && Kbd->isVKDown(e.b)))
+            k[e.row] &= (uint8_t)~(1u << e.bit);
+    memcpy(Lynx::keys, k, sizeof(k));
+    Lynx::brk = Kbd->isVKDown(VK_PAUSE);
+    // The joystick ports #7A / #7B (bits up, down, left, right, -, fire, active low) = pad 1
+    // while its type is Kempston, and pad 2. Never one pad on both: games XOR the two.
+    uint8_t j = 0xFF;
+    if (Config::joyLive() == JOY_KEMPSTON) {
+        const uint8_t p = Ports::port[Config::kempPortLive()];     // right, left, down, up, fire
+        j = (uint8_t)~((p & 8) >> 3 | (p & 4) >> 1 | (p & 2) << 1 | (p & 1) << 3 | (p & 16) << 1);
+    }
+    const input_bits_t& g = gamepad2_bits;
+    const uint8_t j2 = (uint8_t)~(g.up | g.down << 1 | g.left << 2 | g.right << 3 | (g.a | g.b) << 5);
+    Lynx::joy[Config::lxJoy & 1] = j;
+    Lynx::joy[~Config::lxJoy & 1] = j2;
+}
+#endif
 
 static void samKeys(fabgl::Keyboard* Kbd) {
     using namespace fabgl;
@@ -3845,6 +3901,9 @@ void ESPectrum::processKeyboard() {
       if (Z80Ops::isNext) nextExtKeys(Kbd, PS2cols);
       if (Z80Ops::isSam) samKeys(Kbd);
       if (Z80Ops::isEnt) epKeys(Kbd);
+#if LYNX_ROM
+      if (Z80Ops::isLynx) lynxKeys(Kbd);
+#endif
       if (g_quorum) quorumKeys(Kbd);
       if (g_hobbit) hobbitKeys(Kbd, PS2cols);
 
@@ -5506,6 +5565,9 @@ void ESPectrum::loop() {
 
 #if HOST_BUILD
     if (Z80Ops::isEnt) Ep::hostPssPoll();
+#if LYNX_ROM
+    LynxTape::hostPoll();
+#endif
 #endif
     if (!CPU::paused) {
 #ifdef LOAD_WAV_PIO
@@ -5672,6 +5734,9 @@ void ESPectrum::loop() {
         // Enterprise Dave: unipolar 0..252 a side, rendered by Ep::frameEnd.
         const uint8_t* epL = nullptr; const uint8_t* epR = nullptr;
         if (Config::arch == A_ENT && !Ep::audio(&epL, &epR)) epL = epR = nullptr;
+#if LYNX_ROM
+        if (Z80Ops::isLynx) epL = epR = Lynx::audio();       // the 6-bit DAC, unipolar too
+#endif
         // eLeMeNt ZX SoundDMA: already re-centred.
         const int16_t* elmL = Z80Ops::isElm ? ElmSdma::mixL() : nullptr;
         const int16_t* elmR = Z80Ops::isElm ? ElmSdma::mixR() : nullptr;
@@ -6040,6 +6105,12 @@ void ESPectrum::loop() {
         fdd_active = EpFdc::active();
         fdd_write  = EpFdc::wroteRecently();
     }
+#if LYNX_ROM
+    if (Z80Ops::isLynx) {                     // Camputers Lynx: the FD1793
+        fdd_active = LynxFdc::active();
+        fdd_write  = LynxFdc::wroteRecently();
+    }
+#endif
     // While active: draw ONLY the sprite's foreground pixels (border shows through);
     // dotFast maps the ZX index for the current mode (DS80 → solid pair slot).
     // On the active→idle edge: erase by scheduling a full border repaint instead of

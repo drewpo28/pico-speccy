@@ -33,7 +33,8 @@
     X(A_NEXT,       "Next")     \
     X(A_SAM,        "SAM")      \
     X(A_ENT,        "EP")       \
-    X(A_ELM,        "Element")
+    X(A_ELM,        "Element") \
+    X(A_LYNX,       "Lynx")
 
 // Third column = the human label. The second column is an on-disk spelling that
 // must never change (NVS, .esp sidecars); the third is what a user reads, kept
@@ -105,7 +106,10 @@
     X(R_48K_HBMAIN,     "48Khbmain",        "Hobbit 4.4")           \
     X(R_48K_HBBASIC,    "48Khbbasic",       "Hobbit 2.9")           \
     X(R_48K_HBFORTH,    "48Khbforth",       "Hobbit FORTH")        \
-    X(R_ELM,            "Element",          "eLeMeNt ZX")
+    X(R_ELM,            "Element",          "eLeMeNt ZX") \
+    X(R_LYNX48,         "Lynx48",           "Lynx 48K") \
+    X(R_LYNX96,         "Lynx96",           "Lynx 96K") \
+    X(R_LYNX128,        "Lynx128",          "Lynx 128K")
 
 #define NM_X_IDX(id, str) id,
 #define NM_XR_IDX(id, str, ui) id,
@@ -177,6 +181,7 @@ inline RomsetIdx defaultRomsetFor(ArchIdx a) {
         case A_SAM:     return R_SAM512;
         case A_ENT:     return R_EP128;
         case A_ELM:     return R_ELM;
+        case A_LYNX:    return R_LYNX48;
         default:        return R_PENT;   // Pentagon / P512 / P1024
     }
 }
@@ -350,6 +355,8 @@ inline bool isEvoBaseRomset(RomsetIdx r) { return r == R_EVO_BASE; }
 #define FLASH_16MB 0
 #endif
 #define SCORPEVO_ROM FLASH_16MB
+// Camputers Lynx (src/speccy/machines/Lynx): 80K of ROM, 16 MB images only.
+#define LYNX_ROM FLASH_16MB
 inline bool isScorpEvoRomset(RomsetIdx r) { return r == R_SCORP_EVO; }
 // ATM-Turbo 3 v8.0: the whole ATM-Turbo 2+ plus 4 MB through #x7F7 / #xxE7 and the
 // #BF configuration port (see src/Atm.h).
@@ -384,3 +391,7 @@ inline uint32_t samExtPages(RomsetIdx r) {
 // BASIC 2.0 with 64K (segments FC..FF), EP128 = EXOS 2.1 + BASIC 2.1 with 128K
 // (F8..FF); RAM segment F8 + n is ram[n].
 inline bool isEpRomset(RomsetIdx r) { return r == R_EP64 || r == R_EP128; }
+
+// Camputers Lynx (A_LYNX): three models, three memory maps. The 48K's 16K of user RAM is
+// ram[0]; the video banks are ram[4..5] (128K: ram[4..7]), the 128K's third bank ram[8..11].
+inline bool isLynxRomset(RomsetIdx r) { return r == R_LYNX48 || r == R_LYNX96 || r == R_LYNX128; }

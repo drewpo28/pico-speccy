@@ -160,6 +160,7 @@ public:
     static RomsetIdx romSetScorp;
     static RomsetIdx romSetTsconf;
     static RomsetIdx romSetAtm;
+    static RomsetIdx romSetLynx;  // Camputers Lynx: 48K / 96K / 128K (isLynxRomset)
     static RomsetIdx romSetEp;    // Enterprise: EP64 / EP128 (ArchRom.h isEpRomset)
     static RomsetIdx romSetSam;   // SAM Coupe: the memory fitted (ArchRom.h isSamRomset)
     static ArchIdx   pref_arch;
@@ -648,6 +649,12 @@ public:
     static bool epWP[2];         // Enterprise EXDOS A:/B:: write protect
     static string epDiskFile[2]; // Enterprise EXDOS A:/B:: remembered paths
     static bool epKeepTmp;       // the Enterprise twin of samKeepTmp
+    static bool lxWP[2];         // Camputers Lynx drives 0/1: write protect
+    static string lxDiskFile[2]; // Camputers Lynx drives 0/1: remembered paths
+    static bool lxCrt;           // Lynx: pixels 1.25 wide (a PAL CRT), the line stretched 5:4 in half pixels
+    static bool lxCasBlank;      // Lynx 48K/96K: a plane goes dark while the CPU has its CAS (as on the board)
+    static uint8_t lxJoy;        // the Lynx socket of pad 1: 0 left (port 7A), 1 right (7B); pad 2 has the other
+    static bool lxKeepTmp;       // the Lynx twin of samKeepTmp
     // Speedlock's protection reads one sector twice and expects the reads to differ;
     // the dumps carry a single copy, so the difference is manufactured. On by default,
     // matching Fuse, and self-suppressing on a dump that records the variation for real.

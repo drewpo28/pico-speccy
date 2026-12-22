@@ -36,6 +36,7 @@
 #include "speccy/machines/Hobbit.h"   // PK Hobbit DOS leave edge, NMI acknowledge, RETN
 #include "speccy/machines/Sam/Sam.h"
 #include "speccy/machines/Enterprise/Ep.h"   // ED FE: the FILE: device trap
+#include "speccy/machines/Lynx/Lynx.h"
 #include "speccy/machines/Enterprise/EpFast.h"   // the fetch of an Enterprise (MEMGATES_EP)
 #include "speccy/machines/EvoBase.h"
 #include "speccy/machines/Element/Element.h"
@@ -947,7 +948,7 @@ IRAM_ATTR __attribute__((noinline)) void Z80::check_trdos() {
         if (REG_PC == 0x15E1) Elm::keyWaitSkip();
         NextIdle::note(REG_PC);   // a memory-poll idle loop below #4000 (NextIdle.h, Elm::idle*)
     }
-    if (Z80Ops::isEnt) return;      // Enterprise: no Beta, no #3Dxx trap
+    if (Z80Ops::isEnt || Z80Ops::isLynx) return;   // Enterprise, Lynx: no Beta, no #3Dxx trap
     if (Z80Ops::isSam) {            // SAM Coupe: no Beta, no #3Dxx trap — only the
         if (REG_PC == Sam::TAPE_LDSTRT) Sam::tapeTrap();   // ROM 3.0 tape loader (flash)
         return;
@@ -3051,7 +3052,7 @@ void Z80::decodeOpcode76()
     // On the Next, NextZXOS's own tape trap (automap at #056A) gets the block
     // whenever it is armed — see NextReg::osTapeTrapArmed(). BIOS personalities
     // without it (48K/128K/Pentagon, divmmc off) keep our fast load.
-    if ((((REG_PC == 0x56b || REG_PC == 0x56d || REG_PC == 0x57d)) && !Z80Ops::isTc2068 && !Z80Ops::isSam && !Z80Ops::isEnt
+    if ((((REG_PC == 0x56b || REG_PC == 0x56d || REG_PC == 0x57d)) && !Z80Ops::isTc2068 && !Z80Ops::isSam && !Z80Ops::isEnt && !Z80Ops::isLynx
          && !(Z80Ops::isNext && NextReg::osTapeTrapArmed()))
         || tcTrap) {
 
@@ -3518,6 +3519,7 @@ void Z80::decodeOpcodefb() /* EI */
     if (Z80Ops::isTsconf) TsConf::intEnableHook();
     if (Z80Ops::isNext && NextInt::ex) NextInt::reschedule(false);
     if (Z80Ops::isEnt) Ep::intEnable();
+    if (Z80Ops::isLynx) Lynx::intEnable();
 }
 
 
@@ -4711,6 +4713,7 @@ void Z80::decodeED(void) {
             check_trdos();
             if (Z80Ops::isTsconf && ffIFF1) TsConf::intEnableHook();
             if (Z80Ops::isEnt && ffIFF1) Ep::intEnable();
+            if (Z80Ops::isLynx && ffIFF1) Lynx::intEnable();
             if (Z80Ops::isNext && NextInt::ex) NextInt::reti();   // the source in service leaves it
             break;
         }
@@ -4747,6 +4750,7 @@ void Z80::decodeED(void) {
             check_trdos();
             if (Z80Ops::isTsconf && ffIFF1) TsConf::intEnableHook();
             if (Z80Ops::isEnt && ffIFF1) Ep::intEnable();
+            if (Z80Ops::isLynx && ffIFF1) Lynx::intEnable();
             // a zxnDMA paused for the NMI (NR 0xCC bit 7) resumes after RETN —
             // BEFORE the next instruction: wake() let one more run, and Atic
             // Atac Remake's copper NMI (every line) then advanced its page-fill

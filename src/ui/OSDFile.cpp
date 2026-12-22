@@ -36,6 +36,7 @@ visit https://zxespectrum.speccy.org/contacto
 #include "speccy/devices/disk/PlusD.h"
 #include "speccy/devices/disk/Opus.h"
 #include "speccy/machines/Sam/SamFdc.h"
+#include "speccy/machines/Lynx/LynxTape.h"
 #include "app/LastRun.h"
 #include <string>
 #include <algorithm>
@@ -566,6 +567,9 @@ static bool rfd_launch_tmp(string path) {
         // of tape mode while the tape is merely mounted, not loading.
         Tape::LoadTape((Config::tape_autostart ? "R" : "L") + base); // LoadTape prepends TAP_Path
         if (Config::arch == A_ENT && Config::tape_autostart) Ep::launchTape();   // types LOAD "TAPE:"
+#if LYNX_ROM
+        if (Config::tape_autostart) LynxTape::launch();     // types LOAD "name"
+#endif
         return true;
     }
     if (ext == "com" || ext == "128" || (ext == "bas" && Config::arch == A_ENT)) {
@@ -620,6 +624,17 @@ static bool rfd_launch_tmp(string path) {
         }
         return true;
     }
+#if LYNX_ROM
+    if (FileUtils::ifaceForExt(ext) == IFACE_LYNX) {
+        // A Lynx disk: drive 0, a 96K / 128K, reset, and the DOS or CP/M started.
+        FileUtils::DSK_Path = dir;
+        if (!LynxTape::launchDisk(path)) {
+            OSD::osdCenteredMsg(MSG_NET_UNSUPPORTED, LEVEL_WARN, 2200);
+            return false;
+        }
+        return true;
+    }
+#endif
     if (FileUtils::ifaceForPath(path) == IFACE_SAM && SamFdc::isOpdPath(path)) {
         // An Opus Discovery disk: drive 1, the Opus on (a 48K), reset, RUN.
         FileUtils::DSK_Path = dir;
@@ -759,6 +774,11 @@ static void rfd_release_tmp(const string& tmpp) {
     for (uint8_t u = 0; u < 2; u++)                 // ...and in an Enterprise drive
         if (EpFdc::mounted(u) && EpFdc::fname(u) == tmpp)
             DiskSlots::slotEject(IFACE_EP, u);
+#if LYNX_ROM
+    for (uint8_t u = 0; u < 2; u++)                 // ...and in a Lynx one
+        if (LynxFdc::fname(u) == tmpp)
+            DiskSlots::slotEject(IFACE_LYNX, u);
+#endif
     if (Tape::tapeFileType != TAPE_FTYPE_EMPTY &&
         FileUtils::TAP_Path + Tape::tapeFileName == tmpp)
         Tape::Init();   // closes the open tape FIL

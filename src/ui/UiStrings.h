@@ -174,6 +174,7 @@
 #define TXT_JOY_WASD        "WASD + K/L"
 #define TXT_JOY_SECOND      "Second joystick"
 #define TXT_JOY_KPORT       "Kempston port"
+#define TXT_JOY_LYNX        "Lynx socket"
 
 // ── Reset ──────────────────────────────────────────────────────────────────────
 #define TXT_RESET_SOFT      "Soft reset (warm)"
@@ -200,6 +201,7 @@
 #define TXT_BETA_DRIVES_P3 "Drives A-B"
 #define TXT_SAM_DRIVES     "SAM drives"
 #define TXT_EP_DRIVES      "Enterprise drives"
+#define TXT_LYNX_DRIVES    "Lynx drives"
 #define TXT_P3_FASTDISK    "Fast disk"
 #define TXT_P3_SPEEDLOCK   "Speedlock protection"
 #define TXT_MB02            "MB-02+"
@@ -311,6 +313,7 @@
 #define TXT_MACH_TSCONF      "ZX Evolution"
 #define TXT_MACH_ATM         "ATM-Turbo"
 #define TXT_MACH_EP          "Enterprise"
+#define TXT_MACH_LYNX        "Camputers Lynx"
 #define TXT_MACH_ELM         "eLeMeNt ZX"
 // The board's own SetUp firmware (reset held 1.5 s there): block 7 of the ROM Area,
 // put there by FlashSetUp_V2.tap exactly as on the hardware (docs/element-setup-plan.md).
@@ -318,6 +321,8 @@
 #define TXT_ELM_NO_SETUP     "SetUp not flashed: run FlashSetUp_V2.tap"
 #define TXT_MACH_SAM         "SAM Coup\x87"   // \x87 = e-acute in the UI font (UiFont.h)
 #define TXT_MACH_OPTS        "Options"
+#define TXT_MACH_LYNX_CAS   "CAS dashes (48K/96K)"
+#define TXT_MACH_LYNX_CRT   "CRT aspect"
 #define TXT_MACH_EVO_OPTS    "BaseConf options"
 #define TXT_MACH_EVO_RASTER  "Raster"
 #define TXT_MACH_TSCONF_CLK  "CPU cap"

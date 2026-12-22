@@ -39,6 +39,7 @@ visit https://zxespectrum.speccy.org/contacto
 #include "speccy/machines/Element/ElmHgfx.h"
 #include "speccy/machines/Element/Element.h"
 #include "speccy/machines/Enterprise/Ep.h"
+#include "speccy/machines/Lynx/Lynx.h"
 #include "speccy/machines/Enterprise/EpFast.h"   // the EP accessor fast path (MEMGATES_EP)
 #include "app/ESPectrum.h"
 #include "speccy/core/MemESP.h"
@@ -175,6 +176,9 @@ bool g_timex_machine = false;
 bool Z80Ops::isNext = false;
 bool Z80Ops::isSam = false;
 bool Z80Ops::isEnt = false;
+#if LYNX_ROM
+bool Z80Ops::isLynx = false;
+#endif
 #if ELEMENT_ZX
 bool Z80Ops::isElm = false;
 #endif
@@ -298,6 +302,11 @@ void CPU::updateStatesInFrame() {
         statesInFrame = TSTATES_PER_FRAME_EP;
         IntStart = 0;
         IntEnd = 0;
+    } else if (Config::arch == A_LYNX) {
+        // Lynx: INT is the 6845's cursor output (Lynx::intLine).
+        statesInFrame = Config::romSet == R_LYNX128 ? Lynx::T_FRAME_6 : Lynx::T_FRAME_4;
+        IntStart = 0;
+        IntEnd = 0;
     } else { // if (Config::arch == A_PENT) - by default
         statesInFrame = Config::isQuorumKvRaster() ? TSTATES_PER_FRAME_48
                                                    : TSTATES_PER_FRAME_PENTAGON;
@@ -307,7 +316,7 @@ void CPU::updateStatesInFrame() {
     // SAM Coupe: no turbo — the 6 MHz clock is the machine's only speed. The
     // user's pick (multUser) is kept for the next machine.
     // Enterprise: phase 0 runs at its 4 MHz only.
-    if (Config::arch == A_SAM || Config::arch == A_ENT) ESPectrum::multiplicator = 0;
+    if (Config::arch == A_SAM || Config::arch == A_ENT || Config::arch == A_LYNX) ESPectrum::multiplicator = 0;
     uint8_t m = ESPectrum::multiplicator;
     if (m) {
         statesInFrame <<= m;
@@ -371,11 +380,14 @@ void CPU::reset() {
     Z80Ops::isAtm = (Config::arch == A_ATM);
     Z80Ops::isSam = (Config::arch == A_SAM);
     Z80Ops::isEnt = (Config::arch == A_ENT);
+#if LYNX_ROM
+    Z80Ops::isLynx = (Config::arch == A_LYNX);
+#endif
 #if ELEMENT_ZX
     Z80Ops::isElm = (Config::isElm());
     if (Z80Ops::isElm) Elm::armPersonality();
 #endif   // e_zxi_000 -> the flag and timing chains below
-    if (!Z80Ops::isAtm && !Z80Ops::isSam && !Z80Ops::isEnt && !Z80Ops::isElm) g_atm_ro = 0;
+    if (!Z80Ops::isAtm && !Z80Ops::isSam && !Z80Ops::isEnt && !Z80Ops::isElm && !Z80Ops::isLynx) g_atm_ro = 0;
     Z80Ops::isTc2068 = Config::isTc2068();
     g_timex_machine  = Config::isTimex();
     Z80Ops::isNext = (Config::arch == A_NEXT);
@@ -515,8 +527,8 @@ void CPU::reset() {
         Z80Ops::is1024 = false;
         Z80Ops::isProfi = false;
         ESPectrum::target = NextReg::raster().micros;
-    } else if (Config::arch == A_ENT) {
-        // Enterprise: 79872 T at 4 MHz = the 48K frame period (19968 us).
+    } else if (Config::arch == A_ENT || Config::arch == A_LYNX) {
+        // Enterprise: 79872 T at 4 MHz (Lynx 128K: 119808 T at 6 MHz) = the 48K frame period (19968 us).
         Ports::getFloatBusData = &Ports::getFloatBusDataNone;
         Z80Ops::isByte = false;
         Z80Ops::is48 = false;
@@ -671,6 +683,15 @@ void CPU::reset() {
         Config::timex_video = false;
         Ep::reset();
     }
+#if LYNX_ROM
+    if (Z80Ops::isLynx) {
+        Config::betadisk = false;
+        if (Config::esxdos) Config::esxdos = 0;
+        Config::mb02 = false;
+        Config::timex_video = false;
+        Lynx::reset();
+    }
+#endif
 
     // eLeMeNt ZX: no Beta on its bus (backstop as above). MB-02+ stays: the SetUp's
     // "divSD + MB02+" (e_zxi_001 = 02) is the card over the divSD's 512 KB (2026-11-04;
@@ -947,6 +968,9 @@ IRAM_ATTR void CPU::loop() {
     if (Z80Ops::isNext) { nextFrameLoop(_loop_t0, pbbp, nbp, zifi_pump_due); return; }
     if (__builtin_expect(Z80Ops::isSam, 0)) { samFrameLoop(_loop_t0, pbbp, nbp, zifi_pump_due); return; }
     if (__builtin_expect(Z80Ops::isEnt, 0)) { epFrameLoop(_loop_t0, pbbp, nbp); return; }
+#if LYNX_ROM
+    if (__builtin_expect(Z80Ops::isLynx, 0)) { lynxFrameLoop(_loop_t0, pbbp, nbp); return; }
+#endif
     frameRest<false>(_loop_t0, pbbp, nbp, zifi_pump_due);
 }
 
@@ -1231,6 +1255,47 @@ __attribute__((noinline)) void CPU::epFrameLoop(uint64_t _loop_t0, bool pbbp, in
     CPU::prev_tstates = tstates;
 }
 
+#if LYNX_ROM
+// Camputers Lynx frame: checked execute() while /INT can be taken, unchecked slices to
+// the next 6845 line end or /INT start otherwise. FLASH, as the Enterprise's.
+__attribute__((noinline)) void CPU::lynxFrameLoop(uint64_t _loop_t0, bool pbbp, int nbp) {
+    bool halted = false;
+    while (tstates < statesInFrame) {
+        Lynx::catchUp();
+        if (Lynx::intLine() && Z80::isIFF1()) {
+            Z80::execute();
+            BREAKPOINTS
+            continue;
+        }
+        uint32_t next = Lynx::nextEventT();
+        if (next > statesInFrame) next = statesInFrame;
+        if (next <= tstates) next = tstates + 1;
+        if (!Z80::isHalted()) {
+            stFrame = next;
+            Z80::exec_nocheck();
+        }
+        if (Z80::isHalted() && tstates < next) {
+            if (!halted) { tstates_active = tstates; halted = true; }
+            haltAdvanceTo(next);
+        }
+        BREAKPOINTS
+    }
+    {
+        uint64_t _ef_t0 = time_us_64();
+        VIDEO::EndFrame();
+        endframe_us = (uint32_t)(time_us_64() - _ef_t0);
+    }
+    CPU::tstates_diff += CPU::tstates - CPU::prev_tstates;
+    CPU::tstates_diff = CPU::tstates_diff % WD177XSTEPSTATES;
+    cpu_frame_us += (uint32_t)(time_us_64() - _loop_t0);
+    global_tstates += statesInFrame;
+    tstates_frame = tstates;
+    if (!halted) tstates_active = tstates_frame;
+    tstates -= statesInFrame;
+    CPU::prev_tstates = tstates;
+}
+#endif
+
 NX_OVL_CODE void CPU::nextFrameLoop(uint64_t _loop_t0, bool pbbp, int nbp, uint32_t zifi_pump_due) {
     frameRest<true>(_loop_t0, pbbp, nbp, zifi_pump_due);
 }
@@ -1502,7 +1567,10 @@ static void atmPgTableWriteTrace(uint16_t address, uint8_t value) {
 // A window showing ROM drops the store (ATM-Turbo, eLeMeNt: its ROM blocks live in
 // PSRAM) - unless the divMMC RAM or the Pentagon page-0 RAM is on top of window 0.
 // Out of line: inlined into the three poke paths it cost 532 B of RAM (2026-11-03).
-static IRAM_ATTR __attribute__((noinline)) bool romWindowDrops(uint16_t address) {
+static IRAM_ATTR __attribute__((noinline)) bool romWindowDrops(uint16_t address, uint8_t value) {
+#if LYNX_ROM   // a window whose stores go elsewhere than its page
+    if (Z80Ops::isLynx) return Lynx::memWrite(address, value);
+#endif
     return address >= 0x4000 || !(MemESP::divmmc_mapped || MemESP::page0ram);
 }
 
@@ -1560,7 +1628,7 @@ static inline void gsDmaPoke8(uint16_t address, uint8_t value) {
 #if ELEMENT_ZX   // bit 0x20: set by the eLeMeNt only (Element.cpp GM_ELM)
         if ((g_atm_ro & 0x20) && Elm::wrKind[address >> 8] && Elm::memWrite(address, value)) return;  // eLeMeNt windows
 #endif
-        if (((g_atm_ro >> (address >> 14)) & 1) && romWindowDrops(address)) return;
+        if (((g_atm_ro >> (address >> 14)) & 1) && romWindowDrops(address, value)) return;
     }
     // TS-Conf write-side hooks: the FMAddr window (CRAM/SFILE/register file —
     // does NOT replace the normal store, the hardware writes RAM and the FPGA
@@ -1829,7 +1897,7 @@ static IRAM_ATTR __attribute__((noinline)) void poke8_cold(uint16_t address, uin
 #if ELEMENT_ZX
         if ((g_atm_ro & 0x20) && Elm::wrKind[address >> 8] && Elm::memWrite(address, value)) return;
 #endif
-        if (((g_atm_ro >> (address >> 14)) & 1) && romWindowDrops(address)) return;
+        if (((g_atm_ro >> (address >> 14)) & 1) && romWindowDrops(address, value)) return;
     }
     tsPoke8Store(address, value);
 }
@@ -2229,6 +2297,9 @@ IRAM_ATTR bool Z80Ops::isActiveINT(void) {
     // SAM Coupe: frame window OR the line window (STATUS bits 3 / 0); flash.
     if (__builtin_expect(Z80Ops::isSam, 0)) return Sam::intLine();
     if (__builtin_expect(Z80Ops::isEnt, 0)) return Ep::intLine();
+#if LYNX_ROM
+    if (__builtin_expect(Z80Ops::isLynx, 0)) return Lynx::intLine();
+#endif
     // Adding latetiming shifts the check 1T later for Late mode.
     // At end of frame (tstates=statesInFrame-1), tmp wraps to 0, firing
     // the Late INT via straddle — this is the correct hardware behaviour.

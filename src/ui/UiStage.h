@@ -200,6 +200,9 @@ const char* romsetName(int32_t composite);
     X(SET_KJ_NUMPAD,       AC_PURE,   0,                     get_kjNumpad,   put_kjNumpad,   nullptr,        -1)          \
     X(SET_SECOND_JOY,      AC_PURE,   0,                     get_secondJoy,  put_secondJoy,  nullptr,        -1)          \
     X(SET_KEMPSTON_PORT,   AC_PURE,   0,                     get_kempPort,   put_kempPort,   nullptr,        -1)          \
+    X(SET_LYNX_JOY,        AC_PURE,   0,                     get_lxJoy,      put_lxJoy,      nullptr,        -1)          \
+    X(SET_LYNX_CASBLANK,   AC_PURE,   0,                     get_lxCasBlank, put_lxCasBlank, nullptr,        -1)          \
+    X(SET_LYNX_CRT,        AC_PURE,   0,                     get_lxCrt,      put_lxCrt,      nullptr,        -1)          \
     /* ── Machine ─────────────────────────────────────────────────────────────── */      \
     /* SET_MACHINE is applied LAST in the commit, through MachineSwitch::commit — the   */ \
     /* same cascade the classic menu runs. Its put() only records the choice; nothing   */ \

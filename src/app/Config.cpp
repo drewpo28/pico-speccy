@@ -17,6 +17,8 @@
 #include "speccy/machines/Atm.h"
 #include "speccy/machines/Sam/Sam.h"
 #include "speccy/machines/Enterprise/Ep.h"
+#include "speccy/machines/Lynx/Lynx.h"
+#include "speccy/machines/Lynx/LynxFdc.h"
 #include "speccy/machines/If2.h"
 #include "speccy/roms/atm/atm_banks.h"   // ATM page tables — this TU only (see requestMachine)
 #include "speccy/roms/kay/kay_banks.h"
@@ -61,6 +63,7 @@ RomsetIdx Config::romSetTsconf = R_TSCONF;
 RomsetIdx Config::romSetAtm = R_ATM2;
 RomsetIdx Config::romSetSam = R_SAM512;
 RomsetIdx Config::romSetEp = R_EP128;
+RomsetIdx Config::romSetLynx = R_LYNX48;
 ArchIdx   Config::pref_arch = A_LAST;
 RomsetIdx Config::pref_romSet_48 = R_LAST;
 RomsetIdx Config::pref_romSet_128 = R_LAST;
@@ -232,6 +235,12 @@ bool     Config::samKeepTmp = false;
 bool     Config::epWP[2] = { false, false };
 string   Config::epDiskFile[2] = { "", "" };
 bool     Config::epKeepTmp = false;
+bool     Config::lxWP[2] = { false, false };
+string   Config::lxDiskFile[2] = { "", "" };
+bool     Config::lxKeepTmp = false;
+uint8_t  Config::lxJoy = 0;
+bool     Config::lxCasBlank = true;
+bool     Config::lxCrt = false;
 bool     Config::p3_speedlock = true;
 bool     Config::p3_fastdisk = false;
 bool     Config::zcontroller = true;
@@ -497,11 +506,19 @@ void Config::requestMachine(ArchIdx newArch, RomsetIdx newRomSet)
         OSD::bootNotice("eLeMeNt ZX needs QSPI PSRAM - using Pentagon");
         newArch = A_PENT; newRomSet = R_NONE;
     }
+    if (newArch == A_LYNX && !LYNX_ROM) {
+        OSD::bootNotice("Camputers Lynx: not in this firmware - using Pentagon");
+        newArch = A_PENT; newRomSet = R_NONE;
+    }
     // The memory fitted decides the page strip, so the slot must hold the new pick
     // before the boundary below compares (and before setup() re-reads it).
     if (newArch == A_ENT) {
         if (!isEpRomset(newRomSet)) newRomSet = isEpRomset(romSetEp) ? romSetEp : R_EP128;
         romSetEp = newRomSet;
+    }
+    if (newArch == A_LYNX) {
+        if (!isLynxRomset(newRomSet)) newRomSet = isLynxRomset(romSetLynx) ? romSetLynx : R_LYNX48;
+        romSetLynx = newRomSet;
     }
     if (newArch == A_SAM) {
         if (!isSamRomset(newRomSet)) newRomSet = isSamRomset(romSetSam) ? romSetSam : R_SAM512;
@@ -1025,6 +1042,14 @@ void Config::requestMachine(ArchIdx newArch, RomsetIdx newRomSet)
         Sam::bindRoms();             // ROM 3.0 (two 16K halves, .psramroms)
         break;
     }
+#if LYNX_ROM
+    case A_LYNX: {
+        romSet = newRomSet;          // normalised above
+        romSetLynx = romSet;
+        Lynx::bindRoms();
+        break;
+    }
+#endif
     case A_ENT: {
         romSet = newRomSet;          // normalised above
         romSetEp = romSet;
@@ -1369,6 +1394,17 @@ void Config::loadDiskMounts() {
                         EpFdc::mount(i, fn))
                         EpFdc::setWriteProtect(i, epWP[i]);
                 }
+#if LYNX_ROM
+                snprintf(prefix, sizeof(prefix), "lxd%u.file=", (unsigned)i);
+                const size_t llen = strlen(prefix);
+                if (s.length() >= llen && s.compare(0, llen, prefix) == 0) {
+                    std::string fn = s.substr(llen);
+                    lxDiskFile[i] = fn;
+                    if (!fn.empty() && Config::arch == A_LYNX && FileUtils::waitVolumeReady(fn) &&
+                        LynxFdc::mount(i, fn))
+                        LynxFdc::setWriteProtect(i, lxWP[i]);
+                }
+#endif
             }
             s.clear();
         } else {
@@ -1589,6 +1625,7 @@ void Config::load() {
         nvs_get_romset("romSetAtm", romSetAtm, sts);
         nvs_get_romset("romSetSam", romSetSam, sts);
         nvs_get_romset("romSetEp", romSetEp, sts);
+        nvs_get_romset("romSetLynx", romSetLynx, sts);
         nvs_get_arch("pref_arch", pref_arch, sts);
         pref_arch = archCanon(pref_arch);
         nvs_get_romset("pref_romSet_48", pref_romSet_48, sts);
@@ -1744,6 +1781,9 @@ void Config::load() {
         nvs_get_u8("joy2cursor", Config::joy2cursor, sts);
         nvs_get_u8("secondJoy", Config::secondJoy, sts);
         nvs_get_u8("kempstonPort", Config::kempstonPort, sts);
+        nvs_get_u8("lxJoy", Config::lxJoy, sts);
+        nvs_get_b("lxCasBlank", Config::lxCasBlank, sts);
+        nvs_get_b("lxCrt", Config::lxCrt, sts);
         nvs_get_u8("ayConfig", Config::ayConfig, sts);
         nvs_get_u8("turbosound", Config::turbosound, sts);
         nvs_get_u8("tsfm", Config::tsfm, sts);
@@ -1867,6 +1907,10 @@ void Config::load() {
             nvs_get_b(k, epWP[i], sts);
             snprintf(k, sizeof(k), "epd%d.file", i);
             nvs_get_str(k, epDiskFile[i], sts);
+            snprintf(k, sizeof(k), "lxd%d.wp", i);
+            nvs_get_b(k, lxWP[i], sts);
+            snprintf(k, sizeof(k), "lxd%d.file", i);
+            nvs_get_str(k, lxDiskFile[i], sts);
         }
         nvs_get_b("p3_speedlock", p3_speedlock, sts);
         nvs_get_b("p3_fastdisk", p3_fastdisk, sts);
@@ -2221,6 +2265,7 @@ void Config::writeKeys(NvsWriter& buf) {
     nvs_set_str(buf,"romSetAtm",romsetToStr(romSetAtm));
     nvs_set_str(buf,"romSetSam",romsetToStr(romSetSam));
     nvs_set_str(buf,"romSetEp",romsetToStr(romSetEp));
+    nvs_set_str(buf,"romSetLynx",romsetToStr(romSetLynx));
     nvs_set_str(buf,"pref_arch",archToStr(pref_arch));
     nvs_set_str(buf,"pref_romSet_48",romsetToStr(pref_romSet_48));
     nvs_set_str(buf,"pref_romSet_128",romsetToStr(pref_romSet_128));
@@ -2327,6 +2372,9 @@ void Config::writeKeys(NvsWriter& buf) {
     nvs_set_u8(buf,"joy2cursor",Config::joy2cursor);
     nvs_set_u8(buf,"secondJoy",Config::secondJoy);
     nvs_set_u8(buf,"kempstonPort",Config::kempstonPort);
+    nvs_set_u8(buf,"lxJoy",Config::lxJoy);
+    nvs_set_str(buf,"lxCasBlank", Config::lxCasBlank ? "true" : "false");
+    nvs_set_str(buf,"lxCrt", Config::lxCrt ? "true" : "false");
     nvs_set_str(buf,"frame_skip", Config::frame_skip ? "true" : "false");
     nvs_set_str(buf,"kbdJoy", kbdJoy ? "true" : "false");
     nvs_set_str(buf,"betadisk", betadisk ? "true" : "false");
@@ -2379,6 +2427,8 @@ void Config::writeKeys(NvsWriter& buf) {
         nvs_set_str(buf, k, samWP[i] ? "true" : "false");
         snprintf(k, sizeof(k), "epd%d.wp", i);
         nvs_set_str(buf, k, epWP[i] ? "true" : "false");
+        snprintf(k, sizeof(k), "lxd%d.wp", i);
+        nvs_set_str(buf, k, lxWP[i] ? "true" : "false");
     }
     nvs_set_str(buf,"p3_speedlock", p3_speedlock ? "true" : "false");
     nvs_set_str(buf,"p3_fastdisk", p3_fastdisk ? "true" : "false");
@@ -2459,6 +2509,13 @@ void Config::writeKeys(NvsWriter& buf) {
                     epDiskFile[i] = EpFdc::fname(i);
                 if (epKeepTmp) nvs_set_str(buf, ("epd" + to_string(i) + ".file").c_str(), epDiskFile[i].c_str());
                 else persistFile("epd" + to_string(i) + ".file", epDiskFile[i]);
+                // Camputers Lynx drives, the same rules (LynxTape::launchDisk sets lxKeepTmp).
+#if LYNX_ROM
+                if (Config::arch == A_LYNX)
+                    lxDiskFile[i] = LynxFdc::fname(i);
+#endif
+                if (lxKeepTmp) nvs_set_str(buf, ("lxd" + to_string(i) + ".file").c_str(), lxDiskFile[i].c_str());
+                else persistFile("lxd" + to_string(i) + ".file", lxDiskFile[i]);
             }
         }
     }
@@ -2740,7 +2797,7 @@ bool Config::hwKeysChanged() {
 // is everything that is only read at boot: those go through storage.nvs + reboot.
 static const char* const kSnapArchKeys[] = {
     "arch", "romSet", "romSet48", "romSet128", "romSetPent", "romSetP512", "romSetP1M",
-    "romSetScorp", "romSetProfi", "romSetAtm", "romSetSam", "romSetEp", "romSetTsconf",
+    "romSetScorp", "romSetProfi", "romSetAtm", "romSetSam", "romSetEp", "romSetLynx", "romSetTsconf",
 };
 static const char* const kSnapRebootKeys[] = {
     "AY48", "SAA1099", "ayConfig", "turbosound", "tsfm", "covox", "soundrive",

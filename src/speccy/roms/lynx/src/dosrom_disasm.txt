@@ -1,0 +1,4954 @@
+; ============================================================
+; Z80 Disassembly of dosrom.bin
+; ============================================================
+; ORG: 0xE000
+; Length: 8192 bytes (0x2000)
+
+E000: 7F               LD A, A
+E001: CD BA 43         CALL 0x43BA
+E004: 3E FF            LD A, 0xFF
+E006: 32 00 3F         LD (0x3F00), A
+E009: 21 EA FA         LD HL, 0xFAEA
+E00C: 22 EC 61         LD (0x61EC), HL
+E00F: 21 3C E0         LD HL, 0xE03C
+E012: 11 A2 F5         LD DE, 0xF5A2
+E015: 01 36 09         LD BC, 0x0936
+E018: ED B0            LDIR
+E01A: 3A 1F 00         LD A, (0x001F)
+E01D: 5F               LD E, A
+E01E: E6 C0            AND 0xC0
+E020: 7B               LD A, E
+E021: 20 0B            JR NZ, 0xE02E
+E023: 21 72 E9         LD HL, 0xE972
+E026: 11 B8 FE         LD DE, 0xFEB8
+E029: 01 14 00         LD BC, 0x0014
+E02C: ED B0            LDIR
+E02E: E6 30            AND 0x30
+E030: 47               LD B, A
+E031: CD FA FF         CALL 0xFFFA
+E034: 3E 10            LD A, 0x10
+E036: 21 A2 F5         LD HL, 0xF5A2
+E039: C3 E8 FF         JP 0xFFE8
+E03C: 2A EE 61         LD HL, (0x61EE)
+E03F: 23               INC HL
+E040: 23               INC HL
+E041: 25               DEC H
+E042: 11 1E F4         LD DE, 0xF41E
+E045: 01 00 01         LD BC, 0x0100
+E048: ED B0            LDIR
+E04A: 44               LD B, H
+E04B: 4D               LD C, L
+E04C: 62               LD H, D
+E04D: 6B               LD L, E
+E04E: 2B               DEC HL
+E04F: 2B               DEC HL
+E050: 22 EE 61         LD (0x61EE), HL
+E053: 21 00 00         LD HL, 0x0000
+E056: 39               ADD HL, SP
+E057: B7               OR A
+E058: ED 42            SBC HL, BC
+E05A: 30 06            JR NC, 0xE062
+E05C: 24               INC H
+E05D: 20 03            JR NZ, 0xE062
+E05F: 25               DEC H
+E060: 19               ADD HL, DE
+E061: F9               LD SP, HL
+E062: 21 D1 F5         LD HL, 0xF5D1
+E065: CD 13 FD         CALL 0xFD13
+E068: C3 F1 F9         JP 0xF9F1
+E06B: 0D               DEC C
+E06C: 4C               LD C, H
+E06D: 79               LD A, C
+E06E: 6E               LD L, (HL)
+E06F: 78               LD A, B
+E070: 20 44            JR NZ, 0xE0B6
+E072: 4F               LD C, A
+E073: 53               LD D, E
+E074: 20 20            JR NZ, 0xE096
+E076: 56               LD D, (HL)
+E077: 65               LD H, L
+E078: 72               LD (HL), D
+E079: 73               LD (HL), E
+E07A: 2E 20            LD L, 0x20
+E07C: 31 2E 30         LD SP, 0x302E
+E07F: 20 20            JR NZ, 0xE0A1
+E081: 20 20            JR NZ, 0xE0A3
+E083: 20 20            JR NZ, 0xE0A5
+E085: 20 20            JR NZ, 0xE0A7
+E087: 48               LD C, B
+E088: 49               LD C, C
+E089: 4D               LD C, L
+E08A: 45               LD B, L
+E08B: 4D               LD C, L
+E08C: 3D               DEC A
+E08D: 26 0B            LD H, 0x0B
+E08F: 0D               DEC C
+E090: 0D               DEC C
+E091: 00               NOP
+E092: 01 80 00         LD BC, 0x0080
+E095: ED 40            IN B, (C)
+E097: CB 70            BIT 6, B
+E099: C9               RET
+E09A: CD 54 FC         CALL 0xFC54
+E09D: CD AC FE         CALL 0xFEAC
+E0A0: 22 C3 50         LD (0x50C3), HL
+E0A3: FD CD 39 FC      CALL 0xFC39
+E0A7: CD AC FE         CALL 0xFEAC
+E0AA: 21 C3 50         LD HL, 0x50C3
+E0AD: FD CD 39 FC      CALL 0xFC39
+E0B1: CD AC FE         CALL 0xFEAC
+E0B4: 23               INC HL
+E0B5: C3 50 FD         JP 0xFD50
+E0B8: CD 39 FC         CALL 0xFC39
+E0BB: CD 68 FC         CALL 0xFC68
+E0BE: 7D               LD A, L
+E0BF: E6 07            AND 0x07
+E0C1: 47               LD B, A
+E0C2: 0E 01            LD C, 0x01
+E0C4: CD AC FE         CALL 0xFEAC
+E0C7: 0A               LD A, (BC)
+E0C8: CD 50 FD         CALL 0xFD50
+E0CB: C3 78 FC         JP 0xFC78
+E0CE: CD 39 FC         CALL 0xFC39
+E0D1: CD 68 FC         CALL 0xFC68
+E0D4: 06 03            LD B, 0x03
+E0D6: CD 4C FD         CALL 0xFD4C
+E0D9: C3 78 FC         JP 0xFC78
+E0DC: CD 39 FC         CALL 0xFC39
+E0DF: CD 68 FC         CALL 0xFC68
+E0E2: CD 78 FC         CALL 0xFC78
+E0E5: 2A 1F 62         LD HL, (0x621F)
+E0E8: 23               INC HL
+E0E9: 01 58 1B         LD BC, 0x1B58
+E0EC: CD 02 FD         CALL 0xFD02
+E0EF: DA 59 FD         JP C, 0xFD59
+E0F2: E5               PUSH HL
+E0F3: 1A               LD A, (DE)
+E0F4: 3C               INC A
+E0F5: 12               LD (DE), A
+E0F6: 6F               LD L, A
+E0F7: 26 00            LD H, 0x00
+E0F9: 19               ADD HL, DE
+E0FA: 36 2E            LD (HL), 0x2E
+E0FC: D5               PUSH DE
+E0FD: CD AC FE         CALL 0xFEAC
+E100: 01 CD C5         LD BC, 0xC5CD
+E103: FE FE            CP 0xFE
+E105: 90               SUB B
+E106: 28 06            JR Z, 0xE10E
+E108: 07               RLCA
+E109: 38 20            JR C, 0xE12B
+E10B: CD 78 FC         CALL 0xFC78
+E10E: 21 B6 F6         LD HL, 0xF6B6
+E111: CD 13 FD         CALL 0xFD13
+E114: 21 CA F6         LD HL, 0xF6CA
+E117: CD 13 FD         CALL 0xFD13
+E11A: CD BB 62         CALL 0x62BB
+E11D: 11 00 60         LD DE, 0x6000
+E120: D7               RST 0x10
+E121: E6 DF            AND 0xDF
+E123: FE 4E            CP 0x4E
+E125: 28 26            JR Z, 0xE14D
+E127: FE 59            CP 0x59
+E129: 20 E9            JR NZ, 0xE114
+E12B: D1               POP DE
+E12C: E1               POP HL
+E12D: 36 01            LD (HL), 0x01
+E12F: 23               INC HL
+E130: 36 00            LD (HL), 0x00
+E132: 2B               DEC HL
+E133: 1A               LD A, (DE)
+E134: 3D               DEC A
+E135: 12               LD (DE), A
+E136: CD 68 FC         CALL 0xFC68
+E139: EB               EX DE, HL
+E13A: 06 01            LD B, 0x01
+E13C: CD 4C FD         CALL 0xFD4C
+E13F: 11 00 00         LD DE, 0x0000
+E142: 06 80            LD B, 0x80
+E144: CD 4C FD         CALL 0xFD4C
+E147: CD 9A F7         CALL 0xF79A
+E14A: C3 78 FC         JP 0xFC78
+E14D: D1               POP DE
+E14E: E1               POP HL
+E14F: C9               RET
+E150: 44               LD B, H
+E151: 69               LD L, C
+E152: 73               LD (HL), E
+E153: 6B               LD L, E
+E154: 20 63            JR NZ, 0xE1B9
+E156: 6F               LD L, A
+E157: 6E               LD L, (HL)
+E158: 74               LD (HL), H
+E159: 61               LD H, C
+E15A: 69               LD L, C
+E15B: 6E               LD L, (HL)
+E15C: 73               LD (HL), E
+E15D: 20 64            JR NZ, 0xE1C3
+E15F: 61               LD H, C
+E160: 74               LD (HL), H
+E161: 61               LD H, C
+E162: 0D               DEC C
+E163: 00               NOP
+E164: 4F               LD C, A
+E165: 4B               LD C, E
+E166: 20 74            JR NZ, 0xE1DC
+E168: 6F               LD L, A
+E169: 20 66            JR NZ, 0xE1D1
+E16B: 6F               LD L, A
+E16C: 72               LD (HL), D
+E16D: 6D               LD L, L
+E16E: 61               LD H, C
+E16F: 74               LD (HL), H
+E170: 20 28            JR NZ, 0xE19A
+E172: 59               LD E, C
+E173: 2F               CPL
+E174: 4E               LD C, (HL)
+E175: 29               ADD HL, HL
+E176: 3F               CCF
+E177: 20 00            JR NZ, 0xE179
+E179: CD 39 FC         CALL 0xFC39
+E17C: CD 68 FC         CALL 0xFC68
+E17F: 21 5A F7         LD HL, 0xF75A
+E182: CD 13 FD         CALL 0xFD13
+E185: 11 00 00         LD DE, 0x0000
+E188: 18 02            JR 0xE18C
+E18A: 1E 80            LD E, 0x80
+E18C: CD F8 F5         CALL 0xF5F8
+E18F: CA 78 FC         JP Z, 0xFC78
+E192: D5               PUSH DE
+E193: 06 02            LD B, 0x02
+E195: 4B               LD C, E
+E196: 11 00 00         LD DE, 0x0000
+E199: CD AC FE         CALL 0xFEAC
+E19C: 0B               DEC BC
+E19D: CD C5 FE         CALL 0xFEC5
+E1A0: D1               POP DE
+E1A1: 20 1F            JR NZ, 0xE1C2
+E1A3: 7B               LD A, E
+E1A4: FE 80            CP 0x80
+E1A6: 21 62 F7         LD HL, 0xF762
+E1A9: CC 13 FD         CALL Z, 0xFD13
+E1AC: 78               LD A, B
+E1AD: B7               OR A
+E1AE: 28 0F            JR Z, 0xE1BF
+E1B0: 21 6A F7         LD HL, 0xF76A
+E1B3: CD 13 FD         CALL 0xFD13
+E1B6: 14               INC D
+E1B7: 6B               LD L, E
+E1B8: 26 00            LD H, 0x00
+E1BA: D5               PUSH DE
+E1BB: CD F9 FC         CALL 0xFCF9
+E1BE: D1               POP DE
+E1BF: 1C               INC E
+E1C0: 18 CA            JR 0xE18C
+E1C2: FE B7            CP 0xB7
+E1C4: C2 66 FD         JP NZ, 0xFD66
+E1C7: CB 13            RL E
+E1C9: 30 BF            JR NC, 0xE18A
+E1CB: 7A               LD A, D
+E1CC: B7               OR A
+E1CD: C2 78 FC         JP NZ, 0xFC78
+E1D0: 06 81            LD B, 0x81
+E1D2: CD 4C FD         CALL 0xFD4C
+E1D5: 21 77 F7         LD HL, 0xF777
+E1D8: CD 13 FD         CALL 0xFD13
+E1DB: 78               LD A, B
+E1DC: 21 90 F7         LD HL, 0xF790
+E1DF: B7               OR A
+E1E0: 28 09            JR Z, 0xE1EB
+E1E2: 21 83 F7         LD HL, 0xF783
+E1E5: 07               RLCA
+E1E6: 30 03            JR NC, 0xE1EB
+E1E8: 21 94 F7         LD HL, 0xF794
+E1EB: CD 13 FD         CALL 0xFD13
+E1EE: CD 9A F7         CALL 0xF79A
+E1F1: C3 78 FC         JP 0xFC78
+E1F4: 13               INC DE
+E1F5: 53               LD D, E
+E1F6: 69               LD L, C
+E1F7: 64               LD H, H
+E1F8: 65               LD H, L
+E1F9: 20 31            JR NZ, 0xE22C
+E1FB: 00               NOP
+E1FC: 13               INC DE
+E1FD: 53               LD D, E
+E1FE: 69               LD L, C
+E1FF: 64               LD H, H
+E200: 65               LD H, L
+E201: 20 32            JR NZ, 0xE235
+E203: 00               NOP
+E204: 13               INC DE
+E205: 42               LD B, D
+E206: 61               LD H, C
+E207: 64               LD H, H
+E208: 20 74            JR NZ, 0xE27E
+E20A: 72               LD (HL), D
+E20B: 61               LD H, C
+E20C: 63               LD H, E
+E20D: 6B               LD L, E
+E20E: 3A 20 00         LD A, (0x0020)
+E211: 13               INC DE
+E212: 44               LD B, H
+E213: 69               LD L, C
+E214: 72               LD (HL), D
+E215: 65               LD H, L
+E216: 63               LD H, E
+E217: 74               LD (HL), H
+E218: 6F               LD L, A
+E219: 72               LD (HL), D
+E21A: 79               LD A, C
+E21B: 20 00            JR NZ, 0xE21D
+E21D: 77               LD (HL), A
+E21E: 61               LD H, C
+E21F: 73               LD (HL), E
+E220: 20 62            JR NZ, 0xE284
+E222: 61               LD H, C
+E223: 64               LD H, H
+E224: 2C               INC L
+E225: 20 6E            JR NZ, 0xE295
+E227: 6F               LD L, A
+E228: 77               LD (HL), A
+E229: 20 4F            JR NZ, 0xE27A
+E22B: 4B               LD C, E
+E22C: 0D               DEC C
+E22D: 00               NOP
+E22E: 20 62            JR NZ, 0xE292
+E230: 61               LD H, C
+E231: 64               LD H, H
+E232: 0D               DEC C
+E233: 00               NOP
+E234: CD D2 F7         CALL 0xF7D2
+E237: B7               OR A
+E238: ED 52            SBC HL, DE
+E23A: E5               PUSH HL
+E23B: EB               EX DE, HL
+E23C: CD F9 FC         CALL 0xFCF9
+E23F: 21 B5 F7         LD HL, 0xF7B5
+E242: CD 13 FD         CALL 0xFD13
+E245: E1               POP HL
+E246: CD F9 FC         CALL 0xFCF9
+E249: 21 C4 F7         LD HL, 0xF7C4
+E24C: C3 13 FD         JP 0xFD13
+E24F: 20 62            JR NZ, 0xE2B3
+E251: 6C               LD L, H
+E252: 6F               LD L, A
+E253: 63               LD H, E
+E254: 6B               LD L, E
+E255: 73               LD (HL), E
+E256: 20 75            JR NZ, 0xE2CD
+E258: 73               LD (HL), E
+E259: 65               LD H, L
+E25A: 64               LD H, H
+E25B: 2C               INC L
+E25C: 20 00            JR NZ, 0xE25E
+E25E: 20 62            JR NZ, 0xE2C2
+E260: 6C               LD L, H
+E261: 6F               LD L, A
+E262: 63               LD H, E
+E263: 6B               LD L, E
+E264: 73               LD (HL), E
+E265: 20 66            JR NZ, 0xE2CD
+E267: 72               LD (HL), D
+E268: 65               LD H, L
+E269: 65               LD H, L
+E26A: 0D               DEC C
+E26B: 00               NOP
+E26C: 11 66 F5         LD DE, 0xF566
+E26F: CD AC FE         CALL 0xFEAC
+E272: 09               ADD HL, BC
+E273: CD 50 FD         CALL 0xFD50
+E276: EB               EX DE, HL
+E277: CD E9 F7         CALL 0xF7E9
+E27A: D5               PUSH DE
+E27B: 23               INC HL
+E27C: 23               INC HL
+E27D: CD E9 F7         CALL 0xF7E9
+E280: EB               EX DE, HL
+E281: D1               POP DE
+E282: C9               RET
+E283: 7E               LD A, (HL)
+E284: 23               INC HL
+E285: 5E               LD E, (HL)
+E286: 23               INC HL
+E287: 56               LD D, (HL)
+E288: B7               OR A
+E289: C8               RET Z
+E28A: 13               INC DE
+E28B: C9               RET
+E28C: 2A FC 61         LD HL, (0x61FC)
+E28F: 18 03            JR 0xE294
+E291: 2A FA 61         LD HL, (0x61FA)
+E294: E5               PUSH HL
+E295: CD 39 FC         CALL 0xFC39
+E298: E3               EX (SP), HL
+E299: CD 68 FC         CALL 0xFC68
+E29C: CD C4 FC         CALL 0xFCC4
+E29F: DA 62 FD         JP C, 0xFD62
+E2A2: FE 42            CP 0x42
+E2A4: C2 62 FD         JP NZ, 0xFD62
+E2A7: ED 4B B8 F5      LD BC, (0xF5B8)
+E2AB: CD 02 FD         CALL 0xFD02
+E2AE: DA 59 FD         JP C, 0xFD59
+E2B1: EB               EX DE, HL
+E2B2: CD E3 FC         CALL 0xFCE3
+E2B5: CD 78 FC         CALL 0xFC78
+E2B8: EB               EX DE, HL
+E2B9: 09               ADD HL, BC
+E2BA: 2B               DEC HL
+E2BB: 22 FC 61         LD (0x61FC), HL
+E2BE: E1               POP HL
+E2BF: 7C               LD A, H
+E2C0: B5               OR L
+E2C1: 28 0D            JR Z, 0xE2D0
+E2C3: CD C4 34         CALL 0x34C4
+E2C6: CD 1F 2B         CALL 0x2B1F
+E2C9: C2 56 FD         JP NZ, 0xFD56
+E2CC: DD E5            PUSH IX
+E2CE: 18 0C            JR 0xE2DC
+E2D0: ED 5B BC F5      LD DE, (0xF5BC)
+E2D4: 7A               LD A, D
+E2D5: B3               OR E
+E2D6: C8               RET Z
+E2D7: 2A FC 61         LD HL, (0x61FC)
+E2DA: 19               ADD HL, DE
+E2DB: E5               PUSH HL
+E2DC: CD 6E 1F         CALL 0x1F6E
+E2DF: DD E1            POP IX
+E2E1: C3 C5 24         JP 0x24C5
+E2E4: CD 39 FC         CALL 0xFC39
+E2E7: D5               PUSH DE
+E2E8: 7C               LD A, H
+E2E9: B5               OR L
+E2EA: 28 13            JR Z, 0xE2FF
+E2EC: CD C4 34         CALL 0x34C4
+E2EF: CD 1F 2B         CALL 0x2B1F
+E2F2: C2 56 FD         JP NZ, 0xFD56
+E2F5: DD E5            PUSH IX
+E2F7: E1               POP HL
+E2F8: B7               OR A
+E2F9: ED 5B FC 61      LD DE, (0x61FC)
+E2FD: ED 52            SBC HL, DE
+E2FF: E5               PUSH HL
+E300: DD E1            POP IX
+E302: D1               POP DE
+E303: CD 70 FC         CALL 0xFC70
+E306: 2A FC 61         LD HL, (0x61FC)
+E309: ED 5B FA 61      LD DE, (0x61FA)
+E30D: AF               XOR A
+E30E: ED 52            SBC HL, DE
+E310: 23               INC HL
+E311: 44               LD B, H
+E312: 4D               LD C, L
+E313: 3E 42            LD A, 0x42
+E315: C3 C4 F8         JP 0xF8C4
+E318: CD 39 FC         CALL 0xFC39
+E31B: CD 68 FC         CALL 0xFC68
+E31E: CD C4 FC         CALL 0xFCC4
+E321: DA 62 FD         JP C, 0xFD62
+E324: FE 4D            CP 0x4D
+E326: C2 62 FD         JP NZ, 0xFD62
+E329: 7C               LD A, H
+E32A: B5               OR L
+E32B: 20 03            JR NZ, 0xE330
+E32D: 2A BA F5         LD HL, (0xF5BA)
+E330: EB               EX DE, HL
+E331: C5               PUSH BC
+E332: ED 4B B8 F5      LD BC, (0xF5B8)
+E336: CD E3 FC         CALL 0xFCE3
+E339: CD 78 FC         CALL 0xFC78
+E33C: E1               POP HL
+E33D: 7C               LD A, H
+E33E: B5               OR L
+E33F: 20 06            JR NZ, 0xE347
+E341: 2A BC F5         LD HL, (0xF5BC)
+E344: 7C               LD A, H
+E345: B5               OR L
+E346: C8               RET Z
+E347: E9               JP (HL)
+E348: CD 39 FC         CALL 0xFC39
+E34B: EB               EX DE, HL
+E34C: E5               PUSH HL
+E34D: 60               LD H, B
+E34E: 69               LD L, C
+E34F: B7               OR A
+E350: ED 52            SBC HL, DE
+E352: 44               LD B, H
+E353: 4D               LD C, L
+E354: E1               POP HL
+E355: D8               RET C
+E356: 03               INC BC
+E357: EB               EX DE, HL
+E358: CD 70 FC         CALL 0xFC70
+E35B: EB               EX DE, HL
+E35C: 3E 4D            LD A, 0x4D
+E35E: 32 77 F5         LD (0xF577), A
+E361: ED 43 78 F5      LD (0xF578), BC
+E365: ED 53 7A F5      LD (0xF57A), DE
+E369: DD 22 7C F5      LD (0xF57C), IX
+E36D: CD 84 FC         CALL 0xFC84
+E370: C3 78 FC         JP 0xFC78
+E373: CD 39 FC         CALL 0xFC39
+E376: CD AC FE         CALL 0xFEAC
+E379: 20 C3            JR NZ, 0xE33E
+E37B: 50               LD D, B
+E37C: FD CD 39 FC      CALL 0xFC39
+E380: D5               PUSH DE
+E381: CD 68 FC         CALL 0xFC68
+E384: CD 9A F7         CALL 0xF79A
+E387: CD 78 FC         CALL 0xFC78
+E38A: D1               POP DE
+E38B: 1A               LD A, (DE)
+E38C: 3C               INC A
+E38D: 12               LD (DE), A
+E38E: 6F               LD L, A
+E38F: 26 00            LD H, 0x00
+E391: 19               ADD HL, DE
+E392: 36 2E            LD (HL), 0x2E
+E394: CD 68 FC         CALL 0xFC68
+E397: 11 26 F5         LD DE, 0xF526
+E39A: CD AC FE         CALL 0xFEAC
+E39D: 09               ADD HL, BC
+E39E: CD 50 FD         CALL 0xFD50
+E3A1: 21 04 00         LD HL, 0x0004
+E3A4: 19               ADD HL, DE
+E3A5: 7E               LD A, (HL)
+E3A6: 23               INC HL
+E3A7: 66               LD H, (HL)
+E3A8: 6F               LD L, A
+E3A9: CD F8 F5         CALL 0xF5F8
+E3AC: 28 29            JR Z, 0xE3D7
+E3AE: CB 78            BIT 7, B
+E3B0: 28 F7            JR Z, 0xE3A9
+E3B2: 01 20 00         LD BC, 0x0020
+E3B5: B7               OR A
+E3B6: ED 42            SBC HL, BC
+E3B8: 38 1D            JR C, 0xE3D7
+E3BA: CD E3 FC         CALL 0xFCE3
+E3BD: E5               PUSH HL
+E3BE: D5               PUSH DE
+E3BF: 21 1C 00         LD HL, 0x001C
+E3C2: 19               ADD HL, DE
+E3C3: EB               EX DE, HL
+E3C4: AF               XOR A
+E3C5: BE               CP (HL)
+E3C6: 28 0B            JR Z, 0xE3D3
+E3C8: CB 7E            BIT 7, (HL)
+E3CA: 20 07            JR NZ, 0xE3D3
+E3CC: 12               LD (DE), A
+E3CD: CD 13 FD         CALL 0xFD13
+E3D0: 3E 0D            LD A, 0x0D
+E3D2: CF               RST 0x08
+E3D3: D1               POP DE
+E3D4: E1               POP HL
+E3D5: 18 D2            JR 0xE3A9
+E3D7: C3 78 FC         JP 0xFC78
+E3DA: CD 39 FC         CALL 0xFC39
+E3DD: CD 68 FC         CALL 0xFC68
+E3E0: CD D2 F7         CALL 0xF7D2
+E3E3: 3E 30            LD A, 0x30
+E3E5: 80               ADD A, B
+E3E6: 32 A8 F9         LD (0xF9A8), A
+E3E9: E5               PUSH HL
+E3EA: CD C4 FC         CALL 0xFCC4
+E3ED: F5               PUSH AF
+E3EE: CD 78 FC         CALL 0xFC78
+E3F1: F1               POP AF
+E3F2: 30 02            JR NC, 0xE3F6
+E3F4: 3E 3F            LD A, 0x3F
+E3F6: 32 9C F9         LD (0xF99C), A
+E3F9: 21 96 F9         LD HL, 0xF996
+E3FC: CD 13 FD         CALL 0xFD13
+E3FF: E1               POP HL
+E400: CD F9 FC         CALL 0xFCF9
+E403: 3A 9C F9         LD A, (0xF99C)
+E406: FE 3F            CP 0x3F
+E408: 28 22            JR Z, 0xE42C
+E40A: 21 B7 F9         LD HL, 0xF9B7
+E40D: ED 5B BA F5      LD DE, (0xF5BA)
+E411: CD 13 FD         CALL 0xFD13
+E414: ED 5B BC F5      LD DE, (0xF5BC)
+E418: CD 13 FD         CALL 0xFD13
+E41B: ED 5B B8 F5      LD DE, (0xF5B8)
+E41F: CD 13 FD         CALL 0xFD13
+E422: AF               XOR A
+E423: 32 F6 F5         LD (0xF5F6), A
+E426: 21 D6 F5         LD HL, 0xF5D6
+E429: CD 13 FD         CALL 0xFD13
+E42C: 3E 0D            LD A, 0x0D
+E42E: CF               RST 0x08
+E42F: C9               RET
+E430: 13               INC DE
+E431: 54               LD D, H
+E432: 79               LD A, C
+E433: 70               LD (HL), B
+E434: 65               LD H, L
+E435: 3D               DEC A
+E436: 00               NOP
+E437: 20 20            JR NZ, 0xE459
+E439: 20 20            JR NZ, 0xE45B
+E43B: 20 20            JR NZ, 0xE45D
+E43D: 4C               LD C, H
+E43E: 6F               LD L, A
+E43F: 63               LD H, E
+E440: 6B               LD L, E
+E441: 3D               DEC A
+E442: 00               NOP
+E443: 20 20            JR NZ, 0xE465
+E445: 20 20            JR NZ, 0xE467
+E447: 20 20            JR NZ, 0xE469
+E449: 42               LD B, D
+E44A: 6C               LD L, H
+E44B: 6F               LD L, A
+E44C: 63               LD H, E
+E44D: 6B               LD L, E
+E44E: 73               LD (HL), E
+E44F: 3D               DEC A
+E450: 00               NOP
+E451: 0D               DEC C
+E452: 41               LD B, C
+E453: 64               LD H, H
+E454: 64               LD H, H
+E455: 72               LD (HL), D
+E456: 3D               DEC A
+E457: 26 0B            LD H, 0x0B
+E459: 00               NOP
+E45A: 20 20            JR NZ, 0xE47C
+E45C: 45               LD B, L
+E45D: 78               LD A, B
+E45E: 65               LD H, L
+E45F: 63               LD H, E
+E460: 3D               DEC A
+E461: 26 0B            LD H, 0x0B
+E463: 00               NOP
+E464: 20 20            JR NZ, 0xE486
+E466: 42               LD B, D
+E467: 79               LD A, C
+E468: 74               LD (HL), H
+E469: 65               LD H, L
+E46A: 73               LD (HL), E
+E46B: 3D               DEC A
+E46C: 26 0B            LD H, 0x0B
+E46E: 0D               DEC C
+E46F: 00               NOP
+E470: CD 39 FC         CALL 0xFC39
+E473: D5               PUSH DE
+E474: CD F1 F9         CALL 0xF9F1
+E477: D1               POP DE
+E478: 1A               LD A, (DE)
+E479: B7               OR A
+E47A: C8               RET Z
+E47B: 0E 20            LD C, 0x20
+E47D: B9               CP C
+E47E: 30 01            JR NC, 0xE481
+E480: 4F               LD C, A
+E481: 06 00            LD B, 0x00
+E483: 21 96 F5         LD HL, 0xF596
+E486: 13               INC DE
+E487: EB               EX DE, HL
+E488: ED B0            LDIR
+E48A: C9               RET
+E48B: 21 96 F5         LD HL, 0xF596
+E48E: 11 97 F5         LD DE, 0xF597
+E491: 01 1F 00         LD BC, 0x001F
+E494: 36 20            LD (HL), 0x20
+E496: ED B0            LDIR
+E498: C9               RET
+E499: CD F7 43         CALL 0x43F7
+E49C: AF               XOR A
+E49D: 32 C8 61         LD (0x61C8), A
+E4A0: 18 03            JR 0xE4A5
+E4A2: CD F7 43         CALL 0x43F7
+E4A5: 3A C8 61         LD A, (0x61C8)
+E4A8: F5               PUSH AF
+E4A9: CD 39 FC         CALL 0xFC39
+E4AC: CD 70 FC         CALL 0xFC70
+E4AF: 2A CE 61         LD HL, (0x61CE)
+E4B2: E5               PUSH HL
+E4B3: 3A C8 61         LD A, (0x61C8)
+E4B6: B7               OR A
+E4B7: 28 0B            JR Z, 0xE4C4
+E4B9: CD 18 44         CALL 0x4418
+E4BC: E1               POP HL
+E4BD: ED 4B CE 61      LD BC, (0x61CE)
+E4C1: 09               ADD HL, BC
+E4C2: 18 EE            JR 0xE4B2
+E4C4: 3A C7 61         LD A, (0x61C7)
+E4C7: CD 18 44         CALL 0x4418
+E4CA: E1               POP HL
+E4CB: 22 78 F5         LD (0xF578), HL
+E4CE: F1               POP AF
+E4CF: 32 C8 61         LD (0x61C8), A
+E4D2: 21 00 00         LD HL, 0x0000
+E4D5: 22 7A F5         LD (0xF57A), HL
+E4D8: 22 7C F5         LD (0xF57C), HL
+E4DB: 3E 44            LD A, 0x44
+E4DD: 32 77 F5         LD (0xF577), A
+E4E0: CD 94 FC         CALL 0xFC94
+E4E3: 3A C9 61         LD A, (0x61C9)
+E4E6: 32 E8 FE         LD (0xFEE8), A
+E4E9: ED 4B CE 61      LD BC, (0x61CE)
+E4ED: 78               LD A, B
+E4EE: B1               OR C
+E4EF: 20 0B            JR NZ, 0xE4FC
+E4F1: 3A C8 61         LD A, (0x61C8)
+E4F4: B7               OR A
+E4F5: 28 28            JR Z, 0xE51F
+E4F7: CD 18 44         CALL 0x4418
+E4FA: 18 E7            JR 0xE4E3
+E4FC: C5               PUSH BC
+E4FD: 11 E8 FE         LD DE, 0xFEE8
+E500: 1A               LD A, (DE)
+E501: 67               LD H, A
+E502: 2E 00            LD L, 0x00
+E504: 04               INC B
+E505: 05               DEC B
+E506: 28 03            JR Z, 0xE50B
+E508: 01 FF 00         LD BC, 0x00FF
+E50B: D5               PUSH DE
+E50C: C5               PUSH BC
+E50D: 03               INC BC
+E50E: CD 27 40         CALL 0x4027
+E511: C1               POP BC
+E512: D1               POP DE
+E513: 13               INC DE
+E514: CD AE FC         CALL 0xFCAE
+E517: E1               POP HL
+E518: B7               OR A
+E519: ED 42            SBC HL, BC
+E51B: 44               LD B, H
+E51C: 4D               LD C, L
+E51D: 18 CE            JR 0xE4ED
+E51F: C3 78 FC         JP 0xFC78
+E522: CD F7 43         CALL 0x43F7
+E525: CD 39 FC         CALL 0xFC39
+E528: CD 68 FC         CALL 0xFC68
+E52B: CD 4A 44         CALL 0x444A
+E52E: CA 59 FD         JP Z, 0xFD59
+E531: CD C4 FC         CALL 0xFCC4
+E534: DA 62 FD         JP C, 0xFD62
+E537: FE 44            CP 0x44
+E539: C2 62 FD         JP NZ, 0xFD62
+E53C: 2A B8 F5         LD HL, (0xF5B8)
+E53F: 7C               LD A, H
+E540: B5               OR L
+E541: 28 38            JR Z, 0xE57B
+E543: EB               EX DE, HL
+E544: 2A CA 61         LD HL, (0x61CA)
+E547: 7D               LD A, L
+E548: 2F               CPL
+E549: 2C               INC L
+E54A: 20 0C            JR NZ, 0xE558
+E54C: CD 17 40         CALL 0x4017
+E54F: FE FF            CP 0xFF
+E551: CA 59 FD         JP Z, 0xFD59
+E554: 67               LD H, A
+E555: 2C               INC L
+E556: 7D               LD A, L
+E557: 2F               CPL
+E558: 4F               LD C, A
+E559: 06 00            LD B, 0x00
+E55B: EB               EX DE, HL
+E55C: B7               OR A
+E55D: E5               PUSH HL
+E55E: ED 42            SBC HL, BC
+E560: E1               POP HL
+E561: 30 02            JR NC, 0xE565
+E563: 44               LD B, H
+E564: 4D               LD C, L
+E565: CD E3 FC         CALL 0xFCE3
+E568: EB               EX DE, HL
+E569: 09               ADD HL, BC
+E56A: 2B               DEC HL
+E56B: 22 CA 61         LD (0x61CA), HL
+E56E: 2A CE 61         LD HL, (0x61CE)
+E571: 09               ADD HL, BC
+E572: 22 CE 61         LD (0x61CE), HL
+E575: EB               EX DE, HL
+E576: B7               OR A
+E577: ED 42            SBC HL, BC
+E579: 20 C8            JR NZ, 0xE543
+E57B: CD 6B 44         CALL 0x446B
+E57E: CD 78 FC         CALL 0xFC78
+E581: C3 2F 44         JP 0x442F
+E584: F0               RET P
+E585: FA 54 FB         JP M, 0xFB54
+E588: 7A               LD A, D
+E589: FB               EI
+E58A: 13               INC DE
+E58B: C1               POP BC
+E58C: 50               LD D, B
+E58D: 50               LD D, B
+E58E: 45               LD B, L
+E58F: 4E               LD C, (HL)
+E590: 44               LD B, H
+E591: CC 4F 41         CALL Z, 0x414F
+E594: 44               LD B, H
+E595: D3 41            OUT (0x41), A
+E597: 56               LD D, (HL)
+E598: 45               LD B, L
+E599: D2 45 4E         JP NC, 0x4E45
+E59C: 41               LD B, C
+E59D: 4D               LD C, L
+E59E: 45               LD B, L
+E59F: CD 4C 4F         CALL 0x4F4C
+E5A2: 41               LD B, C
+E5A3: 44               LD B, H
+E5A4: CD 53 41         CALL 0x4153
+E5A7: 56               LD D, (HL)
+E5A8: 45               LD B, L
+E5A9: C4 49 52         CALL NZ, 0x5249
+E5AC: C5               PUSH BC
+E5AD: 52               LD D, D
+E5AE: 41               LD B, C
+E5AF: 53               LD D, E
+E5B0: 45               LD B, L
+E5B1: C6 4F            ADD A, 0x4F
+E5B3: 52               LD D, D
+E5B4: 4D               LD C, L
+E5B5: 41               LD B, C
+E5B6: 54               LD D, H
+E5B7: C3 48 45         JP 0x4548
+E5BA: 43               LD B, E
+E5BB: 4B               LD C, E
+E5BC: D5               PUSH DE
+E5BD: 4E               LD C, (HL)
+E5BE: 45               LD B, L
+E5BF: 52               LD D, D
+E5C0: 41               LD B, C
+E5C1: 53               LD D, E
+E5C2: 45               LD B, L
+E5C3: C4 53 4C         CALL NZ, 0x4C53
+E5C6: 4F               LD C, A
+E5C7: 41               LD B, C
+E5C8: 44               LD B, H
+E5C9: C4 53 53         CALL NZ, 0x5353
+E5CC: 41               LD B, C
+E5CD: 56               LD D, (HL)
+E5CE: 45               LD B, L
+E5CF: C4 43 53         CALL NZ, 0x5343
+E5D2: 41               LD B, C
+E5D3: 56               LD D, (HL)
+E5D4: 45               LD B, L
+E5D5: C9               RET
+E5D6: 4E               LD C, (HL)
+E5D7: 46               LD B, (HL)
+E5D8: 4F               LD C, A
+E5D9: C3 4F 4D         JP 0x4D4F
+E5DC: 4D               LD C, L
+E5DD: 45               LD B, L
+E5DE: 4E               LD C, (HL)
+E5DF: 54               LD D, H
+E5E0: C4 52 49         CALL NZ, 0x4952
+E5E3: 56               LD D, (HL)
+E5E4: 45               LD B, L
+E5E5: CC 4F 43         CALL Z, 0x434F
+E5E8: 4B               LD C, E
+E5E9: C2 4F 4F         JP NZ, 0x4F4F
+E5EC: 54               LD D, H
+E5ED: 80               ADD A, B
+E5EE: A0               AND B
+E5EF: FB               EI
+E5F0: A0               AND B
+E5F1: FB               EI
+E5F2: A0               AND B
+E5F3: FB               EI
+E5F4: C0               RET NZ
+E5F5: FB               EI
+E5F6: A5               AND L
+E5F7: FB               EI
+E5F8: AD               XOR L
+E5F9: FB               EI
+E5FA: BB               CP E
+E5FB: FB               EI
+E5FC: CB FB            SET 7, E
+E5FE: BB               CP E
+E5FF: FB               EI
+E600: BB               CP E
+E601: FB               EI
+E602: CB FB            SET 7, E
+E604: C5               PUSH BC
+E605: FB               EI
+E606: C5               PUSH BC
+E607: FB               EI
+E608: C5               PUSH BC
+E609: FB               EI
+E60A: CB FB            SET 7, E
+E60C: BB               CP E
+E60D: FB               EI
+E60E: CB FB            SET 7, E
+E610: A0               AND B
+E611: FB               EI
+E612: BB               CP E
+E613: FB               EI
+E614: F2 F7 F7         JP P, 0xF7F7
+E617: F7               RST 0x30
+E618: 4A               LD C, D
+E619: F8               RET M
+E61A: 00               NOP
+E61B: F6 7E            OR 0x7E
+E61D: F8               RET M
+E61E: AE               XOR (HL)
+E61F: F8               RET M
+E620: E3               EX (SP), HL
+E621: F8               RET M
+E622: D9               EXX
+E623: F8               RET M
+E624: 42               LD B, D
+E625: F6 DF            OR 0xDF
+E627: F6 0A            OR 0x0A
+E629: F6 88            OR 0x88
+E62B: FA FF F9         JP M, 0xF9FF
+E62E: 08               EX AF, AF'
+E62F: FA 40 F9         JP M, 0xF940
+E632: D6 F9            SUB 0xF9
+E634: 14               INC D
+E635: F6 1E            OR 0x1E
+E637: F6 34            OR 0x34
+E639: F6 CD            OR 0xCD
+E63B: DC FB 18         CALL C, 0x18FB
+E63E: 11 CD DC         LD DE, 0xDCCD
+E641: FB               EI
+E642: CD E7 FB         CALL 0xFBE7
+E645: 18 09            JR 0xE650
+E647: CD DC FB         CALL 0xFBDC
+E64A: CD EA FB         CALL 0xFBEA
+E64D: CD EA FB         CALL 0xFBEA
+E650: CD E7 FB         CALL 0xFBE7
+E653: 18 13            JR 0xE668
+E655: CD D9 FB         CALL 0xFBD9
+E658: 18 0E            JR 0xE668
+E65A: CD DC FB         CALL 0xFBDC
+E65D: 18 03            JR 0xE662
+E65F: CD ED FB         CALL 0xFBED
+E662: CD D2 FB         CALL 0xFBD2
+E665: CD DC FB         CALL 0xFBDC
+E668: 77               LD (HL), A
+E669: E7               RST 0x20
+E66A: 0D               DEC C
+E66B: C9               RET
+E66C: E7               RST 0x20
+E66D: 2C               INC L
+E66E: 77               LD (HL), A
+E66F: 23               INC HL
+E670: 13               INC DE
+E671: D7               RST 0x10
+E672: C9               RET
+E673: FE 0D            CP 0x0D
+E675: C8               RET Z
+E676: CD 4B 2B         CALL 0x2B4B
+E679: C2 25 00         JP NZ, 0x0025
+E67C: CD 9D 2C         CALL 0x2C9D
+E67F: D7               RST 0x10
+E680: C9               RET
+E681: FE 0D            CP 0x0D
+E683: C8               RET Z
+E684: CD D2 FB         CALL 0xFBD2
+E687: 36 7D            LD (HL), 0x7D
+E689: 23               INC HL
+E68A: CD AC 62         CALL 0x62AC
+E68D: 3A ED 62         LD A, (0x62ED)
+E690: FE D7            CP 0xD7
+E692: D2 25 00         JP NC, 0x0025
+E695: D7               RST 0x10
+E696: C9               RET
+E697: 1A               LD A, (DE)
+E698: FE 2C            CP 0x2C
+E69A: 20 01            JR NZ, 0xE69D
+E69C: 13               INC DE
+E69D: 21 00 00         LD HL, 0x0000
+E6A0: 1A               LD A, (DE)
+E6A1: FE 0D            CP 0x0D
+E6A3: C8               RET Z
+E6A4: DF               RST 0x18
+E6A5: 37               SCF
+E6A6: C9               RET
+E6A7: AF               XOR A
+E6A8: 02               LD (BC), A
+E6A9: 03               INC BC
+E6AA: 1A               LD A, (DE)
+E6AB: FE 0D            CP 0x0D
+E6AD: 37               SCF
+E6AE: C8               RET Z
+E6AF: FE 2C            CP 0x2C
+E6B1: 20 01            JR NZ, 0xE6B4
+E6B3: 13               INC DE
+E6B4: C5               PUSH BC
+E6B5: CD DD 2B         CALL 0x2BDD
+E6B8: C1               POP BC
+E6B9: D5               PUSH DE
+E6BA: C5               PUSH BC
+E6BB: 11 1E 00         LD DE, 0x001E
+E6BE: 21 07 64         LD HL, 0x6407
+E6C1: 7E               LD A, (HL)
+E6C2: 23               INC HL
+E6C3: FE 0D            CP 0x0D
+E6C5: 28 06            JR Z, 0xE6CD
+E6C7: 02               LD (BC), A
+E6C8: 03               INC BC
+E6C9: 14               INC D
+E6CA: 1D               DEC E
+E6CB: 20 F4            JR NZ, 0xE6C1
+E6CD: E1               POP HL
+E6CE: 2B               DEC HL
+E6CF: 72               LD (HL), D
+E6D0: D1               POP DE
+E6D1: B7               OR A
+E6D2: C9               RET
+E6D3: 01 26 F5         LD BC, 0xF526
+E6D6: C5               PUSH BC
+E6D7: CD 0D FC         CALL 0xFC0D
+E6DA: 38 10            JR C, 0xE6EC
+E6DC: CD FD FB         CALL 0xFBFD
+E6DF: E5               PUSH HL
+E6E0: CD FD FB         CALL 0xFBFD
+E6E3: E5               PUSH HL
+E6E4: CD FD FB         CALL 0xFBFD
+E6E7: E5               PUSH HL
+E6E8: DD E1            POP IX
+E6EA: C1               POP BC
+E6EB: E1               POP HL
+E6EC: D1               POP DE
+E6ED: C9               RET
+E6EE: 01 26 F5         LD BC, 0xF526
+E6F1: C5               PUSH BC
+E6F2: CD 0D FC         CALL 0xFC0D
+E6F5: DA 25 00         JP C, 0x0025
+E6F8: C5               PUSH BC
+E6F9: CD 0D FC         CALL 0xFC0D
+E6FC: DA 25 00         JP C, 0x0025
+E6FF: C1               POP BC
+E700: D1               POP DE
+E701: C9               RET
+E702: C5               PUSH BC
+E703: D5               PUSH DE
+E704: CD AC FE         CALL 0xFEAC
+E707: 01 18 0E         LD BC, 0x0E18
+E70A: C5               PUSH BC
+E70B: D5               PUSH DE
+E70C: CD AC FE         CALL 0xFEAC
+E70F: 02               LD (BC), A
+E710: 18 06            JR 0xE718
+E712: C5               PUSH BC
+E713: D5               PUSH DE
+E714: CD AC FE         CALL 0xFEAC
+E717: 03               INC BC
+E718: CD 50 FD         CALL 0xFD50
+E71B: D1               POP DE
+E71C: C1               POP BC
+E71D: C9               RET
+E71E: CD 94 FC         CALL 0xFC94
+E721: E5               PUSH HL
+E722: D5               PUSH DE
+E723: C5               PUSH BC
+E724: ED 4B 78 F5      LD BC, (0xF578)
+E728: ED 5B 7A F5      LD DE, (0xF57A)
+E72C: 18 1D            JR 0xE74B
+E72E: E5               PUSH HL
+E72F: D5               PUSH DE
+E730: C5               PUSH BC
+E731: 3E 96            LD A, 0x96
+E733: 32 76 F5         LD (0xF576), A
+E736: 21 7E F5         LD HL, 0xF57E
+E739: 06 08            LD B, 0x08
+E73B: 36 00            LD (HL), 0x00
+E73D: 23               INC HL
+E73E: 10 FB            DJNZ 0xE73B
+E740: 11 76 F5         LD DE, 0xF576
+E743: 01 40 00         LD BC, 0x0040
+E746: 18 03            JR 0xE74B
+E748: E5               PUSH HL
+E749: D5               PUSH DE
+E74A: C5               PUSH BC
+E74B: 60               LD H, B
+E74C: 69               LD L, C
+E74D: CD AC FE         CALL 0xFEAC
+E750: 08               EX AF, AF'
+E751: CD 50 FD         CALL 0xFD50
+E754: AF               XOR A
+E755: ED 42            SBC HL, BC
+E757: C2 5F FD         JP NZ, 0xFD5F
+E75A: C1               POP BC
+E75B: D1               POP DE
+E75C: E1               POP HL
+E75D: C9               RET
+E75E: C5               PUSH BC
+E75F: D5               PUSH DE
+E760: 01 40 00         LD BC, 0x0040
+E763: 11 B6 F5         LD DE, 0xF5B6
+E766: CD E3 FC         CALL 0xFCE3
+E769: D1               POP DE
+E76A: C1               POP BC
+E76B: 3A B6 F5         LD A, (0xF5B6)
+E76E: FE 96            CP 0x96
+E770: 37               SCF
+E771: C0               RET NZ
+E772: 3A B7 F5         LD A, (0xF5B7)
+E775: FE 41            CP 0x41
+E777: D8               RET C
+E778: 2F               CPL
+E779: FE A5            CP 0xA5
+E77B: 2F               CPL
+E77C: C9               RET
+E77D: C5               PUSH BC
+E77E: D5               PUSH DE
+E77F: E5               PUSH HL
+E780: 60               LD H, B
+E781: 69               LD L, C
+E782: CD AC FE         CALL 0xFEAC
+E785: 06 CD            LD B, 0xCD
+E787: 50               LD D, B
+E788: FD AF            XOR A
+E78A: ED 42            SBC HL, BC
+E78C: C2 5C FD         JP NZ, 0xFD5C
+E78F: E1               POP HL
+E790: D1               POP DE
+E791: C1               POP BC
+E792: C9               RET
+E793: 7C               LD A, H
+E794: B5               OR L
+E795: C2 9A 1C         JP NZ, 0x1C9A
+E798: 3E 30            LD A, 0x30
+E79A: CF               RST 0x08
+E79B: C9               RET
+E79C: E5               PUSH HL
+E79D: D5               PUSH DE
+E79E: 09               ADD HL, BC
+E79F: 38 09            JR C, 0xE7AA
+E7A1: 2B               DEC HL
+E7A2: EB               EX DE, HL
+E7A3: 2A EE 61         LD HL, (0x61EE)
+E7A6: 25               DEC H
+E7A7: B7               OR A
+E7A8: ED 52            SBC HL, DE
+E7AA: D1               POP DE
+E7AB: E1               POP HL
+E7AC: C9               RET
+E7AD: F5               PUSH AF
+E7AE: 7E               LD A, (HL)
+E7AF: 23               INC HL
+E7B0: B7               OR A
+E7B1: 28 1C            JR Z, 0xE7CF
+E7B3: FE 03            CP 0x03
+E7B5: 28 07            JR Z, 0xE7BE
+E7B7: FE 0B            CP 0x0B
+E7B9: 28 0A            JR Z, 0xE7C5
+E7BB: CF               RST 0x08
+E7BC: 18 F0            JR 0xE7AE
+E7BE: F1               POP AF
+E7BF: F5               PUSH AF
+E7C0: CD 37 FD         CALL 0xFD37
+E7C3: 18 E9            JR 0xE7AE
+E7C5: 7A               LD A, D
+E7C6: CD 37 FD         CALL 0xFD37
+E7C9: 7B               LD A, E
+E7CA: CD 37 FD         CALL 0xFD37
+E7CD: 18 DF            JR 0xE7AE
+E7CF: F1               POP AF
+E7D0: C9               RET
+E7D1: F5               PUSH AF
+E7D2: 0F               RRCA
+E7D3: 0F               RRCA
+E7D4: 0F               RRCA
+E7D5: 0F               RRCA
+E7D6: CD 40 FD         CALL 0xFD40
+E7D9: F1               POP AF
+E7DA: E6 0F            AND 0x0F
+E7DC: FE 0A            CP 0x0A
+E7DE: 38 02            JR C, 0xE7E2
+E7E0: C6 07            ADD A, 0x07
+E7E2: C6 30            ADD A, 0x30
+E7E4: CF               RST 0x08
+E7E5: C9               RET
+E7E6: CD AC FE         CALL 0xFEAC
+E7E9: 0B               DEC BC
+E7EA: CD C5 FE         CALL 0xFEC5
+E7ED: F0               RET P
+E7EE: 18 10            JR 0xE800
+E7F0: AF               XOR A
+E7F1: 3C               INC A
+E7F2: 06 AF            LD B, 0xAF
+E7F4: 3C               INC A
+E7F5: 06 AF            LD B, 0xAF
+E7F7: 3C               INC A
+E7F8: 06 AF            LD B, 0xAF
+E7FA: 3C               INC A
+E7FB: 06 AF            LD B, 0xAF
+E7FD: 3C               INC A
+E7FE: C6 F0            ADD A, 0xF0
+E800: F5               PUSH AF
+E801: CD AC FE         CALL 0xFEAC
+E804: 03               INC BC
+E805: CD C5 FE         CALL 0xFEC5
+E808: F1               POP AF
+E809: 4F               LD C, A
+E80A: 2A F6 61         LD HL, (0x61F6)
+E80D: 7E               LD A, (HL)
+E80E: FE 80            CP 0x80
+E810: 28 1E            JR Z, 0xE830
+E812: 2A D0 61         LD HL, (0x61D0)
+E815: 7C               LD A, H
+E816: B5               OR L
+E817: 28 17            JR Z, 0xE830
+E819: E5               PUSH HL
+E81A: 69               LD L, C
+E81B: 26 00            LD H, 0x00
+E81D: CD C4 34         CALL 0x34C4
+E820: 21 E5 62         LD HL, 0x62E5
+E823: D1               POP DE
+E824: 01 05 00         LD BC, 0x0005
+E827: ED B0            LDIR
+E829: ED 7B D2 61      LD SP, (0x61D2)
+E82D: C3 BE 24         JP 0x24BE
+E830: 21 B6 FD         LD HL, 0xFDB6
+E833: 79               LD A, C
+E834: CD 13 FD         CALL 0xFD13
+E837: 21 C6 FD         LD HL, 0xFDC6
+E83A: 7E               LD A, (HL)
+E83B: 23               INC HL
+E83C: FE FF            CP 0xFF
+E83E: 28 0D            JR Z, 0xE84D
+E840: B9               CP C
+E841: 20 F7            JR NZ, 0xE83A
+E843: 7E               LD A, (HL)
+E844: 23               INC HL
+E845: CB 7F            BIT 7, A
+E847: 20 FA            JR NZ, 0xE843
+E849: 2B               DEC HL
+E84A: CD 13 FD         CALL 0xFD13
+E84D: C3 A9 1E         JP 0x1EA9
+E850: 13               INC DE
+E851: 44               LD B, H
+E852: 4F               LD C, A
+E853: 53               LD D, E
+E854: 20 65            JR NZ, 0xE8BB
+E856: 72               LD (HL), D
+E857: 72               LD (HL), D
+E858: 6F               LD L, A
+E859: 72               LD (HL), D
+E85A: 20 26            JR NZ, 0xE882
+E85C: 03               INC BC
+E85D: 20 20            JR NZ, 0xE87F
+E85F: 00               NOP
+E860: 81               ADD A, C
+E861: B1               OR C
+E862: 44               LD B, H
+E863: 72               LD (HL), D
+E864: 69               LD L, C
+E865: 76               HALT
+E866: 65               LD H, L
+E867: 20 6E            JR NZ, 0xE8D7
+E869: 61               LD H, C
+E86A: 6D               LD L, L
+E86B: 65               LD H, L
+E86C: 00               NOP
+E86D: 82               ADD A, D
+E86E: 46               LD B, (HL)
+E86F: 69               LD L, C
+E870: 6C               LD L, H
+E871: 65               LD H, L
+E872: 20 6E            JR NZ, 0xE8E2
+E874: 61               LD H, C
+E875: 6D               LD L, L
+E876: 65               LD H, L
+E877: 00               NOP
+E878: 90               SUB B
+E879: 91               SUB C
+E87A: B5               OR L
+E87B: 44               LD B, H
+E87C: 69               LD L, C
+E87D: 73               LD (HL), E
+E87E: 6B               LD L, E
+E87F: 20 74            JR NZ, 0xE8F5
+E881: 79               LD A, C
+E882: 70               LD (HL), B
+E883: 65               LD H, L
+E884: 00               NOP
+E885: 92               SUB D
+E886: 4E               LD C, (HL)
+E887: 6F               LD L, A
+E888: 20 64            JR NZ, 0xE8EE
+E88A: 69               LD L, C
+E88B: 72               LD (HL), D
+E88C: 65               LD H, L
+E88D: 63               LD H, E
+E88E: 74               LD (HL), H
+E88F: 6F               LD L, A
+E890: 72               LD (HL), D
+E891: 79               LD A, C
+E892: 00               NOP
+E893: 93               SUB E
+E894: 46               LD B, (HL)
+E895: 69               LD L, C
+E896: 6C               LD L, H
+E897: 65               LD H, L
+E898: 20 6E            JR NZ, 0xE908
+E89A: 6F               LD L, A
+E89B: 74               LD (HL), H
+E89C: 20 66            JR NZ, 0xE904
+E89E: 6F               LD L, A
+E89F: 75               LD (HL), L
+E8A0: 6E               LD L, (HL)
+E8A1: 64               LD H, H
+E8A2: 00               NOP
+E8A3: 94               SUB H
+E8A4: 46               LD B, (HL)
+E8A5: 69               LD L, C
+E8A6: 6C               LD L, H
+E8A7: 65               LD H, L
+E8A8: 20 61            JR NZ, 0xE90B
+E8AA: 6C               LD L, H
+E8AB: 72               LD (HL), D
+E8AC: 65               LD H, L
+E8AD: 61               LD H, C
+E8AE: 64               LD H, H
+E8AF: 79               LD A, C
+E8B0: 20 65            JR NZ, 0xE917
+E8B2: 78               LD A, B
+E8B3: 69               LD L, C
+E8B4: 73               LD (HL), E
+E8B5: 74               LD (HL), H
+E8B6: 73               LD (HL), E
+E8B7: 00               NOP
+E8B8: A0               AND B
+E8B9: 44               LD B, H
+E8BA: 69               LD L, C
+E8BB: 73               LD (HL), E
+E8BC: 6B               LD L, E
+E8BD: 20 66            JR NZ, 0xE925
+E8BF: 75               LD (HL), L
+E8C0: 6C               LD L, H
+E8C1: 6C               LD L, H
+E8C2: 00               NOP
+E8C3: A4               AND H
+E8C4: 46               LD B, (HL)
+E8C5: 69               LD L, C
+E8C6: 6C               LD L, H
+E8C7: 65               LD H, L
+E8C8: 20 6C            JR NZ, 0xE936
+E8CA: 6F               LD L, A
+E8CB: 63               LD H, E
+E8CC: 6B               LD L, E
+E8CD: 65               LD H, L
+E8CE: 64               LD H, H
+E8CF: 00               NOP
+E8D0: A5               AND L
+E8D1: C2 44 69         JP NZ, 0x6944
+E8D4: 73               LD (HL), E
+E8D5: 6B               LD L, E
+E8D6: 20 65            JR NZ, 0xE93D
+E8D8: 72               LD (HL), D
+E8D9: 72               LD (HL), D
+E8DA: 6F               LD L, A
+E8DB: 72               LD (HL), D
+E8DC: 00               NOP
+E8DD: B2               OR D
+E8DE: 55               LD D, L
+E8DF: 4E               LD C, (HL)
+E8E0: 45               LD B, L
+E8E1: 52               LD D, D
+E8E2: 41               LD B, C
+E8E3: 53               LD D, E
+E8E4: 45               LD B, L
+E8E5: 20 66            JR NZ, 0xE94D
+E8E7: 61               LD H, C
+E8E8: 69               LD L, C
+E8E9: 6C               LD L, H
+E8EA: 65               LD H, L
+E8EB: 64               LD H, H
+E8EC: 00               NOP
+E8ED: B4               OR H
+E8EE: 46               LD B, (HL)
+E8EF: 6F               LD L, A
+E8F0: 72               LD (HL), D
+E8F1: 6D               LD L, L
+E8F2: 61               LD H, C
+E8F3: 74               LD (HL), H
+E8F4: 20 66            JR NZ, 0xE95C
+E8F6: 61               LD H, C
+E8F7: 69               LD L, C
+E8F8: 6C               LD L, H
+E8F9: 65               LD H, L
+E8FA: 64               LD H, H
+E8FB: 00               NOP
+E8FC: C0               RET NZ
+E8FD: C6 4E            ADD A, 0x4E
+E8FF: 6F               LD L, A
+E900: 74               LD (HL), H
+E901: 20 72            JR NZ, 0xE975
+E903: 65               LD H, L
+E904: 61               LD H, C
+E905: 64               LD H, H
+E906: 79               LD A, C
+E907: 00               NOP
+E908: C5               PUSH BC
+E909: 44               LD B, H
+E90A: 69               LD L, C
+E90B: 73               LD (HL), E
+E90C: 6B               LD L, E
+E90D: 20 77            JR NZ, 0xE986
+E90F: 72               LD (HL), D
+E910: 69               LD L, C
+E911: 74               LD (HL), H
+E912: 65               LD H, L
+E913: 2D               DEC L
+E914: 6C               LD L, H
+E915: 6F               LD L, A
+E916: 63               LD H, E
+E917: 6B               LD L, E
+E918: 65               LD H, L
+E919: 64               LD H, H
+E91A: 00               NOP
+E91B: F1               POP AF
+E91C: 46               LD B, (HL)
+E91D: 69               LD L, C
+E91E: 6C               LD L, H
+E91F: 65               LD H, L
+E920: 20 74            JR NZ, 0xE996
+E922: 79               LD A, C
+E923: 70               LD (HL), B
+E924: 65               LD H, L
+E925: 00               NOP
+E926: F4 4F 75         CALL P, 0x754F
+E929: 74               LD (HL), H
+E92A: 20 6F            JR NZ, 0xE99B
+E92C: 66               LD H, (HL)
+E92D: 20 6D            JR NZ, 0xE99C
+E92F: 65               LD H, L
+E930: 6D               LD L, L
+E931: 6F               LD L, A
+E932: 72               LD (HL), D
+E933: 79               LD A, C
+E934: 00               NOP
+E935: F5               PUSH AF
+E936: 4C               LD C, H
+E937: 69               LD L, C
+E938: 6E               LD L, (HL)
+E939: 65               LD H, L
+E93A: 20 6E            JR NZ, 0xE9AA
+E93C: 6F               LD L, A
+E93D: 74               LD (HL), H
+E93E: 20 66            JR NZ, 0xE9A6
+E940: 6F               LD L, A
+E941: 75               LD (HL), L
+E942: 6E               LD L, (HL)
+E943: 64               LD H, H
+E944: 00               NOP
+E945: FF               RST 0x38
+E946: C5               PUSH BC
+E947: ED 57            LD A, I
+E949: 3E 00            LD A, 0x00
+E94B: EA B5 FE         JP PE, 0xFEB5
+E94E: 3D               DEC A
+E94F: 32 F7 F5         LD (0xF5F7), A
+E952: 3A E5 61         LD A, (0x61E5)
+E955: F6 08            OR 0x08
+E957: F3               DI
+E958: D3 82            OUT (0x82), A
+E95A: C1               POP BC
+E95B: AF               XOR A
+E95C: C3 F6 FF         JP 0xFFF6
+E95F: F5               PUSH AF
+E960: C5               PUSH BC
+E961: 0E 82            LD C, 0x82
+E963: 3A E5 61         LD A, (0x61E5)
+E966: ED 79            OUT (C), A
+E968: 3A F7 F5         LD A, (0xF5F7)
+E96B: B7               OR A
+E96C: 20 01            JR NZ, 0xE96F
+E96E: FB               EI
+E96F: C1               POP BC
+E970: F1               POP AF
+E971: C9               RET
+E972: 01 7F FF         LD BC, 0xFF7F
+E975: 3E 10            LD A, 0x10
+E977: F3               DI
+E978: ED 79            OUT (C), A
+E97A: C1               POP BC
+E97B: AF               XOR A
+E97C: C3 F6 FF         JP 0xFFF6
+E97F: F5               PUSH AF
+E980: C5               PUSH BC
+E981: 01 7F FF         LD BC, 0xFF7F
+E984: 3E 00            LD A, 0x00
+E986: FF               RST 0x38
+E987: FF               RST 0x38
+E988: FF               RST 0x38
+E989: FF               RST 0x38
+E98A: FF               RST 0x38
+E98B: FF               RST 0x38
+E98C: FF               RST 0x38
+E98D: FF               RST 0x38
+E98E: FF               RST 0x38
+E98F: FF               RST 0x38
+E990: FF               RST 0x38
+E991: FF               RST 0x38
+E992: FF               RST 0x38
+E993: FF               RST 0x38
+E994: FF               RST 0x38
+E995: FF               RST 0x38
+E996: FF               RST 0x38
+E997: FF               RST 0x38
+E998: FF               RST 0x38
+E999: FF               RST 0x38
+E99A: FF               RST 0x38
+E99B: FF               RST 0x38
+E99C: FF               RST 0x38
+E99D: FF               RST 0x38
+E99E: FF               RST 0x38
+E99F: FF               RST 0x38
+E9A0: FF               RST 0x38
+E9A1: FF               RST 0x38
+E9A2: FF               RST 0x38
+E9A3: FF               RST 0x38
+E9A4: FF               RST 0x38
+E9A5: FF               RST 0x38
+E9A6: FF               RST 0x38
+E9A7: FF               RST 0x38
+E9A8: FF               RST 0x38
+E9A9: FF               RST 0x38
+E9AA: FF               RST 0x38
+E9AB: FF               RST 0x38
+E9AC: FF               RST 0x38
+E9AD: FF               RST 0x38
+E9AE: FF               RST 0x38
+E9AF: FF               RST 0x38
+E9B0: FF               RST 0x38
+E9B1: FF               RST 0x38
+E9B2: FF               RST 0x38
+E9B3: FF               RST 0x38
+E9B4: FF               RST 0x38
+E9B5: FF               RST 0x38
+E9B6: FF               RST 0x38
+E9B7: FF               RST 0x38
+E9B8: FF               RST 0x38
+E9B9: FF               RST 0x38
+E9BA: FF               RST 0x38
+E9BB: FF               RST 0x38
+E9BC: FF               RST 0x38
+E9BD: FF               RST 0x38
+E9BE: FF               RST 0x38
+E9BF: FF               RST 0x38
+E9C0: FF               RST 0x38
+E9C1: FF               RST 0x38
+E9C2: FF               RST 0x38
+E9C3: FF               RST 0x38
+E9C4: FF               RST 0x38
+E9C5: FF               RST 0x38
+E9C6: FF               RST 0x38
+E9C7: FF               RST 0x38
+E9C8: FF               RST 0x38
+E9C9: FF               RST 0x38
+E9CA: FF               RST 0x38
+E9CB: FF               RST 0x38
+E9CC: FF               RST 0x38
+E9CD: FF               RST 0x38
+E9CE: FF               RST 0x38
+E9CF: FF               RST 0x38
+E9D0: FF               RST 0x38
+E9D1: FF               RST 0x38
+E9D2: FF               RST 0x38
+E9D3: FF               RST 0x38
+E9D4: FF               RST 0x38
+E9D5: FF               RST 0x38
+E9D6: FF               RST 0x38
+E9D7: FF               RST 0x38
+E9D8: FF               RST 0x38
+E9D9: FF               RST 0x38
+E9DA: FF               RST 0x38
+E9DB: FF               RST 0x38
+E9DC: FF               RST 0x38
+E9DD: FF               RST 0x38
+E9DE: FF               RST 0x38
+E9DF: FF               RST 0x38
+E9E0: FF               RST 0x38
+E9E1: FF               RST 0x38
+E9E2: FF               RST 0x38
+E9E3: FF               RST 0x38
+E9E4: FF               RST 0x38
+E9E5: FF               RST 0x38
+E9E6: FF               RST 0x38
+E9E7: FF               RST 0x38
+E9E8: 21 E5 40         LD HL, 0x40E5
+E9EB: 01 2C 05         LD BC, 0x052C
+E9EE: 36 00            LD (HL), 0x00
+E9F0: 23               INC HL
+E9F1: 0B               DEC BC
+E9F2: 78               LD A, B
+E9F3: B1               OR C
+E9F4: 20 F8            JR NZ, 0xE9EE
+E9F6: 3D               DEC A
+E9F7: 32 EB 40         LD (0x40EB), A
+E9FA: ED 5F            LD A, R
+E9FC: 32 0B 41         LD (0x410B), A
+E9FF: C9               RET
+EA00: 00               NOP
+EA01: 00               NOP
+EA02: E3               EX (SP), HL
+EA03: 32 E5 40         LD (0x40E5), A
+EA06: 7E               LD A, (HL)
+EA07: 23               INC HL
+EA08: E3               EX (SP), HL
+EA09: ED 73 E6 40      LD (0x40E6), SP
+EA0D: 31 10 46         LD SP, 0x4610
+EA10: 08               EX AF, AF'
+EA11: F5               PUSH AF
+EA12: E5               PUSH HL
+EA13: E5               PUSH HL
+EA14: 2A 0C 41         LD HL, (0x410C)
+EA17: 22 0D 41         LD (0x410D), HL
+EA1A: 2A 0A 41         LD HL, (0x410A)
+EA1D: ED 5F            LD A, R
+EA1F: 6F               LD L, A
+EA20: 22 0B 41         LD (0x410B), HL
+EA23: AF               XOR A
+EA24: 32 E8 40         LD (0x40E8), A
+EA27: 32 A6 43         LD (0x43A6), A
+EA2A: 08               EX AF, AF'
+EA2B: 21 FD 4A         LD HL, 0x4AFD
+EA2E: E3               EX (SP), HL
+EA2F: FE 20            CP 0x20
+EA31: 30 2E            JR NC, 0xEA61
+EA33: 08               EX AF, AF'
+EA34: 3A E5 40         LD A, (0x40E5)
+EA37: B7               OR A
+EA38: 3E 80            LD A, 0x80
+EA3A: C0               RET NZ
+EA3B: 08               EX AF, AF'
+EA3C: 3D               DEC A
+EA3D: CA 4D 4B         JP Z, 0x4B4D
+EA40: 3D               DEC A
+EA41: CA A1 4C         JP Z, 0x4CA1
+EA44: 3D               DEC A
+EA45: CA 91 4B         JP Z, 0x4B91
+EA48: D6 03            SUB 0x03
+EA4A: CA 79 4E         JP Z, 0x4E79
+EA4D: FE 02            CP 0x02
+EA4F: CA 79 4E         JP Z, 0x4E79
+EA52: D6 03            SUB 0x03
+EA54: CA B8 4D         JP Z, 0x4DB8
+EA57: 3D               DEC A
+EA58: CA 78 4D         JP Z, 0x4D78
+EA5B: 3D               DEC A
+EA5C: CA FD 50         JP Z, 0x50FD
+EA5F: 18 11            JR 0xEA72
+EA61: D6 20            SUB 0x20
+EA63: CA BE 4B         JP Z, 0x4BBE
+EA66: 3D               DEC A
+EA67: CA 1B 4E         JP Z, 0x4E1B
+EA6A: 3D               DEC A
+EA6B: CA FB 4B         JP Z, 0x4BFB
+EA6E: 3D               DEC A
+EA6F: CA AD 4B         JP Z, 0x4BAD
+EA72: 3E 83            LD A, 0x83
+EA74: C9               RET
+EA75: D5               PUSH DE
+EA76: C5               PUSH BC
+EA77: 08               EX AF, AF'
+EA78: CD 70 57         CALL 0x5770
+EA7B: 08               EX AF, AF'
+EA7C: B7               OR A
+EA7D: 28 01            JR Z, 0xEA80
+EA7F: 08               EX AF, AF'
+EA80: CD 75 59         CALL 0x5975
+EA83: 06 CD            LD B, 0xCD
+EA85: 32 4B 08         LD (0x084B), A
+EA88: B7               OR A
+EA89: 20 01            JR NZ, 0xEA8C
+EA8B: 08               EX AF, AF'
+EA8C: C1               POP BC
+EA8D: D1               POP DE
+EA8E: E1               POP HL
+EA8F: 08               EX AF, AF'
+EA90: 3E FF            LD A, 0xFF
+EA92: 32 AD 44         LD (0x44AD), A
+EA95: F1               POP AF
+EA96: 08               EX AF, AF'
+EA97: ED 7B E6 40      LD SP, (0x40E6)
+EA9B: FE F7            CP 0xF7
+EA9D: 28 07            JR Z, 0xEAA6
+EA9F: B7               OR A
+EAA0: C0               RET NZ
+EAA1: 3A E8 40         LD A, (0x40E8)
+EAA4: B7               OR A
+EAA5: C9               RET
+EAA6: 3E A5            LD A, 0xA5
+EAA8: B7               OR A
+EAA9: C9               RET
+EAAA: FE F0            CP 0xF0
+EAAC: 38 04            JR C, 0xEAB2
+EAAE: 3E A6            LD A, 0xA6
+EAB0: B7               OR A
+EAB1: C9               RET
+EAB2: FE 80            CP 0x80
+EAB4: 30 FA            JR NC, 0xEAB0
+EAB6: C5               PUSH BC
+EAB7: 47               LD B, A
+EAB8: 3A E8 40         LD A, (0x40E8)
+EABB: B8               CP B
+EABC: 78               LD A, B
+EABD: C1               POP BC
+EABE: 30 03            JR NC, 0xEAC3
+EAC0: 32 E8 40         LD (0x40E8), A
+EAC3: AF               XOR A
+EAC4: C9               RET
+EAC5: CD A4 4B         CALL 0x4BA4
+EAC8: C0               RET NZ
+EAC9: CD 4D 53         CALL 0x534D
+EACC: B7               OR A
+EACD: F8               RET M
+EACE: FE 12            CP 0x12
+EAD0: 20 11            JR NZ, 0xEAE3
+EAD2: 79               LD A, C
+EAD3: 0C               INC C
+EAD4: 20 03            JR NZ, 0xEAD9
+EAD6: 3A E9 40         LD A, (0x40E9)
+EAD9: 32 EA 40         LD (0x40EA), A
+EADC: 3E FF            LD A, 0xFF
+EADE: 32 EC 40         LD (0x40EC), A
+EAE1: AF               XOR A
+EAE2: C9               RET
+EAE3: 3A 07 41         LD A, (0x4107)
+EAE6: B7               OR A
+EAE7: 3E 93            LD A, 0x93
+EAE9: F8               RET M
+EAEA: 4E               LD C, (HL)
+EAEB: 23               INC HL
+EAEC: 46               LD B, (HL)
+EAED: CD D9 54         CALL 0x54D9
+EAF0: B7               OR A
+EAF1: C0               RET NZ
+EAF2: 3D               DEC A
+EAF3: 32 EC 40         LD (0x40EC), A
+EAF6: 32 ED 40         LD (0x40ED), A
+EAF9: AF               XOR A
+EAFA: 67               LD H, A
+EAFB: 6F               LD L, A
+EAFC: 22 97 41         LD (0x4197), HL
+EAFF: 21 03 41         LD HL, 0x4103
+EB02: 06 04            LD B, 0x04
+EB04: 77               LD (HL), A
+EB05: 23               INC HL
+EB06: 10 FC            DJNZ 0xEB04
+EB08: C9               RET
+EB09: 21 EC 40         LD HL, 0x40EC
+EB0C: 7E               LD A, (HL)
+EB0D: B7               OR A
+EB0E: 3E 87            LD A, 0x87
+EB10: C8               RET Z
+EB11: AF               XOR A
+EB12: 77               LD (HL), A
+EB13: 32 EC 40         LD (0x40EC), A
+EB16: 32 ED 40         LD (0x40ED), A
+EB19: C3 C6 58         JP 0x58C6
+EB1C: 3A EC 40         LD A, (0x40EC)
+EB1F: B7               OR A
+EB20: C8               RET Z
+EB21: 3E 86            LD A, 0x86
+EB23: B7               OR A
+EB24: C9               RET
+EB25: CD EF 53         CALL 0x53EF
+EB28: FE 12            CP 0x12
+EB2A: 3E 81            LD A, 0x81
+EB2C: C0               RET NZ
+EB2D: 0C               INC C
+EB2E: C8               RET Z
+EB2F: 0D               DEC C
+EB30: 79               LD A, C
+EB31: 32 E9 40         LD (0x40E9), A
+EB34: AF               XOR A
+EB35: C9               RET
+EB36: CD 62 4C         CALL 0x4C62
+EB39: B7               OR A
+EB3A: C0               RET NZ
+EB3B: CD D9 54         CALL 0x54D9
+EB3E: B7               OR A
+EB3F: C0               RET NZ
+EB40: 21 12 41         LD HL, 0x4112
+EB43: CB 7E            BIT 7, (HL)
+EB45: 3E A4            LD A, 0xA4
+EB47: C0               RET NZ
+EB48: CB 4E            BIT 1, (HL)
+EB4A: 3E A5            LD A, 0xA5
+EB4C: C0               RET NZ
+EB4D: 23               INC HL
+EB4E: CB 46            BIT 0, (HL)
+EB50: 3E A4            LD A, 0xA4
+EB52: C0               RET NZ
+EB53: 2B               DEC HL
+EB54: 2B               DEC HL
+EB55: 36 00            LD (HL), 0x00
+EB57: CD 16 55         CALL 0x5516
+EB5A: B7               OR A
+EB5B: C0               RET NZ
+EB5C: CD 49 4C         CALL 0x4C49
+EB5F: F8               RET M
+EB60: CB FE            SET 7, (HL)
+EB62: CD FF 55         CALL 0x55FF
+EB65: B7               OR A
+EB66: C0               RET NZ
+EB67: DD 21 34 59      LD IX, 0x5934
+EB6B: 21 11 41         LD HL, 0x4111
+EB6E: CD C2 57         CALL 0x57C2
+EB71: 18 A6            JR 0xEB19
+EB73: C5               PUSH BC
+EB74: CD 62 4C         CALL 0x4C62
+EB77: D1               POP DE
+EB78: B7               OR A
+EB79: C0               RET NZ
+EB7A: CD EF 53         CALL 0x53EF
+EB7D: B7               OR A
+EB7E: F8               RET M
+EB7F: FE 12            CP 0x12
+EB81: 3E 82            LD A, 0x82
+EB83: C8               RET Z
+EB84: 3A EB 40         LD A, (0x40EB)
+EB87: 0C               INC C
+EB88: 28 07            JR Z, 0xEB91
+EB8A: 0D               DEC C
+EB8B: B9               CP C
+EB8C: 28 03            JR Z, 0xEB91
+EB8E: 3E B1            LD A, 0xB1
+EB90: C9               RET
+EB91: 4F               LD C, A
+EB92: CD 52 53         CALL 0x5352
+EB95: FE 93            CP 0x93
+EB97: 28 18            JR Z, 0xEBB1
+EB99: B7               OR A
+EB9A: C0               RET NZ
+EB9B: 3A 07 41         LD A, (0x4107)
+EB9E: B7               OR A
+EB9F: 3E 94            LD A, 0x94
+EBA1: F0               RET P
+EBA2: 36 00            LD (HL), 0x00
+EBA4: 54               LD D, H
+EBA5: 5D               LD E, L
+EBA6: 1B               DEC DE
+EBA7: 01 1E 00         LD BC, 0x001E
+EBAA: ED B8            LDDR
+EBAC: CD FF 55         CALL 0x55FF
+EBAF: B7               OR A
+EBB0: C0               RET NZ
+EBB1: CD 49 4C         CALL 0x4C49
+EBB4: F8               RET M
+EBB5: EB               EX DE, HL
+EBB6: 21 B2 45         LD HL, 0x45B2
+EBB9: 01 1C 00         LD BC, 0x001C
+EBBC: ED B0            LDIR
+EBBE: C3 F1 55         JP 0x55F1
+EBC1: 21 FA 40         LD HL, 0x40FA
+EBC4: 11 AD 44         LD DE, 0x44AD
+EBC7: 01 05 00         LD BC, 0x0005
+EBCA: ED B0            LDIR
+EBCC: 01 AD 44         LD BC, 0x44AD
+EBCF: CD 75 59         CALL 0x5975
+EBD2: 02               LD (BC), A
+EBD3: CD 32 4B         CALL 0x4B32
+EBD6: 2A D2 45         LD HL, (0x45D2)
+EBD9: C9               RET
+EBDA: 3A EC 40         LD A, (0x40EC)
+EBDD: B7               OR A
+EBDE: 3E 86            LD A, 0x86
+EBE0: C0               RET NZ
+EBE1: CD 4D 53         CALL 0x534D
+EBE4: B7               OR A
+EBE5: F8               RET M
+EBE6: FE 12            CP 0x12
+EBE8: 3E 82            LD A, 0x82
+EBEA: C8               RET Z
+EBEB: 3A 07 41         LD A, (0x4107)
+EBEE: B7               OR A
+EBEF: 3E 93            LD A, 0x93
+EBF1: F8               RET M
+EBF2: 4E               LD C, (HL)
+EBF3: 23               INC HL
+EBF4: 46               LD B, (HL)
+EBF5: CD 95 4C         CALL 0x4C95
+EBF8: C5               PUSH BC
+EBF9: 11 E1 FF         LD DE, 0xFFE1
+EBFC: 19               ADD HL, DE
+EBFD: 22 D2 45         LD (0x45D2), HL
+EC00: 21 AD 44         LD HL, 0x44AD
+EC03: 11 FA 40         LD DE, 0x40FA
+EC06: 01 05 00         LD BC, 0x0005
+EC09: ED B0            LDIR
+EC0B: C1               POP BC
+EC0C: C9               RET
+EC0D: 78               LD A, B
+EC0E: B0               OR B
+EC0F: 20 06            JR NZ, 0xEC17
+EC11: 79               LD A, C
+EC12: FE 06            CP 0x06
+EC14: 3E A4            LD A, 0xA4
+EC16: D8               RET C
+EC17: AF               XOR A
+EC18: C9               RET
+EC19: CD A4 4B         CALL 0x4BA4
+EC1C: C0               RET NZ
+EC1D: CD 4D 53         CALL 0x534D
+EC20: FE 93            CP 0x93
+EC22: 28 0E            JR Z, 0xEC32
+EC24: B7               OR A
+EC25: F8               RET M
+EC26: FE 12            CP 0x12
+EC28: 3E 82            LD A, 0x82
+EC2A: C8               RET Z
+EC2B: 3A 07 41         LD A, (0x4107)
+EC2E: B7               OR A
+EC2F: 3E 94            LD A, 0x94
+EC31: F0               RET P
+EC32: 01 00 00         LD BC, 0x0000
+EC35: 21 53 41         LD HL, 0x4153
+EC38: CD 50 55         CALL 0x5550
+EC3B: FE F7            CP 0xF7
+EC3D: 28 1E            JR Z, 0xEC5D
+EC3F: B7               OR A
+EC40: C0               RET NZ
+EC41: 21 B2 44         LD HL, 0x44B2
+EC44: 16 08            LD D, 0x08
+EC46: 7E               LD A, (HL)
+EC47: B7               OR A
+EC48: 28 23            JR Z, 0xEC6D
+EC4A: 7D               LD A, L
+EC4B: C6 20            ADD A, 0x20
+EC4D: 6F               LD L, A
+EC4E: 30 01            JR NC, 0xEC51
+EC50: 24               INC H
+EC51: 15               DEC D
+EC52: 20 F2            JR NZ, 0xEC46
+EC54: 03               INC BC
+EC55: 78               LD A, B
+EC56: FE 20            CP 0x20
+EC58: 38 DB            JR C, 0xEC35
+EC5A: 3E A2            LD A, 0xA2
+EC5C: C9               RET
+EC5D: 21 53 41         LD HL, 0x4153
+EC60: C5               PUSH BC
+EC61: CD 12 56         CALL 0x5612
+EC64: C1               POP BC
+EC65: FE A3            CP 0xA3
+EC67: 28 F1            JR Z, 0xEC5A
+EC69: B7               OR A
+EC6A: C0               RET NZ
+EC6B: 16 08            LD D, 0x08
+EC6D: 3E 08            LD A, 0x08
+EC6F: 92               SUB D
+EC70: 16 03            LD D, 0x03
+EC72: CB 21            SLA C
+EC74: CB 10            RL B
+EC76: 15               DEC D
+EC77: 20 F9            JR NZ, 0xEC72
+EC79: B1               OR C
+EC7A: 4F               LD C, A
+EC7B: C5               PUSH BC
+EC7C: 21 CE 45         LD HL, 0x45CE
+EC7F: 7E               LD A, (HL)
+EC80: 23               INC HL
+EC81: 4E               LD C, (HL)
+EC82: 23               INC HL
+EC83: 46               LD B, (HL)
+EC84: 23               INC HL
+EC85: 5E               LD E, (HL)
+EC86: B7               OR A
+EC87: 20 1C            JR NZ, 0xECA5
+EC89: 21 75 41         LD HL, 0x4175
+EC8C: CD 12 56         CALL 0x5612
+EC8F: C1               POP BC
+EC90: FE A3            CP 0xA3
+EC92: 20 02            JR NZ, 0xEC96
+EC94: 3E A1            LD A, 0xA1
+EC96: B7               OR A
+EC97: C0               RET NZ
+EC98: C5               PUSH BC
+EC99: 21 80 41         LD HL, 0x4180
+EC9C: 4E               LD C, (HL)
+EC9D: 23               INC HL
+EC9E: 46               LD B, (HL)
+EC9F: 0B               DEC BC
+ECA0: 0B               DEC BC
+ECA1: 0B               DEC BC
+ECA2: 0B               DEC BC
+ECA3: 1E 08            LD E, 0x08
+ECA5: D5               PUSH DE
+ECA6: 21 75 41         LD HL, 0x4175
+ECA9: CD 50 55         CALL 0x5550
+ECAC: D1               POP DE
+ECAD: B7               OR A
+ECAE: C0               RET NZ
+ECAF: 7B               LD A, E
+ECB0: 21 D1 45         LD HL, 0x45D1
+ECB3: 11 20 00         LD DE, 0x0020
+ECB6: ED 52            SBC HL, DE
+ECB8: 3D               DEC A
+ECB9: 20 FB            JR NZ, 0xECB6
+ECBB: C1               POP BC
+ECBC: C5               PUSH BC
+ECBD: 70               LD (HL), B
+ECBE: 2B               DEC HL
+ECBF: 71               LD (HL), C
+ECC0: 2B               DEC HL
+ECC1: 77               LD (HL), A
+ECC2: 2B               DEC HL
+ECC3: 77               LD (HL), A
+ECC4: 2B               DEC HL
+ECC5: EB               EX DE, HL
+ECC6: 21 CD 45         LD HL, 0x45CD
+ECC9: 01 1C 00         LD BC, 0x001C
+ECCC: ED B8            LDDR
+ECCE: CD FF 55         CALL 0x55FF
+ECD1: D1               POP DE
+ECD2: B7               OR A
+ECD3: C0               RET NZ
+ECD4: 21 31 41         LD HL, 0x4131
+ECD7: 06 10            LD B, 0x10
+ECD9: 2B               DEC HL
+ECDA: 36 FF            LD (HL), 0xFF
+ECDC: 10 FB            DJNZ 0xECD9
+ECDE: 06 10            LD B, 0x10
+ECE0: 2B               DEC HL
+ECE1: 36 00            LD (HL), 0x00
+ECE3: 10 FB            DJNZ 0xECE0
+ECE5: 34               INC (HL)
+ECE6: 2B               DEC HL
+ECE7: 72               LD (HL), D
+ECE8: 2B               DEC HL
+ECE9: 73               LD (HL), E
+ECEA: CD 19 55         CALL 0x5519
+ECED: C3 78 4B         JP 0x4B78
+ECF0: 79               LD A, C
+ECF1: E6 FC            AND 0xFC
+ECF3: 3E 85            LD A, 0x85
+ECF5: C0               RET NZ
+ECF6: 3A ED 40         LD A, (0x40ED)
+ECF9: B7               OR A
+ECFA: 3E 87            LD A, 0x87
+ECFC: C8               RET Z
+ECFD: CB 41            BIT 0, C
+ECFF: 28 0F            JR Z, 0xED10
+ED01: 78               LD A, B
+ED02: E6 07            AND 0x07
+ED04: 32 13 41         LD (0x4113), A
+ED07: C5               PUSH BC
+ED08: D5               PUSH DE
+ED09: CD 16 55         CALL 0x5516
+ED0C: D1               POP DE
+ED0D: C1               POP BC
+ED0E: B7               OR A
+ED0F: C0               RET NZ
+ED10: CB 49            BIT 1, C
+ED12: 28 1A            JR Z, 0xED2E
+ED14: EB               EX DE, HL
+ED15: 11 19 41         LD DE, 0x4119
+ED18: 06 04            LD B, 0x04
+ED1A: 1A               LD A, (DE)
+ED1B: 13               INC DE
+ED1C: 9E               SBC A, (HL)
+ED1D: 23               INC HL
+ED1E: 10 FA            DJNZ 0xED1A
+ED20: 3E 10            LD A, 0x10
+ED22: DC 32 4B         CALL C, 0x4B32
+ED25: 2B               DEC HL
+ED26: 11 06 41         LD DE, 0x4106
+ED29: 01 04 00         LD BC, 0x0004
+ED2C: ED B8            LDDR
+ED2E: AF               XOR A
+ED2F: C9               RET
+ED30: 3A EC 40         LD A, (0x40EC)
+ED33: B7               OR A
+ED34: 3E 87            LD A, 0x87
+ED36: C8               RET Z
+ED37: D5               PUSH DE
+ED38: 3A ED 40         LD A, (0x40ED)
+ED3B: B7               OR A
+ED3C: 28 34            JR Z, 0xED72
+ED3E: 21 03 41         LD HL, 0x4103
+ED41: 01 04 00         LD BC, 0x0004
+ED44: ED B0            LDIR
+ED46: 21 19 41         LD HL, 0x4119
+ED49: 01 04 00         LD BC, 0x0004
+ED4C: ED B0            LDIR
+ED4E: 06 08            LD B, 0x08
+ED50: AF               XOR A
+ED51: 12               LD (DE), A
+ED52: 13               INC DE
+ED53: 10 FC            DJNZ 0xED51
+ED55: D1               POP DE
+ED56: D5               PUSH DE
+ED57: 21 04 00         LD HL, 0x0004
+ED5A: 19               ADD HL, DE
+ED5B: 01 06 04         LD BC, 0x0406
+ED5E: B7               OR A
+ED5F: 1A               LD A, (DE)
+ED60: 9E               SBC A, (HL)
+ED61: 13               INC DE
+ED62: 23               INC HL
+ED63: 10 FA            DJNZ 0xED5F
+ED65: 38 02            JR C, 0xED69
+ED67: CB C1            SET 0, C
+ED69: 3A 13 41         LD A, (0x4113)
+ED6C: E6 07            AND 0x07
+ED6E: 47               LD B, A
+ED6F: AF               XOR A
+ED70: D1               POP DE
+ED71: C9               RET
+ED72: 3A EA 40         LD A, (0x40EA)
+ED75: 4F               LD C, A
+ED76: CD 5B 54         CALL 0x545B
+ED79: B7               OR A
+ED7A: 20 F4            JR NZ, 0xED70
+ED7C: CD 56 59         CALL 0x5956
+ED7F: E1               POP HL
+ED80: E5               PUSH HL
+ED81: AF               XOR A
+ED82: 77               LD (HL), A
+ED83: 23               INC HL
+ED84: 71               LD (HL), C
+ED85: 23               INC HL
+ED86: 70               LD (HL), B
+ED87: 23               INC HL
+ED88: 77               LD (HL), A
+ED89: 23               INC HL
+ED8A: EB               EX DE, HL
+ED8B: 32 13 41         LD (0x4113), A
+ED8E: 21 F1 40         LD HL, 0x40F1
+ED91: 18 B6            JR 0xED49
+ED93: CD A4 4B         CALL 0x4BA4
+ED96: C0               RET NZ
+ED97: CD 4D 53         CALL 0x534D
+ED9A: B7               OR A
+ED9B: C0               RET NZ
+ED9C: FE 12            CP 0x12
+ED9E: 3E 82            LD A, 0x82
+EDA0: C8               RET Z
+EDA1: 3A 07 41         LD A, (0x4107)
+EDA4: B7               OR A
+EDA5: 3E 94            LD A, 0x94
+EDA7: F0               RET P
+EDA8: 4E               LD C, (HL)
+EDA9: 23               INC HL
+EDAA: 46               LD B, (HL)
+EDAB: CD D9 54         CALL 0x54D9
+EDAE: B7               OR A
+EDAF: C0               RET NZ
+EDB0: 21 11 41         LD HL, 0x4111
+EDB3: 7E               LD A, (HL)
+EDB4: B7               OR A
+EDB5: 3E B2            LD A, 0xB2
+EDB7: C0               RET NZ
+EDB8: DD 21 4A 59      LD IX, 0x594A
+EDBC: CD C2 57         CALL 0x57C2
+EDBF: B7               OR A
+EDC0: C0               RET NZ
+EDC1: DD 21 52 59      LD IX, 0x5952
+EDC5: CD C2 57         CALL 0x57C2
+EDC8: B7               OR A
+EDC9: C0               RET NZ
+EDCA: 34               INC (HL)
+EDCB: CD 16 55         CALL 0x5516
+EDCE: B7               OR A
+EDCF: C0               RET NZ
+EDD0: ED 4B CF 45      LD BC, (0x45CF)
+EDD4: 21 75 41         LD HL, 0x4175
+EDD7: CD 50 55         CALL 0x5550
+EDDA: 3A D1 45         LD A, (0x45D1)
+EDDD: 47               LD B, A
+EDDE: 21 B2 45         LD HL, 0x45B2
+EDE1: 11 E0 FF         LD DE, 0xFFE0
+EDE4: 19               ADD HL, DE
+EDE5: 10 FD            DJNZ 0xEDE4
+EDE7: CB BE            RES 7, (HL)
+EDE9: CD FF 55         CALL 0x55FF
+EDEC: B7               OR A
+EDED: C0               RET NZ
+EDEE: C3 C6 58         JP 0x58C6
+EDF1: 08               EX AF, AF'
+EDF2: AF               XOR A
+EDF3: 32 09 41         LD (0x4109), A
+EDF6: 32 0A 41         LD (0x410A), A
+EDF9: 3D               DEC A
+EDFA: 32 08 41         LD (0x4108), A
+EDFD: 3A ED 40         LD A, (0x40ED)
+EE00: B7               OR A
+EE01: 3E 87            LD A, 0x87
+EE03: CA AF 50         JP Z, 0x50AF
+EE06: 78               LD A, B
+EE07: B1               OR C
+EE08: CA AF 50         JP Z, 0x50AF
+EE0B: 21 13 41         LD HL, 0x4113
+EE0E: 08               EX AF, AF'
+EE0F: B7               OR A
+EE10: 3E A4            LD A, 0xA4
+EE12: CA FC 4F         JP Z, 0x4FFC
+EE15: CB 56            BIT 2, (HL)
+EE17: C2 AF 50         JP NZ, 0x50AF
+EE1A: C5               PUSH BC
+EE1B: ED 4B 0F 41      LD BC, (0x410F)
+EE1F: CD 95 4C         CALL 0x4C95
+EE22: C1               POP BC
+EE23: B7               OR A
+EE24: FA AF 50         JP M, 0x50AF
+EE27: C5               PUSH BC
+EE28: D5               PUSH DE
+EE29: CD EF 50         CALL 0x50EF
+EE2C: C2 AD 50         JP NZ, 0x50AD
+EE2F: 21 19 41         LD HL, 0x4119
+EE32: AF               XOR A
+EE33: 96               SUB (HL)
+EE34: 23               INC HL
+EE35: 79               LD A, C
+EE36: 9E               SBC A, (HL)
+EE37: 5F               LD E, A
+EE38: 23               INC HL
+EE39: 78               LD A, B
+EE3A: 9E               SBC A, (HL)
+EE3B: 57               LD D, A
+EE3C: 38 20            JR C, 0xEE5E
+EE3E: 13               INC DE
+EE3F: D5               PUSH DE
+EE40: 3E 01            LD A, 0x01
+EE42: CD 34 56         CALL 0x5634
+EE45: 21 AD 44         LD HL, 0x44AD
+EE48: 36 FF            LD (HL), 0xFF
+EE4A: B7               OR A
+EE4B: FA F6 4F         JP M, 0x4FF6
+EE4E: 21 19 41         LD HL, 0x4119
+EE51: 34               INC (HL)
+EE52: 23               INC HL
+EE53: 7E               LD A, (HL)
+EE54: 35               DEC (HL)
+EE55: B7               OR A
+EE56: 28 FA            JR Z, 0xEE52
+EE58: D1               POP DE
+EE59: 1B               DEC DE
+EE5A: 7A               LD A, D
+EE5B: B3               OR E
+EE5C: 20 E1            JR NZ, 0xEE3F
+EE5E: 21 03 41         LD HL, 0x4103
+EE61: 7E               LD A, (HL)
+EE62: 23               INC HL
+EE63: 3C               INC A
+EE64: 3D               DEC A
+EE65: 28 4C            JR Z, 0xEEB3
+EE67: 4E               LD C, (HL)
+EE68: 23               INC HL
+EE69: 46               LD B, (HL)
+EE6A: 30 05            JR NC, 0xEE71
+EE6C: CD 4D 55         CALL 0x554D
+EE6F: 18 03            JR 0xEE74
+EE71: CD 6F 55         CALL 0x556F
+EE74: B7               OR A
+EE75: FA 7D 4F         JP M, 0x4F7D
+EE78: D1               POP DE
+EE79: E1               POP HL
+EE7A: 3A 03 41         LD A, (0x4103)
+EE7D: ED 44            NEG
+EE7F: 24               INC H
+EE80: 25               DEC H
+EE81: 20 04            JR NZ, 0xEE87
+EE83: BD               CP L
+EE84: 38 01            JR C, 0xEE87
+EE86: 7D               LD A, L
+EE87: 4F               LD C, A
+EE88: 08               EX AF, AF'
+EE89: AF               XOR A
+EE8A: 47               LD B, A
+EE8B: ED 42            SBC HL, BC
+EE8D: E5               PUSH HL
+EE8E: 21 B2 44         LD HL, 0x44B2
+EE91: 3A 03 41         LD A, (0x4103)
+EE94: 85               ADD A, L
+EE95: 6F               LD L, A
+EE96: 30 01            JR NC, 0xEE99
+EE98: 24               INC H
+EE99: EB               EX DE, HL
+EE9A: ED B0            LDIR
+EE9C: E5               PUSH HL
+EE9D: CD F1 55         CALL 0x55F1
+EEA0: B7               OR A
+EEA1: FA 7D 4F         JP M, 0x4F7D
+EEA4: 08               EX AF, AF'
+EEA5: 32 09 41         LD (0x4109), A
+EEA8: 21 03 41         LD HL, 0x4103
+EEAB: 86               ADD A, (HL)
+EEAC: 77               LD (HL), A
+EEAD: 20 04            JR NZ, 0xEEB3
+EEAF: 23               INC HL
+EEB0: 34               INC (HL)
+EEB1: 28 FC            JR Z, 0xEEAF
+EEB3: D1               POP DE
+EEB4: C1               POP BC
+EEB5: 05               DEC B
+EEB6: C5               PUSH BC
+EEB7: D5               PUSH DE
+EEB8: 04               INC B
+EEB9: 28 3E            JR Z, 0xEEF9
+EEBB: 3A 08 41         LD A, (0x4108)
+EEBE: B7               OR A
+EEBF: 28 10            JR Z, 0xEED1
+EEC1: CD EF 50         CALL 0x50EF
+EEC4: 20 2F            JR NZ, 0xEEF5
+EEC6: CD 6F 55         CALL 0x556F
+EEC9: FE F7            CP 0xF7
+EECB: 20 08            JR NZ, 0xEED5
+EECD: AF               XOR A
+EECE: 32 08 41         LD (0x4108), A
+EED1: 3C               INC A
+EED2: CD 34 56         CALL 0x5634
+EED5: B7               OR A
+EED6: FA 7D 4F         JP M, 0x4F7D
+EED9: 01 AD 44         LD BC, 0x44AD
+EEDC: D1               POP DE
+EEDD: 14               INC D
+EEDE: D5               PUSH DE
+EEDF: 15               DEC D
+EEE0: CD 75 59         CALL 0x5975
+EEE3: 04               INC B
+EEE4: 21 AD 44         LD HL, 0x44AD
+EEE7: 36 FF            LD (HL), 0xFF
+EEE9: CD 32 4B         CALL 0x4B32
+EEEC: 20 07            JR NZ, 0xEEF5
+EEEE: 21 0A 41         LD HL, 0x410A
+EEF1: 34               INC (HL)
+EEF2: AF               XOR A
+EEF3: 18 B3            JR 0xEEA8
+EEF5: C1               POP BC
+EEF6: C1               POP BC
+EEF7: 18 4F            JR 0xEF48
+EEF9: 21 08 41         LD HL, 0x4108
+EEFC: 46               LD B, (HL)
+EEFD: 36 FF            LD (HL), 0xFF
+EEFF: 79               LD A, C
+EF00: B7               OR A
+EF01: 28 F2            JR Z, 0xEEF5
+EF03: 04               INC B
+EF04: 20 12            JR NZ, 0xEF18
+EF06: CD EF 50         CALL 0x50EF
+EF09: 20 EA            JR NZ, 0xEEF5
+EF0B: CD 4D 55         CALL 0x554D
+EF0E: FE F7            CP 0xF7
+EF10: 28 06            JR Z, 0xEF18
+EF12: B7               OR A
+EF13: FA 7D 4F         JP M, 0x4F7D
+EF16: 18 13            JR 0xEF2B
+EF18: 3E 01            LD A, 0x01
+EF1A: CD 34 56         CALL 0x5634
+EF1D: B7               OR A
+EF1E: FA 7D 4F         JP M, 0x4F7D
+EF21: 21 19 41         LD HL, 0x4119
+EF24: 34               INC (HL)
+EF25: 23               INC HL
+EF26: 7E               LD A, (HL)
+EF27: 35               DEC (HL)
+EF28: B7               OR A
+EF29: 28 FA            JR Z, 0xEF25
+EF2B: E1               POP HL
+EF2C: C1               POP BC
+EF2D: 04               INC B
+EF2E: C5               PUSH BC
+EF2F: 11 B2 44         LD DE, 0x44B2
+EF32: ED B0            LDIR
+EF34: CD F1 55         CALL 0x55F1
+EF37: B7               OR A
+EF38: FA 7D 4F         JP M, 0x4F7D
+EF3B: C1               POP BC
+EF3C: 2A 09 41         LD HL, (0x4109)
+EF3F: 09               ADD HL, BC
+EF40: 22 09 41         LD (0x4109), HL
+EF43: 79               LD A, C
+EF44: 32 03 41         LD (0x4103), A
+EF47: AF               XOR A
+EF48: 08               EX AF, AF'
+EF49: 21 02 41         LD HL, 0x4102
+EF4C: 11 18 41         LD DE, 0x4118
+EF4F: 06 04            LD B, 0x04
+EF51: B7               OR A
+EF52: 23               INC HL
+EF53: 13               INC DE
+EF54: 1A               LD A, (DE)
+EF55: 9E               SBC A, (HL)
+EF56: 10 FA            DJNZ 0xEF52
+EF58: 30 05            JR NC, 0xEF5F
+EF5A: 01 04 00         LD BC, 0x0004
+EF5D: ED B8            LDDR
+EF5F: 21 0F 41         LD HL, 0x410F
+EF62: CD 19 55         CALL 0x5519
+EF65: 08               EX AF, AF'
+EF66: B7               OR A
+EF67: FA AF 50         JP M, 0x50AF
+EF6A: 08               EX AF, AF'
+EF6B: C3 AF 50         JP 0x50AF
+EF6E: 08               EX AF, AF'
+EF6F: C1               POP BC
+EF70: C1               POP BC
+EF71: C1               POP BC
+EF72: 18 EB            JR 0xEF5F
+EF74: CB 4E            BIT 1, (HL)
+EF76: C2 AF 50         JP NZ, 0x50AF
+EF79: CD C4 50         CALL 0x50C4
+EF7C: 3E B0            LD A, 0xB0
+EF7E: DA AF 50         JP C, 0x50AF
+EF81: C5               PUSH BC
+EF82: D5               PUSH DE
+EF83: 11 03 41         LD DE, 0x4103
+EF86: 1A               LD A, (DE)
+EF87: B7               OR A
+EF88: 28 42            JR Z, 0xEFCC
+EF8A: CD EF 50         CALL 0x50EF
+EF8D: C2 AE 50         JP NZ, 0x50AE
+EF90: CD 4D 55         CALL 0x554D
+EF93: B7               OR A
+EF94: FA AD 50         JP M, 0x50AD
+EF97: D1               POP DE
+EF98: E1               POP HL
+EF99: 3A 03 41         LD A, (0x4103)
+EF9C: ED 44            NEG
+EF9E: 24               INC H
+EF9F: 25               DEC H
+EFA0: 20 04            JR NZ, 0xEFA6
+EFA2: BD               CP L
+EFA3: 38 01            JR C, 0xEFA6
+EFA5: 7D               LD A, L
+EFA6: 32 09 41         LD (0x4109), A
+EFA9: 4F               LD C, A
+EFAA: 06 00            LD B, 0x00
+EFAC: B7               OR A
+EFAD: ED 42            SBC HL, BC
+EFAF: E5               PUSH HL
+EFB0: 21 B2 44         LD HL, 0x44B2
+EFB3: 3A 03 41         LD A, (0x4103)
+EFB6: 85               ADD A, L
+EFB7: 6F               LD L, A
+EFB8: 30 01            JR NC, 0xEFBB
+EFBA: 24               INC H
+EFBB: ED B0            LDIR
+EFBD: D5               PUSH DE
+EFBE: 3A 09 41         LD A, (0x4109)
+EFC1: 21 03 41         LD HL, 0x4103
+EFC4: 86               ADD A, (HL)
+EFC5: 77               LD (HL), A
+EFC6: 20 04            JR NZ, 0xEFCC
+EFC8: 23               INC HL
+EFC9: 34               INC (HL)
+EFCA: 28 FC            JR Z, 0xEFC8
+EFCC: D1               POP DE
+EFCD: C1               POP BC
+EFCE: 05               DEC B
+EFCF: C5               PUSH BC
+EFD0: D5               PUSH DE
+EFD1: 04               INC B
+EFD2: 28 28            JR Z, 0xEFFC
+EFD4: CD EF 50         CALL 0x50EF
+EFD7: 20 4C            JR NZ, 0xF025
+EFD9: CD 6F 55         CALL 0x556F
+EFDC: B7               OR A
+EFDD: FA AD 50         JP M, 0x50AD
+EFE0: 01 AD 44         LD BC, 0x44AD
+EFE3: D1               POP DE
+EFE4: 14               INC D
+EFE5: D5               PUSH DE
+EFE6: 15               DEC D
+EFE7: CD 75 59         CALL 0x5975
+EFEA: 02               LD (BC), A
+EFEB: 21 AD 44         LD HL, 0x44AD
+EFEE: 36 FF            LD (HL), 0xFF
+EFF0: CD 32 4B         CALL 0x4B32
+EFF3: 20 30            JR NZ, 0xF025
+EFF5: 21 0A 41         LD HL, 0x410A
+EFF8: 34               INC (HL)
+EFF9: AF               XOR A
+EFFA: 18 C5            JR 0xEFC1
+EFFC: 79               LD A, C
+EFFD: B7               OR A
+EFFE: 28 25            JR Z, 0xF025
+F000: CD EF 50         CALL 0x50EF
+F003: 20 20            JR NZ, 0xF025
+F005: CD 4D 55         CALL 0x554D
+F008: B7               OR A
+F009: FA AD 50         JP M, 0x50AD
+F00C: D1               POP DE
+F00D: C1               POP BC
+F00E: 04               INC B
+F00F: C5               PUSH BC
+F010: 21 B2 44         LD HL, 0x44B2
+F013: ED B0            LDIR
+F015: C1               POP BC
+F016: 2A 09 41         LD HL, (0x4109)
+F019: 09               ADD HL, BC
+F01A: 22 09 41         LD (0x4109), HL
+F01D: 79               LD A, C
+F01E: 32 03 41         LD (0x4103), A
+F021: AF               XOR A
+F022: 18 03            JR 0xF027
+F024: C1               POP BC
+F025: C1               POP BC
+F026: C1               POP BC
+F027: B7               OR A
+F028: CC C6 58         CALL Z, 0x58C6
+F02B: 21 09 41         LD HL, 0x4109
+F02E: 4E               LD C, (HL)
+F02F: 23               INC HL
+F030: 46               LD B, (HL)
+F031: B7               OR A
+F032: C0               RET NZ
+F033: 21 08 41         LD HL, 0x4108
+F036: CB 16            RL (HL)
+F038: D8               RET C
+F039: 3E B0            LD A, 0xB0
+F03B: C9               RET
+F03C: D5               PUSH DE
+F03D: C5               PUSH BC
+F03E: 21 03 41         LD HL, 0x4103
+F041: 11 19 41         LD DE, 0x4119
+F044: 37               SCF
+F045: 06 04            LD B, 0x04
+F047: 1A               LD A, (DE)
+F048: 9E               SBC A, (HL)
+F049: F5               PUSH AF
+F04A: 23               INC HL
+F04B: 13               INC DE
+F04C: 10 F9            DJNZ 0xF047
+F04E: 08               EX AF, AF'
+F04F: F1               POP AF
+F050: C1               POP BC
+F051: B0               OR B
+F052: E1               POP HL
+F053: C1               POP BC
+F054: 68               LD L, B
+F055: C1               POP BC
+F056: 0B               DEC BC
+F057: 20 0A            JR NZ, 0xF063
+F059: ED 42            SBC HL, BC
+F05B: 30 06            JR NC, 0xF063
+F05D: 09               ADD HL, BC
+F05E: 44               LD B, H
+F05F: 4D               LD C, L
+F060: 32 08 41         LD (0x4108), A
+F063: 03               INC BC
+F064: D1               POP DE
+F065: 08               EX AF, AF'
+F066: C9               RET
+F067: 11 04 41         LD DE, 0x4104
+F06A: 1A               LD A, (DE)
+F06B: 4F               LD C, A
+F06C: 13               INC DE
+F06D: 1A               LD A, (DE)
+F06E: 47               LD B, A
+F06F: 13               INC DE
+F070: 1A               LD A, (DE)
+F071: B7               OR A
+F072: 3E A3            LD A, 0xA3
+F074: C9               RET
+F075: 3A EC 40         LD A, (0x40EC)
+F078: B7               OR A
+F079: 3E 87            LD A, 0x87
+F07B: C8               RET Z
+F07C: 3A ED 40         LD A, (0x40ED)
+F07F: B7               OR A
+F080: 3E 86            LD A, 0x86
+F082: C0               RET NZ
+F083: 78               LD A, B
+F084: FE 80            CP 0x80
+F086: 30 0B            JR NC, 0xF093
+F088: 3D               DEC A
+F089: 28 1E            JR Z, 0xF0A9
+F08B: 3D               DEC A
+F08C: 28 5D            JR Z, 0xF0EB
+F08E: 3D               DEC A
+F08F: 28 0D            JR Z, 0xF09E
+F091: 18 08            JR 0xF09B
+F093: D6 80            SUB 0x80
+F095: CA 5B 52         JP Z, 0x525B
+F098: 3D               DEC A
+F099: 28 5F            JR Z, 0xF0FA
+F09B: 3E 84            LD A, 0x84
+F09D: C9               RET
+F09E: 3A EA 40         LD A, (0x40EA)
+F0A1: 4F               LD C, A
+F0A2: CD 75 59         CALL 0x5975
+F0A5: 09               ADD HL, BC
+F0A6: C3 32 4B         JP 0x4B32
+F0A9: CD 68 51         CALL 0x5168
+F0AC: 47               LD B, A
+F0AD: CD 75 59         CALL 0x5975
+F0B0: 07               RLCA
+F0B1: CD 32 4B         CALL 0x4B32
+F0B4: C0               RET NZ
+F0B5: 68               LD L, B
+F0B6: 67               LD H, A
+F0B7: 4C               LD C, H
+F0B8: 3A EA 40         LD A, (0x40EA)
+F0BB: 47               LD B, A
+F0BC: 11 00 00         LD DE, 0x0000
+F0BF: CD 75 59         CALL 0x5975
+F0C2: 08               EX AF, AF'
+F0C3: B0               OR B
+F0C4: 3E B4            LD A, 0xB4
+F0C6: 44               LD B, H
+F0C7: F8               RET M
+F0C8: 7C               LD A, H
+F0C9: CB 55            BIT 2, L
+F0CB: 28 05            JR Z, 0xF0D2
+F0CD: EE 80            XOR 0x80
+F0CF: FA 3E 51         JP M, 0x513E
+F0D2: 26 28            LD H, 0x28
+F0D4: CB 5D            BIT 3, L
+F0D6: 28 02            JR Z, 0xF0DA
+F0D8: 26 50            LD H, 0x50
+F0DA: 3C               INC A
+F0DB: BC               CP H
+F0DC: 20 D8            JR NZ, 0xF0B6
+F0DE: AF               XOR A
+F0DF: C9               RET
+F0E0: 3A EA 40         LD A, (0x40EA)
+F0E3: 21 EB 40         LD HL, 0x40EB
+F0E6: BE               CP (HL)
+F0E7: C0               RET NZ
+F0E8: 36 FF            LD (HL), 0xFF
+F0EA: C9               RET
+F0EB: 7A               LD A, D
+F0EC: B7               OR A
+F0ED: 3E 85            LD A, 0x85
+F0EF: C0               RET NZ
+F0F0: 3A EA 40         LD A, (0x40EA)
+F0F3: 47               LD B, A
+F0F4: CD 75 59         CALL 0x5975
+F0F7: 08               EX AF, AF'
+F0F8: 18 AC            JR 0xF0A6
+F0FA: 3A EA 40         LD A, (0x40EA)
+F0FD: 4F               LD C, A
+F0FE: CD 5B 54         CALL 0x545B
+F101: B7               OR A
+F102: C0               RET NZ
+F103: CD 4F 52         CALL 0x524F
+F106: 48               LD C, B
+F107: 21 75 41         LD HL, 0x4175
+F10A: CD 50 55         CALL 0x5550
+F10D: FE F7            CP 0xF7
+F10F: 28 36            JR Z, 0xF147
+F111: B7               OR A
+F112: C0               RET NZ
+F113: 03               INC BC
+F114: C5               PUSH BC
+F115: 06 08            LD B, 0x08
+F117: 21 B2 44         LD HL, 0x44B2
+F11A: C5               PUSH BC
+F11B: 7E               LD A, (HL)
+F11C: E5               PUSH HL
+F11D: 11 1E 00         LD DE, 0x001E
+F120: 19               ADD HL, DE
+F121: 5E               LD E, (HL)
+F122: 23               INC HL
+F123: 56               LD D, (HL)
+F124: 07               RLCA
+F125: 38 14            JR C, 0xF13B
+F127: B7               OR A
+F128: 28 11            JR Z, 0xF13B
+F12A: 7A               LD A, D
+F12B: FE 08            CP 0x08
+F12D: 38 06            JR C, 0xF135
+F12F: E3               EX (SP), HL
+F130: 36 00            LD (HL), 0x00
+F132: E3               EX (SP), HL
+F133: 18 06            JR 0xF13B
+F135: CD 02 59         CALL 0x5902
+F138: 1A               LD A, (DE)
+F139: B0               OR B
+F13A: 12               LD (DE), A
+F13B: D1               POP DE
+F13C: 23               INC HL
+F13D: C1               POP BC
+F13E: 10 DA            DJNZ 0xF11A
+F140: CD FF 55         CALL 0x55FF
+F143: C1               POP BC
+F144: C0               RET NZ
+F145: 18 C0            JR 0xF107
+F147: 01 00 00         LD BC, 0x0000
+F14A: 21 53 41         LD HL, 0x4153
+F14D: CD 50 55         CALL 0x5550
+F150: FE F7            CP 0xF7
+F152: 28 25            JR Z, 0xF179
+F154: B7               OR A
+F155: C0               RET NZ
+F156: 21 A5 41         LD HL, 0x41A5
+F159: 09               ADD HL, BC
+F15A: 03               INC BC
+F15B: C5               PUSH BC
+F15C: 4E               LD C, (HL)
+F15D: 21 B2 44         LD HL, 0x44B2
+F160: 11 20 00         LD DE, 0x0020
+F163: 06 08            LD B, 0x08
+F165: 7E               LD A, (HL)
+F166: 3C               INC A
+F167: 28 04            JR Z, 0xF16D
+F169: 79               LD A, C
+F16A: E6 01            AND 0x01
+F16C: 77               LD (HL), A
+F16D: CB 09            RRC C
+F16F: 19               ADD HL, DE
+F170: 10 F3            DJNZ 0xF165
+F172: CD FF 55         CALL 0x55FF
+F175: C1               POP BC
+F176: C0               RET NZ
+F177: 18 D1            JR 0xF14A
+F179: CD 4F 52         CALL 0x524F
+F17C: 48               LD C, B
+F17D: C5               PUSH BC
+F17E: CD D9 54         CALL 0x54D9
+F181: FE F7            CP 0xF7
+F183: 28 15            JR Z, 0xF19A
+F185: B7               OR A
+F186: 20 ED            JR NZ, 0xF175
+F188: DD 21 52 59      LD IX, 0x5952
+F18C: 21 11 41         LD HL, 0x4111
+F18F: 7E               LD A, (HL)
+F190: B7               OR A
+F191: C4 C2 57         CALL NZ, 0x57C2
+F194: C1               POP BC
+F195: 03               INC BC
+F196: B7               OR A
+F197: C0               RET NZ
+F198: 18 E3            JR 0xF17D
+F19A: C1               POP BC
+F19B: 01 00 00         LD BC, 0x0000
+F19E: 11 A5 41         LD DE, 0x41A5
+F1A1: D5               PUSH DE
+F1A2: 21 31 41         LD HL, 0x4131
+F1A5: CD 50 55         CALL 0x5550
+F1A8: D1               POP DE
+F1A9: FE F7            CP 0xF7
+F1AB: 28 14            JR Z, 0xF1C1
+F1AD: B7               OR A
+F1AE: C0               RET NZ
+F1AF: 21 B2 44         LD HL, 0x44B2
+F1B2: C5               PUSH BC
+F1B3: 1A               LD A, (DE)
+F1B4: BE               CP (HL)
+F1B5: 23               INC HL
+F1B6: 13               INC DE
+F1B7: 20 06            JR NZ, 0xF1BF
+F1B9: 10 F8            DJNZ 0xF1B3
+F1BB: C1               POP BC
+F1BC: 03               INC BC
+F1BD: 18 E2            JR 0xF1A1
+F1BF: C1               POP BC
+F1C0: 04               INC B
+F1C1: C5               PUSH BC
+F1C2: CD C6 58         CALL 0x58C6
+F1C5: C1               POP BC
+F1C6: C9               RET
+F1C7: AF               XOR A
+F1C8: 47               LD B, A
+F1C9: 21 A5 41         LD HL, 0x41A5
+F1CC: 77               LD (HL), A
+F1CD: 23               INC HL
+F1CE: 77               LD (HL), A
+F1CF: 23               INC HL
+F1D0: 10 FA            DJNZ 0xF1CC
+F1D2: C9               RET
+F1D3: 7A               LD A, D
+F1D4: B3               OR E
+F1D5: 3E 85            LD A, 0x85
+F1D7: C0               RET NZ
+F1D8: 21 B1 44         LD HL, 0x44B1
+F1DB: 06 04            LD B, 0x04
+F1DD: 36 00            LD (HL), 0x00
+F1DF: 2B               DEC HL
+F1E0: 10 FB            DJNZ 0xF1DD
+F1E2: EB               EX DE, HL
+F1E3: CD 68 51         CALL 0x5168
+F1E6: EB               EX DE, HL
+F1E7: 77               LD (HL), A
+F1E8: 4F               LD C, A
+F1E9: 11 B2 44         LD DE, 0x44B2
+F1EC: D5               PUSH DE
+F1ED: CD 75 59         CALL 0x5975
+F1F0: 01 D1 CD         LD BC, 0xCDD1
+F1F3: 32 4B 20         LD (0x204B), A
+F1F6: 09               ADD HL, BC
+F1F7: 44               LD B, H
+F1F8: 4D               LD C, L
+F1F9: CD 75 59         CALL 0x5975
+F1FC: 02               LD (BC), A
+F1FD: CD 32 4B         CALL 0x4B32
+F200: C2 29 53         JP NZ, 0x5329
+F203: 3E 04            LD A, 0x04
+F205: 32 BA 44         LD (0x44BA), A
+F208: 21 0B 41         LD HL, 0x410B
+F20B: 11 C2 44         LD DE, 0x44C2
+F20E: 01 04 00         LD BC, 0x0004
+F211: ED B0            LDIR
+F213: CD FF 55         CALL 0x55FF
+F216: 20 DA            JR NZ, 0xF1F2
+F218: 21 AE 44         LD HL, 0x44AE
+F21B: 36 07            LD (HL), 0x07
+F21D: 11 B2 45         LD DE, 0x45B2
+F220: 0E 10            LD C, 0x10
+F222: AF               XOR A
+F223: 06 10            LD B, 0x10
+F225: 2F               CPL
+F226: 1B               DEC DE
+F227: 12               LD (DE), A
+F228: 10 FC            DJNZ 0xF226
+F22A: 0D               DEC C
+F22B: 20 F6            JR NZ, 0xF223
+F22D: 06 03            LD B, 0x03
+F22F: CD FF 55         CALL 0x55FF
+F232: 20 6D            JR NZ, 0xF2A1
+F234: 35               DEC (HL)
+F235: 10 F8            DJNZ 0xF22F
+F237: 06 06            LD B, 0x06
+F239: 21 B2 44         LD HL, 0x44B2
+F23C: 11 20 00         LD DE, 0x0020
+F23F: 35               DEC (HL)
+F240: 19               ADD HL, DE
+F241: 10 FC            DJNZ 0xF23F
+F243: 21 BB 44         LD HL, 0x44BB
+F246: CD 36 53         CALL 0x5336
+F249: 21 FB 44         LD HL, 0x44FB
+F24C: CD 36 53         CALL 0x5336
+F24F: 21 1B 45         LD HL, 0x451B
+F252: CD 3A 53         CALL 0x533A
+F255: 21 33 45         LD HL, 0x4533
+F258: 36 80            LD (HL), 0x80
+F25A: 21 3B 45         LD HL, 0x453B
+F25D: CD 3A 53         CALL 0x533A
+F260: CD FF 55         CALL 0x55FF
+F263: 20 3C            JR NZ, 0xF2A1
+F265: 21 B2 45         LD HL, 0x45B2
+F268: 2B               DEC HL
+F269: 77               LD (HL), A
+F26A: 10 FC            DJNZ 0xF268
+F26C: 01 0C 05         LD BC, 0x050C
+F26F: 3E 03            LD A, 0x03
+F271: 32 AE 44         LD (0x44AE), A
+F274: CD FF 55         CALL 0x55FF
+F277: 20 28            JR NZ, 0xF2A1
+F279: 0D               DEC C
+F27A: 79               LD A, C
+F27B: 10 F4            DJNZ 0xF271
+F27D: 36 FF            LD (HL), 0xFF
+F27F: 23               INC HL
+F280: 36 0F            LD (HL), 0x0F
+F282: 2B               DEC HL
+F283: 3E 02            LD A, 0x02
+F285: 32 AE 44         LD (0x44AE), A
+F288: CD FF 55         CALL 0x55FF
+F28B: 36 2E            LD (HL), 0x2E
+F28D: 06 1B            LD B, 0x1B
+F28F: 23               INC HL
+F290: 36 20            LD (HL), 0x20
+F292: 10 FB            DJNZ 0xF28F
+F294: 23               INC HL
+F295: 23               INC HL
+F296: 23               INC HL
+F297: 36 04            LD (HL), 0x04
+F299: 21 AE 44         LD HL, 0x44AE
+F29C: 36 08            LD (HL), 0x08
+F29E: CC FF 55         CALL Z, 0x55FF
+F2A1: 21 AD 44         LD HL, 0x44AD
+F2A4: 36 FF            LD (HL), 0xFF
+F2A6: 21 EA 40         LD HL, 0x40EA
+F2A9: 4E               LD C, (HL)
+F2AA: CC 5B 54         CALL Z, 0x545B
+F2AD: C9               RET
+F2AE: 06 02            LD B, 0x02
+F2B0: 18 02            JR 0xF2B4
+F2B2: 06 04            LD B, 0x04
+F2B4: 70               LD (HL), B
+F2B5: 11 07 00         LD DE, 0x0007
+F2B8: 19               ADD HL, DE
+F2B9: 71               LD (HL), C
+F2BA: 0C               INC C
+F2BB: 23               INC HL
+F2BC: 72               LD (HL), D
+F2BD: 23               INC HL
+F2BE: 72               LD (HL), D
+F2BF: 23               INC HL
+F2C0: 72               LD (HL), D
+F2C1: 23               INC HL
+F2C2: 10 F5            DJNZ 0xF2B9
+F2C4: C9               RET
+F2C5: CD EF 53         CALL 0x53EF
+F2C8: B7               OR A
+F2C9: C0               RET NZ
+F2CA: 32 CE 45         LD (0x45CE), A
+F2CD: 08               EX AF, AF'
+F2CE: 79               LD A, C
+F2CF: 0C               INC C
+F2D0: 20 03            JR NZ, 0xF2D5
+F2D2: 3A E9 40         LD A, (0x40E9)
+F2D5: 21 EB 40         LD HL, 0x40EB
+F2D8: 4E               LD C, (HL)
+F2D9: B9               CP C
+F2DA: 20 16            JR NZ, 0xF2F2
+F2DC: CD 2D 55         CALL 0x552D
+F2DF: B7               OR A
+F2E0: C0               RET NZ
+F2E1: 2A F6 40         LD HL, (0x40F6)
+F2E4: ED 42            SBC HL, BC
+F2E6: 20 07            JR NZ, 0xF2EF
+F2E8: 2A F8 40         LD HL, (0x40F8)
+F2EB: ED 52            SBC HL, DE
+F2ED: 28 09            JR Z, 0xF2F8
+F2EF: 3A EB 40         LD A, (0x40EB)
+F2F2: 4F               LD C, A
+F2F3: CD 5B 54         CALL 0x545B
+F2F6: B7               OR A
+F2F7: C0               RET NZ
+F2F8: 4F               LD C, A
+F2F9: 47               LD B, A
+F2FA: 21 75 41         LD HL, 0x4175
+F2FD: CD 50 55         CALL 0x5550
+F300: FE F7            CP 0xF7
+F302: 28 4E            JR Z, 0xF352
+F304: B7               OR A
+F305: C0               RET NZ
+F306: C5               PUSH BC
+F307: 0E 08            LD C, 0x08
+F309: 21 B2 44         LD HL, 0x44B2
+F30C: 06 1C            LD B, 0x1C
+F30E: 7E               LD A, (HL)
+F30F: B7               OR A
+F310: 28 19            JR Z, 0xF32B
+F312: 32 07 41         LD (0x4107), A
+F315: 11 B2 45         LD DE, 0x45B2
+F318: 1A               LD A, (DE)
+F319: 96               SUB (HL)
+F31A: E6 7F            AND 0x7F
+F31C: 20 06            JR NZ, 0xF324
+F31E: 23               INC HL
+F31F: 13               INC DE
+F320: 10 F6            DJNZ 0xF318
+F322: 18 31            JR 0xF355
+F324: 3A 07 41         LD A, (0x4107)
+F327: B7               OR A
+F328: F2 B9 53         JP P, 0x53B9
+F32B: 08               EX AF, AF'
+F32C: 20 02            JR NZ, 0xF330
+F32E: 79               LD A, C
+F32F: B7               OR A
+F330: 08               EX AF, AF'
+F331: 78               LD A, B
+F332: C6 04            ADD A, 0x04
+F334: 85               ADD A, L
+F335: 6F               LD L, A
+F336: 30 01            JR NC, 0xF339
+F338: 24               INC H
+F339: 0D               DEC C
+F33A: 20 D0            JR NZ, 0xF30C
+F33C: C1               POP BC
+F33D: 08               EX AF, AF'
+F33E: 28 0E            JR Z, 0xF34E
+F340: 21 CE 45         LD HL, 0x45CE
+F343: CB 46            BIT 0, (HL)
+F345: 20 07            JR NZ, 0xF34E
+F347: 35               DEC (HL)
+F348: 23               INC HL
+F349: 71               LD (HL), C
+F34A: 23               INC HL
+F34B: 70               LD (HL), B
+F34C: 23               INC HL
+F34D: 77               LD (HL), A
+F34E: 08               EX AF, AF'
+F34F: 03               INC BC
+F350: 18 A8            JR 0xF2FA
+F352: 3E 93            LD A, 0x93
+F354: C9               RET
+F355: D1               POP DE
+F356: E5               PUSH HL
+F357: 21 CE 45         LD HL, 0x45CE
+F35A: 36 FF            LD (HL), 0xFF
+F35C: 23               INC HL
+F35D: 73               LD (HL), E
+F35E: 23               INC HL
+F35F: 72               LD (HL), D
+F360: 23               INC HL
+F361: 71               LD (HL), C
+F362: E1               POP HL
+F363: 23               INC HL
+F364: 23               INC HL
+F365: AF               XOR A
+F366: C9               RET
+F367: 0E FF            LD C, 0xFF
+F369: 1A               LD A, (DE)
+F36A: 13               INC DE
+F36B: 47               LD B, A
+F36C: FE 02            CP 0x02
+F36E: 38 1D            JR C, 0xF38D
+F370: 13               INC DE
+F371: 1A               LD A, (DE)
+F372: E6 7F            AND 0x7F
+F374: FE 3A            CP 0x3A
+F376: 1B               DEC DE
+F377: 20 14            JR NZ, 0xF38D
+F379: 1A               LD A, (DE)
+F37A: CD 50 54         CALL 0x5450
+F37D: D6 41            SUB 0x41
+F37F: 38 04            JR C, 0xF385
+F381: FE 04            CP 0x04
+F383: 38 03            JR C, 0xF388
+F385: 3E 81            LD A, 0x81
+F387: C9               RET
+F388: 4F               LD C, A
+F389: 05               DEC B
+F38A: 05               DEC B
+F38B: 13               INC DE
+F38C: 13               INC DE
+F38D: 78               LD A, B
+F38E: B7               OR A
+F38F: 28 34            JR Z, 0xF3C5
+F391: 78               LD A, B
+F392: FE 1D            CP 0x1D
+F394: 3E 82            LD A, 0x82
+F396: D0               RET NC
+F397: C5               PUSH BC
+F398: 21 CE 45         LD HL, 0x45CE
+F39B: 06 1C            LD B, 0x1C
+F39D: 2B               DEC HL
+F39E: 36 20            LD (HL), 0x20
+F3A0: 10 FB            DJNZ 0xF39D
+F3A2: C1               POP BC
+F3A3: 1A               LD A, (DE)
+F3A4: CD 50 54         CALL 0x5450
+F3A7: FE 2E            CP 0x2E
+F3A9: 28 10            JR Z, 0xF3BB
+F3AB: FE 30            CP 0x30
+F3AD: 38 13            JR C, 0xF3C2
+F3AF: FE 3A            CP 0x3A
+F3B1: 38 08            JR C, 0xF3BB
+F3B3: FE 41            CP 0x41
+F3B5: 38 0B            JR C, 0xF3C2
+F3B7: FE 5B            CP 0x5B
+F3B9: 30 07            JR NC, 0xF3C2
+F3BB: 77               LD (HL), A
+F3BC: 23               INC HL
+F3BD: 13               INC DE
+F3BE: 10 E3            DJNZ 0xF3A3
+F3C0: AF               XOR A
+F3C1: C9               RET
+F3C2: 3E 82            LD A, 0x82
+F3C4: C9               RET
+F3C5: 3E 12            LD A, 0x12
+F3C7: C9               RET
+F3C8: E6 7F            AND 0x7F
+F3CA: FE 61            CP 0x61
+F3CC: D8               RET C
+F3CD: FE 7B            CP 0x7B
+F3CF: D0               RET NC
+F3D0: C6 E0            ADD A, 0xE0
+F3D2: C9               RET
+F3D3: 21 AD 44         LD HL, 0x44AD
+F3D6: 71               LD (HL), C
+F3D7: 3E FF            LD A, 0xFF
+F3D9: 32 EB 40         LD (0x40EB), A
+F3DC: 32 A8 43         LD (0x43A8), A
+F3DF: 11 EE 40         LD DE, 0x40EE
+F3E2: CD 75 59         CALL 0x5975
+F3E5: 01 CD 32         LD BC, 0x32CD
+F3E8: 4B               LD C, E
+F3E9: C0               RET NZ
+F3EA: 23               INC HL
+F3EB: EB               EX DE, HL
+F3EC: 21 EE 40         LD HL, 0x40EE
+F3EF: 01 04 00         LD BC, 0x0004
+F3F2: B6               OR (HL)
+F3F3: ED A0            LDI
+F3F5: EA 7A 54         JP PE, 0x547A
+F3F8: 3E 92            LD A, 0x92
+F3FA: C8               RET Z
+F3FB: 4E               LD C, (HL)
+F3FC: 23               INC HL
+F3FD: 46               LD B, (HL)
+F3FE: 23               INC HL
+F3FF: 7E               LD A, (HL)
+F400: 23               INC HL
+F401: B6               OR (HL)
+F402: 3E A5            LD A, 0xA5
+F404: C0               RET NZ
+F405: 0B               DEC BC
+F406: 3E 0F            LD A, 0x0F
+F408: B8               CP B
+F409: 38 F7            JR C, 0xF402
+F40B: 01 AD 44         LD BC, 0x44AD
+F40E: CD 75 59         CALL 0x5975
+F411: 02               LD (BC), A
+F412: CD 32 4B         CALL 0x4B32
+F415: C0               RET NZ
+F416: 11 31 41         LD DE, 0x4131
+F419: 01 02 00         LD BC, 0x0002
+F41C: CD FB 54         CALL 0x54FB
+F41F: 11 53 41         LD DE, 0x4153
+F422: 01 03 00         LD BC, 0x0003
+F425: CD FB 54         CALL 0x54FB
+F428: 11 75 41         LD DE, 0x4175
+F42B: 01 04 00         LD BC, 0x0004
+F42E: CD FB 54         CALL 0x54FB
+F431: 3A AD 44         LD A, (0x44AD)
+F434: CD 2D 55         CALL 0x552D
+F437: B7               OR A
+F438: C0               RET NZ
+F439: ED 43 F6 40      LD (0x40F6), BC
+F43D: ED 53 F8 40      LD (0x40F8), DE
+F441: 3A AD 44         LD A, (0x44AD)
+F444: 32 EB 40         LD (0x40EB), A
+F447: CD 14 58         CALL 0x5814
+F44A: C8               RET Z
+F44B: 21 EB 40         LD HL, 0x40EB
+F44E: 36 FF            LD (HL), 0xFF
+F450: C9               RET
+F451: CD E6 54         CALL 0x54E6
+F454: B7               OR A
+F455: C0               RET NZ
+F456: 11 0F 41         LD DE, 0x410F
+F459: CD FB 54         CALL 0x54FB
+F45C: AF               XOR A
+F45D: C9               RET
+F45E: C5               PUSH BC
+F45F: CB 38            SRL B
+F461: CB 19            RR C
+F463: CB 38            SRL B
+F465: CB 19            RR C
+F467: CB 38            SRL B
+F469: CB 19            RR C
+F46B: 21 53 41         LD HL, 0x4153
+F46E: CD 50 55         CALL 0x5550
+F471: C1               POP BC
+F472: C9               RET
+F473: 79               LD A, C
+F474: 12               LD (DE), A
+F475: 13               INC DE
+F476: 78               LD A, B
+F477: 12               LD (DE), A
+F478: 13               INC DE
+F479: CD 07 55         CALL 0x5507
+F47C: ED B0            LDIR
+F47E: C9               RET
+F47F: 79               LD A, C
+F480: E6 07            AND 0x07
+F482: 21 92 44         LD HL, 0x4492
+F485: 01 20 00         LD BC, 0x0020
+F488: 3C               INC A
+F489: 09               ADD HL, BC
+F48A: 3D               DEC A
+F48B: 20 FC            JR NZ, 0xF489
+F48D: C9               RET
+F48E: 21 0F 41         LD HL, 0x410F
+F491: 4E               LD C, (HL)
+F492: 23               INC HL
+F493: 46               LD B, (HL)
+F494: 23               INC HL
+F495: E5               PUSH HL
+F496: CD E6 54         CALL 0x54E6
+F499: D1               POP DE
+F49A: B7               OR A
+F49B: C0               RET NZ
+F49C: CD 07 55         CALL 0x5507
+F49F: EB               EX DE, HL
+F4A0: ED B0            LDIR
+F4A2: C3 FF 55         JP 0x55FF
+F4A5: 21 AD 44         LD HL, 0x44AD
+F4A8: E5               PUSH HL
+F4A9: 77               LD (HL), A
+F4AA: 23               INC HL
+F4AB: 06 04            LD B, 0x04
+F4AD: 36 00            LD (HL), 0x00
+F4AF: 23               INC HL
+F4B0: 10 FB            DJNZ 0xF4AD
+F4B2: EB               EX DE, HL
+F4B3: C1               POP BC
+F4B4: CD 75 59         CALL 0x5975
+F4B7: 03               INC BC
+F4B8: CD 32 4B         CALL 0x4B32
+F4BB: F8               RET M
+F4BC: ED 4B C2 44      LD BC, (0x44C2)
+F4C0: ED 5B C4 44      LD DE, (0x44C4)
+F4C4: C9               RET
+F4C5: 21 0F 41         LD HL, 0x410F
+F4C8: C5               PUSH BC
+F4C9: CD 72 55         CALL 0x5572
+F4CC: 28 17            JR Z, 0xF4E5
+F4CE: B7               OR A
+F4CF: 20 14            JR NZ, 0xF4E5
+F4D1: 11 B2 44         LD DE, 0x44B2
+F4D4: 01 AD 44         LD BC, 0x44AD
+F4D7: 60               LD H, B
+F4D8: 69               LD L, C
+F4D9: CD 75 59         CALL 0x5975
+F4DC: 02               LD (BC), A
+F4DD: C1               POP BC
+F4DE: CD 32 4B         CALL 0x4B32
+F4E1: F0               RET P
+F4E2: 36 FF            LD (HL), 0xFF
+F4E4: C9               RET
+F4E5: C1               POP BC
+F4E6: C9               RET
+F4E7: 21 0F 41         LD HL, 0x410F
+F4EA: 11 0A 00         LD DE, 0x000A
+F4ED: 19               ADD HL, DE
+F4EE: 7E               LD A, (HL)
+F4EF: D6 01            SUB 0x01
+F4F1: 23               INC HL
+F4F2: 7E               LD A, (HL)
+F4F3: 99               SBC A, C
+F4F4: 23               INC HL
+F4F5: 7E               LD A, (HL)
+F4F6: 98               SBC A, B
+F4F7: 23               INC HL
+F4F8: 7E               LD A, (HL)
+F4F9: DE 00            SBC A, 0x00
+F4FB: 38 0F            JR C, 0xF50C
+F4FD: 11 F6 FF         LD DE, 0xFFF6
+F500: 19               ADD HL, DE
+F501: 7E               LD A, (HL)
+F502: E6 03            AND 0x03
+F504: 28 0A            JR Z, 0xF510
+F506: 3D               DEC A
+F507: 28 1A            JR Z, 0xF523
+F509: 3E A5            LD A, 0xA5
+F50B: C9               RET
+F50C: 3E F7            LD A, 0xF7
+F50E: B7               OR A
+F50F: C9               RET
+F510: 78               LD A, B
+F511: B7               OR A
+F512: 20 0B            JR NZ, 0xF51F
+F514: 79               LD A, C
+F515: FE 04            CP 0x04
+F517: 30 06            JR NC, 0xF51F
+F519: 11 0F 00         LD DE, 0x000F
+F51C: 19               ADD HL, DE
+F51D: 18 1E            JR 0xF53D
+F51F: 3E A5            LD A, 0xA5
+F521: B7               OR A
+F522: C9               RET
+F523: 78               LD A, B
+F524: B7               OR A
+F525: 20 F8            JR NZ, 0xF51F
+F527: 79               LD A, C
+F528: E6 3F            AND 0x3F
+F52A: F5               PUSH AF
+F52B: 79               LD A, C
+F52C: E6 C0            AND 0xC0
+F52E: 0F               RRCA
+F52F: 0F               RRCA
+F530: 0F               RRCA
+F531: 0F               RRCA
+F532: C6 0F            ADD A, 0x0F
+F534: 4F               LD C, A
+F535: 09               ADD HL, BC
+F536: CD 88 57         CALL 0x5788
+F539: C1               POP BC
+F53A: B7               OR A
+F53B: C0               RET NZ
+F53C: 78               LD A, B
+F53D: 07               RLCA
+F53E: 07               RLCA
+F53F: 06 00            LD B, 0x00
+F541: 4F               LD C, A
+F542: 09               ADD HL, BC
+F543: E5               PUSH HL
+F544: 7E               LD A, (HL)
+F545: 23               INC HL
+F546: A6               AND (HL)
+F547: 23               INC HL
+F548: A6               AND (HL)
+F549: 23               INC HL
+F54A: A6               AND (HL)
+F54B: D1               POP DE
+F54C: 3C               INC A
+F54D: 3E A5            LD A, 0xA5
+F54F: 28 D0            JR Z, 0xF521
+F551: 21 AD 44         LD HL, 0x44AD
+F554: 3A EB 40         LD A, (0x40EB)
+F557: 48               LD C, B
+F558: 06 05            LD B, 0x05
+F55A: BE               CP (HL)
+F55B: 28 02            JR Z, 0xF55F
+F55D: 77               LD (HL), A
+F55E: 0C               INC C
+F55F: 23               INC HL
+F560: 1A               LD A, (DE)
+F561: 13               INC DE
+F562: 10 F6            DJNZ 0xF55A
+F564: 79               LD A, C
+F565: B7               OR A
+F566: 3E 00            LD A, 0x00
+F568: C9               RET
+F569: C5               PUSH BC
+F56A: D5               PUSH DE
+F56B: 01 AD 44         LD BC, 0x44AD
+F56E: 11 B2 44         LD DE, 0x44B2
+F571: CD 75 59         CALL 0x5975
+F574: 04               INC B
+F575: 18 0C            JR 0xF583
+F577: C5               PUSH BC
+F578: D5               PUSH DE
+F579: 01 AD 44         LD BC, 0x44AD
+F57C: 11 B2 44         LD DE, 0x44B2
+F57F: CD 75 59         CALL 0x5975
+F582: 05               DEC B
+F583: D1               POP DE
+F584: C1               POP BC
+F585: CD 32 4B         CALL 0x4B32
+F588: B7               OR A
+F589: C9               RET
+F58A: AF               XOR A
+F58B: 32 97 41         LD (0x4197), A
+F58E: 32 98 41         LD (0x4198), A
+F591: 06 04            LD B, 0x04
+F593: C5               PUSH BC
+F594: E5               PUSH HL
+F595: CD 37 56         CALL 0x5637
+F598: E1               POP HL
+F599: C1               POP BC
+F59A: FE A3            CP 0xA3
+F59C: 28 09            JR Z, 0xF5A7
+F59E: FE A0            CP 0xA0
+F5A0: 28 05            JR Z, 0xF5A7
+F5A2: B7               OR A
+F5A3: C0               RET NZ
+F5A4: 10 ED            DJNZ 0xF593
+F5A6: C9               RET
+F5A7: CB 50            BIT 2, B
+F5A9: C0               RET NZ
+F5AA: AF               XOR A
+F5AB: C9               RET
+F5AC: 21 0F 41         LD HL, 0x410F
+F5AF: 32 A7 43         LD (0x43A7), A
+F5B2: 23               INC HL
+F5B3: 23               INC HL
+F5B4: 23               INC HL
+F5B5: 7E               LD A, (HL)
+F5B6: E6 02            AND 0x02
+F5B8: 3E A5            LD A, 0xA5
+F5BA: C0               RET NZ
+F5BB: E5               PUSH HL
+F5BC: 11 07 00         LD DE, 0x0007
+F5BF: 19               ADD HL, DE
+F5C0: 7E               LD A, (HL)
+F5C1: C6 FF            ADD A, 0xFF
+F5C3: 23               INC HL
+F5C4: 7E               LD A, (HL)
+F5C5: 8A               ADC A, D
+F5C6: 4F               LD C, A
+F5C7: 23               INC HL
+F5C8: 7E               LD A, (HL)
+F5C9: 8A               ADC A, D
+F5CA: 47               LD B, A
+F5CB: 23               INC HL
+F5CC: 7E               LD A, (HL)
+F5CD: 8A               ADC A, D
+F5CE: E1               POP HL
+F5CF: 3E A3            LD A, 0xA3
+F5D1: C0               RET NZ
+F5D2: 04               INC B
+F5D3: 05               DEC B
+F5D4: C0               RET NZ
+F5D5: E5               PUSH HL
+F5D6: C5               PUSH BC
+F5D7: 7E               LD A, (HL)
+F5D8: E6 03            AND 0x03
+F5DA: 20 0B            JR NZ, 0xF5E7
+F5DC: 79               LD A, C
+F5DD: FE 04            CP 0x04
+F5DF: 3E 00            LD A, 0x00
+F5E1: D4 D4 56         CALL NC, 0x56D4
+F5E4: B7               OR A
+F5E5: 20 0C            JR NZ, 0xF5F3
+F5E7: CD 5C 58         CALL 0x585C
+F5EA: EB               EX DE, HL
+F5EB: 22 FF 40         LD (0x40FF), HL
+F5EE: 60               LD H, B
+F5EF: 69               LD L, C
+F5F0: 22 01 41         LD (0x4101), HL
+F5F3: C1               POP BC
+F5F4: E1               POP HL
+F5F5: B7               OR A
+F5F6: C0               RET NZ
+F5F7: E5               PUSH HL
+F5F8: 7E               LD A, (HL)
+F5F9: 03               INC BC
+F5FA: 11 07 00         LD DE, 0x0007
+F5FD: 19               ADD HL, DE
+F5FE: 72               LD (HL), D
+F5FF: 23               INC HL
+F600: 71               LD (HL), C
+F601: 23               INC HL
+F602: 70               LD (HL), B
+F603: 23               INC HL
+F604: 72               LD (HL), D
+F605: 0B               DEC BC
+F606: 11 05 00         LD DE, 0x0005
+F609: 19               ADD HL, DE
+F60A: E6 03            AND 0x03
+F60C: C4 22 57         CALL NZ, 0x5722
+F60F: B7               OR A
+F610: 20 E2            JR NZ, 0xF5F4
+F612: CB 21            SLA C
+F614: CB 21            SLA C
+F616: 09               ADD HL, BC
+F617: EB               EX DE, HL
+F618: 21 FF 40         LD HL, 0x40FF
+F61B: 0E 04            LD C, 0x04
+F61D: ED B0            LDIR
+F61F: 3A A7 43         LD A, (0x43A7)
+F622: B7               OR A
+F623: E1               POP HL
+F624: 20 0D            JR NZ, 0xF633
+F626: 2B               DEC HL
+F627: 2B               DEC HL
+F628: 2B               DEC HL
+F629: CD 19 55         CALL 0x5519
+F62C: B7               OR A
+F62D: C0               RET NZ
+F62E: CD C6 58         CALL 0x58C6
+F631: B7               OR A
+F632: C0               RET NZ
+F633: 21 FF 40         LD HL, 0x40FF
+F636: 11 AD 44         LD DE, 0x44AD
+F639: 3A EB 40         LD A, (0x40EB)
+F63C: 12               LD (DE), A
+F63D: 13               INC DE
+F63E: 01 04 00         LD BC, 0x0004
+F641: ED B0            LDIR
+F643: 78               LD A, B
+F644: C0               RET NZ
+F645: 12               LD (DE), A
+F646: 13               INC DE
+F647: 10 FC            DJNZ 0xF645
+F649: C3 F1 55         JP 0x55F1
+F64C: E5               PUSH HL
+F64D: CD 70 57         CALL 0x5770
+F650: B7               OR A
+F651: CC 5C 58         CALL Z, 0x585C
+F654: E1               POP HL
+F655: B7               OR A
+F656: C0               RET NZ
+F657: E5               PUSH HL
+F658: 21 A8 43         LD HL, 0x43A8
+F65B: 3A EB 40         LD A, (0x40EB)
+F65E: 77               LD (HL), A
+F65F: 23               INC HL
+F660: 73               LD (HL), E
+F661: 23               INC HL
+F662: 72               LD (HL), D
+F663: 23               INC HL
+F664: 71               LD (HL), C
+F665: 23               INC HL
+F666: 70               LD (HL), B
+F667: 23               INC HL
+F668: EB               EX DE, HL
+F669: E1               POP HL
+F66A: E5               PUSH HL
+F66B: 01 0F 00         LD BC, 0x000F
+F66E: 09               ADD HL, BC
+F66F: 01 10 00         LD BC, 0x0010
+F672: ED B0            LDIR
+F674: EB               EX DE, HL
+F675: 06 F0            LD B, 0xF0
+F677: 36 FF            LD (HL), 0xFF
+F679: 23               INC HL
+F67A: 10 FB            DJNZ 0xF677
+F67C: E1               POP HL
+F67D: 34               INC (HL)
+F67E: 01 0F 00         LD BC, 0x000F
+F681: 09               ADD HL, BC
+F682: EB               EX DE, HL
+F683: 21 A9 43         LD HL, 0x43A9
+F686: 01 04 00         LD BC, 0x0004
+F689: ED B0            LDIR
+F68B: EB               EX DE, HL
+F68C: 06 0C            LD B, 0x0C
+F68E: 36 FF            LD (HL), 0xFF
+F690: 23               INC HL
+F691: 10 FB            DJNZ 0xF68E
+F693: 3E FF            LD A, 0xFF
+F695: 32 A6 43         LD (0x43A6), A
+F698: AF               XOR A
+F699: C9               RET
+F69A: C5               PUSH BC
+F69B: 79               LD A, C
+F69C: E6 C0            AND 0xC0
+F69E: 0F               RRCA
+F69F: 0F               RRCA
+F6A0: 0F               RRCA
+F6A1: 0F               RRCA
+F6A2: 4F               LD C, A
+F6A3: 09               ADD HL, BC
+F6A4: 7E               LD A, (HL)
+F6A5: 23               INC HL
+F6A6: A6               AND (HL)
+F6A7: 23               INC HL
+F6A8: A6               AND (HL)
+F6A9: 23               INC HL
+F6AA: A6               AND (HL)
+F6AB: 3C               INC A
+F6AC: 20 2C            JR NZ, 0xF6DA
+F6AE: E5               PUSH HL
+F6AF: CD 70 57         CALL 0x5770
+F6B2: B7               OR A
+F6B3: CC 5C 58         CALL Z, 0x585C
+F6B6: E1               POP HL
+F6B7: B7               OR A
+F6B8: 20 26            JR NZ, 0xF6E0
+F6BA: 70               LD (HL), B
+F6BB: 2B               DEC HL
+F6BC: 71               LD (HL), C
+F6BD: 2B               DEC HL
+F6BE: 72               LD (HL), D
+F6BF: 2B               DEC HL
+F6C0: 73               LD (HL), E
+F6C1: 11 A8 43         LD DE, 0x43A8
+F6C4: 3A EB 40         LD A, (0x40EB)
+F6C7: 12               LD (DE), A
+F6C8: 13               INC DE
+F6C9: 01 04 00         LD BC, 0x0004
+F6CC: ED B0            LDIR
+F6CE: EB               EX DE, HL
+F6CF: 36 FF            LD (HL), 0xFF
+F6D1: 23               INC HL
+F6D2: 10 FB            DJNZ 0xF6CF
+F6D4: AF               XOR A
+F6D5: 21 AD 43         LD HL, 0x43AD
+F6D8: 18 06            JR 0xF6E0
+F6DA: 2B               DEC HL
+F6DB: 2B               DEC HL
+F6DC: 2B               DEC HL
+F6DD: CD 88 57         CALL 0x5788
+F6E0: C1               POP BC
+F6E1: C0               RET NZ
+F6E2: 3D               DEC A
+F6E3: 32 A6 43         LD (0x43A6), A
+F6E6: AF               XOR A
+F6E7: C9               RET
+F6E8: 11 A6 43         LD DE, 0x43A6
+F6EB: 1A               LD A, (DE)
+F6EC: B7               OR A
+F6ED: C8               RET Z
+F6EE: AF               XOR A
+F6EF: 12               LD (DE), A
+F6F0: 11 AD 43         LD DE, 0x43AD
+F6F3: 01 A8 43         LD BC, 0x43A8
+F6F6: 0A               LD A, (BC)
+F6F7: 3C               INC A
+F6F8: C8               RET Z
+F6F9: CD 75 59         CALL 0x5975
+F6FC: 05               DEC B
+F6FD: C3 32 4B         JP 0x4B32
+F700: E5               PUSH HL
+F701: EB               EX DE, HL
+F702: 21 A8 43         LD HL, 0x43A8
+F705: 3A EB 40         LD A, (0x40EB)
+F708: 06 05            LD B, 0x05
+F70A: BE               CP (HL)
+F70B: 20 08            JR NZ, 0xF715
+F70D: 23               INC HL
+F70E: 1A               LD A, (DE)
+F70F: 13               INC DE
+F710: 10 F8            DJNZ 0xF70A
+F712: D1               POP DE
+F713: AF               XOR A
+F714: C9               RET
+F715: CD 70 57         CALL 0x5770
+F718: B7               OR A
+F719: E1               POP HL
+F71A: C0               RET NZ
+F71B: 11 A8 43         LD DE, 0x43A8
+F71E: D5               PUSH DE
+F71F: 3A EB 40         LD A, (0x40EB)
+F722: 12               LD (DE), A
+F723: 13               INC DE
+F724: 01 04 00         LD BC, 0x0004
+F727: ED B0            LDIR
+F729: C1               POP BC
+F72A: 62               LD H, D
+F72B: 6B               LD L, E
+F72C: CD 75 59         CALL 0x5975
+F72F: 02               LD (BC), A
+F730: CD 32 4B         CALL 0x4B32
+F733: C8               RET Z
+F734: 21 A8 43         LD HL, 0x43A8
+F737: 36 FF            LD (HL), 0xFF
+F739: C9               RET
+F73A: E5               PUSH HL
+F73B: 23               INC HL
+F73C: 7E               LD A, (HL)
+F73D: E6 03            AND 0x03
+F73F: 4F               LD C, A
+F740: 11 0F 00         LD DE, 0x000F
+F743: 19               ADD HL, DE
+F744: 06 04            LD B, 0x04
+F746: CD D3 57         CALL 0x57D3
+F749: E1               POP HL
+F74A: C9               RET
+F74B: 7E               LD A, (HL)
+F74C: 23               INC HL
+F74D: A6               AND (HL)
+F74E: 23               INC HL
+F74F: A6               AND (HL)
+F750: 23               INC HL
+F751: A6               AND (HL)
+F752: E5               PUSH HL
+F753: 3C               INC A
+F754: 28 2D            JR Z, 0xF783
+F756: AF               XOR A
+F757: 2B               DEC HL
+F758: 2B               DEC HL
+F759: 2B               DEC HL
+F75A: E5               PUSH HL
+F75B: C5               PUSH BC
+F75C: CD ED 58         CALL 0x58ED
+F75F: CD 12 58         CALL 0x5812
+F762: B7               OR A
+F763: 20 1C            JR NZ, 0xF781
+F765: C1               POP BC
+F766: E1               POP HL
+F767: 79               LD A, C
+F768: B7               OR A
+F769: 28 18            JR Z, 0xF783
+F76B: E5               PUSH HL
+F76C: C5               PUSH BC
+F76D: CD 88 57         CALL 0x5788
+F770: B7               OR A
+F771: 28 06            JR Z, 0xF779
+F773: CD 12 58         CALL 0x5812
+F776: B7               OR A
+F777: 18 08            JR 0xF781
+F779: C1               POP BC
+F77A: C5               PUSH BC
+F77B: 0D               DEC C
+F77C: 06 40            LD B, 0x40
+F77E: CD D3 57         CALL 0x57D3
+F781: C1               POP BC
+F782: E1               POP HL
+F783: E1               POP HL
+F784: C0               RET NZ
+F785: 23               INC HL
+F786: 10 C3            DJNZ 0xF74B
+F788: AF               XOR A
+F789: C9               RET
+F78A: DD E9            JP (IX)
+F78C: 2A 3D 41         LD HL, (0x413D)
+F78F: 7C               LD A, H
+F790: B5               OR L
+F791: 3E A5            LD A, 0xA5
+F793: C0               RET NZ
+F794: 2A 3B 41         LD HL, (0x413B)
+F797: 01 01 02         LD BC, 0x0201
+F79A: ED 42            SBC HL, BC
+F79C: D0               RET NC
+F79D: 01 00 00         LD BC, 0x0000
+F7A0: 11 9B 41         LD DE, 0x419B
+F7A3: 21 A5 41         LD HL, 0x41A5
+F7A6: E5               PUSH HL
+F7A7: D5               PUSH DE
+F7A8: 21 31 41         LD HL, 0x4131
+F7AB: CD 50 55         CALL 0x5550
+F7AE: D1               POP DE
+F7AF: E1               POP HL
+F7B0: FE F7            CP 0xF7
+F7B2: 28 19            JR Z, 0xF7CD
+F7B4: B7               OR A
+F7B5: C0               RET NZ
+F7B6: C5               PUSH BC
+F7B7: E5               PUSH HL
+F7B8: 21 AD 44         LD HL, 0x44AD
+F7BB: 01 05 00         LD BC, 0x0005
+F7BE: ED B0            LDIR
+F7C0: EB               EX DE, HL
+F7C1: E3               EX (SP), HL
+F7C2: EB               EX DE, HL
+F7C3: 06 01            LD B, 0x01
+F7C5: ED B0            LDIR
+F7C7: EB               EX DE, HL
+F7C8: D1               POP DE
+F7C9: C1               POP BC
+F7CA: 03               INC BC
+F7CB: 18 D9            JR 0xF7A6
+F7CD: AF               XOR A
+F7CE: 67               LD H, A
+F7CF: 6F               LD L, A
+F7D0: 22 99 41         LD (0x4199), HL
+F7D3: C9               RET
+F7D4: ED 5B 97 41      LD DE, (0x4197)
+F7D8: 06 05            LD B, 0x05
+F7DA: C5               PUSH BC
+F7DB: D5               PUSH DE
+F7DC: 01 00 00         LD BC, 0x0000
+F7DF: CD F5 58         CALL 0x58F5
+F7E2: EB               EX DE, HL
+F7E3: D1               POP DE
+F7E4: B7               OR A
+F7E5: 20 04            JR NZ, 0xF7EB
+F7E7: 78               LD A, B
+F7E8: A6               AND (HL)
+F7E9: 28 44            JR Z, 0xF82F
+F7EB: C1               POP BC
+F7EC: 13               INC DE
+F7ED: 10 EB            DJNZ 0xF7DA
+F7EF: 08               EX AF, AF'
+F7F0: F5               PUSH AF
+F7F1: 21 A5 41         LD HL, 0x41A5
+F7F4: 50               LD D, B
+F7F5: 58               LD E, B
+F7F6: 4E               LD C, (HL)
+F7F7: 23               INC HL
+F7F8: 7E               LD A, (HL)
+F7F9: 06 08            LD B, 0x08
+F7FB: 1F               RRA
+F7FC: CB 19            RR C
+F7FE: 38 0B            JR C, 0xF80B
+F800: 08               EX AF, AF'
+F801: 38 01            JR C, 0xF804
+F803: D5               PUSH DE
+F804: 79               LD A, C
+F805: E6 07            AND 0x07
+F807: 28 07            JR Z, 0xF810
+F809: 37               SCF
+F80A: 08               EX AF, AF'
+F80B: 13               INC DE
+F80C: 10 ED            DJNZ 0xF7FB
+F80E: 18 E6            JR 0xF7F6
+F810: 01 00 00         LD BC, 0x0000
+F813: D5               PUSH DE
+F814: 13               INC DE
+F815: 13               INC DE
+F816: 13               INC DE
+F817: CD 1E 59         CALL 0x591E
+F81A: D1               POP DE
+F81B: E1               POP HL
+F81C: 08               EX AF, AF'
+F81D: F1               POP AF
+F81E: 08               EX AF, AF'
+F81F: 30 07            JR NC, 0xF828
+F821: EB               EX DE, HL
+F822: CD 1E 59         CALL 0x591E
+F825: 3E A0            LD A, 0xA0
+F827: D8               RET C
+F828: D5               PUSH DE
+F829: CD 02 59         CALL 0x5902
+F82C: EB               EX DE, HL
+F82D: D1               POP DE
+F82E: F5               PUSH AF
+F82F: F1               POP AF
+F830: 7E               LD A, (HL)
+F831: B0               OR B
+F832: 77               LD (HL), A
+F833: CD 3B 59         CALL 0x593B
+F836: AF               XOR A
+F837: 47               LD B, A
+F838: 4F               LD C, A
+F839: ED 53 97 41      LD (0x4197), DE
+F83D: C9               RET
+F83E: 21 99 41         LD HL, 0x4199
+F841: 01 9B 41         LD BC, 0x419B
+F844: 11 A5 41         LD DE, 0x41A5
+F847: 7E               LD A, (HL)
+F848: B7               OR A
+F849: 28 09            JR Z, 0xF854
+F84B: CD 75 59         CALL 0x5975
+F84E: 04               INC B
+F84F: CD 32 4B         CALL 0x4B32
+F852: C0               RET NZ
+F853: 77               LD (HL), A
+F854: 21 9A 41         LD HL, 0x419A
+F857: 01 A0 41         LD BC, 0x41A0
+F85A: 11 A5 42         LD DE, 0x42A5
+F85D: 7E               LD A, (HL)
+F85E: B7               OR A
+F85F: C8               RET Z
+F860: 18 E9            JR 0xF84B
+F862: 21 AE 44         LD HL, 0x44AE
+F865: 5E               LD E, (HL)
+F866: 23               INC HL
+F867: 56               LD D, (HL)
+F868: 23               INC HL
+F869: 4E               LD C, (HL)
+F86A: 23               INC HL
+F86B: 46               LD B, (HL)
+F86C: 23               INC HL
+F86D: 78               LD A, B
+F86E: A1               AND C
+F86F: A2               AND D
+F870: A3               AND E
+F871: 04               INC B
+F872: 3C               INC A
+F873: C8               RET Z
+F874: 05               DEC B
+F875: CD 1E 59         CALL 0x591E
+F878: B7               OR A
+F879: C0               RET NZ
+F87A: 7B               LD A, E
+F87B: E6 07            AND 0x07
+F87D: 06 03            LD B, 0x03
+F87F: CB 3A            SRL D
+F881: CB 1B            RR E
+F883: 10 FA            DJNZ 0xF87F
+F885: 4A               LD C, D
+F886: E5               PUSH HL
+F887: 21 A5 41         LD HL, 0x41A5
+F88A: 19               ADD HL, DE
+F88B: EB               EX DE, HL
+F88C: E1               POP HL
+F88D: 06 80            LD B, 0x80
+F88F: 3C               INC A
+F890: CB 00            RLC B
+F892: 3D               DEC A
+F893: 20 FB            JR NZ, 0xF890
+F895: C9               RET
+F896: E5               PUSH HL
+F897: 21 F2 40         LD HL, 0x40F2
+F89A: 37               SCF
+F89B: 7E               LD A, (HL)
+F89C: 23               INC HL
+F89D: 9B               SBC A, E
+F89E: 7E               LD A, (HL)
+F89F: 23               INC HL
+F8A0: 9A               SBC A, D
+F8A1: 7E               LD A, (HL)
+F8A2: 23               INC HL
+F8A3: 99               SBC A, C
+F8A4: 7E               LD A, (HL)
+F8A5: 98               SBC A, B
+F8A6: E1               POP HL
+F8A7: 3E A5            LD A, 0xA5
+F8A9: D8               RET C
+F8AA: AF               XOR A
+F8AB: C9               RET
+F8AC: B7               OR A
+F8AD: 20 0E            JR NZ, 0xF8BD
+F8AF: 1A               LD A, (DE)
+F8B0: A8               XOR B
+F8B1: 12               LD (DE), A
+F8B2: AF               XOR A
+F8B3: 0D               DEC C
+F8B4: 21 99 41         LD HL, 0x4199
+F8B7: 20 01            JR NZ, 0xF8BA
+F8B9: 23               INC HL
+F8BA: 36 FF            LD (HL), 0xFF
+F8BC: C9               RET
+F8BD: 3E 11            LD A, 0x11
+F8BF: C3 32 4B         JP 0x4B32
+F8C2: B7               OR A
+F8C3: C0               RET NZ
+F8C4: 1A               LD A, (DE)
+F8C5: A0               AND B
+F8C6: C8               RET Z
+F8C7: 3E B2            LD A, 0xB2
+F8C9: C9               RET
+F8CA: B7               OR A
+F8CB: C0               RET NZ
+F8CC: 18 E1            JR 0xF8AF
+F8CE: 21 00 00         LD HL, 0x0000
+F8D1: 54               LD D, H
+F8D2: 5D               LD E, L
+F8D3: E5               PUSH HL
+F8D4: D5               PUSH DE
+F8D5: 01 00 00         LD BC, 0x0000
+F8D8: CD F5 58         CALL 0x58F5
+F8DB: B7               OR A
+F8DC: 1A               LD A, (DE)
+F8DD: D1               POP DE
+F8DE: 20 08            JR NZ, 0xF8E8
+F8E0: 13               INC DE
+F8E1: E1               POP HL
+F8E2: A0               AND B
+F8E3: 28 EE            JR Z, 0xF8D3
+F8E5: 23               INC HL
+F8E6: 18 EB            JR 0xF8D3
+F8E8: C1               POP BC
+F8E9: C9               RET
+F8EA: 00               NOP
+F8EB: 00               NOP
+F8EC: 00               NOP
+F8ED: E3               EX (SP), HL
+F8EE: 7E               LD A, (HL)
+F8EF: 23               INC HL
+F8F0: E3               EX (SP), HL
+F8F1: ED 73 19 46      LD (0x4619), SP
+F8F5: 31 89 4A         LD SP, 0x4A89
+F8F8: FD E5            PUSH IY
+F8FA: DD E5            PUSH IX
+F8FC: 08               EX AF, AF'
+F8FD: F5               PUSH AF
+F8FE: AF               XOR A
+F8FF: 32 1B 46         LD (0x461B), A
+F902: 08               EX AF, AF'
+F903: E5               PUSH HL
+F904: E5               PUSH HL
+F905: 21 B8 59         LD HL, 0x59B8
+F908: E3               EX (SP), HL
+F909: 3D               DEC A
+F90A: CA CA 59         JP Z, 0x59CA
+F90D: 3D               DEC A
+F90E: CA B4 5A         JP Z, 0x5AB4
+F911: 3D               DEC A
+F912: CA B6 5A         JP Z, 0x5AB6
+F915: 3D               DEC A
+F916: CA B9 5A         JP Z, 0x5AB9
+F919: 3D               DEC A
+F91A: CA BC 5A         JP Z, 0x5ABC
+F91D: 3D               DEC A
+F91E: CA 40 5B         JP Z, 0x5B40
+F921: 3D               DEC A
+F922: CA F8 5D         JP Z, 0x5DF8
+F925: 3D               DEC A
+F926: CA 9C 5F         JP Z, 0x5F9C
+F929: 3D               DEC A
+F92A: CA A2 5A         JP Z, 0x5AA2
+F92D: 3E F1            LD A, 0xF1
+F92F: C9               RET
+F930: E1               POP HL
+F931: 08               EX AF, AF'
+F932: F1               POP AF
+F933: 08               EX AF, AF'
+F934: DD E1            POP IX
+F936: FD E1            POP IY
+F938: ED 7B 19 46      LD SP, (0x4619)
+F93C: B7               OR A
+F93D: C0               RET NZ
+F93E: 3A 1B 46         LD A, (0x461B)
+F941: C9               RET
+F942: 79               LD A, C
+F943: FE 04            CP 0x04
+F945: 3E F2            LD A, 0xF2
+F947: D0               RET NC
+F948: D5               PUSH DE
+F949: 11 4D 4A         LD DE, 0x4A4D
+F94C: 1B               DEC DE
+F94D: 1A               LD A, (DE)
+F94E: 67               LD H, A
+F94F: 1B               DEC DE
+F950: 1A               LD A, (DE)
+F951: 6F               LD L, A
+F952: B4               OR H
+F953: 28 12            JR Z, 0xF967
+F955: 79               LD A, C
+F956: BE               CP (HL)
+F957: 20 F3            JR NZ, 0xF94C
+F959: 36 FF            LD (HL), 0xFF
+F95B: 2B               DEC HL
+F95C: CB 46            BIT 0, (HL)
+F95E: 28 EC            JR Z, 0xF94C
+F960: 3E 02            LD A, 0x02
+F962: 32 1B 46         LD (0x461B), A
+F965: 18 E5            JR 0xF94C
+F967: 47               LD B, A
+F968: CD 1B 5A         CALL 0x5A1B
+F96B: D1               POP DE
+F96C: B7               OR A
+F96D: F8               RET M
+F96E: E5               PUSH HL
+F96F: 01 08 00         LD BC, 0x0008
+F972: 09               ADD HL, BC
+F973: 0E 08            LD C, 0x08
+F975: ED B0            LDIR
+F977: E1               POP HL
+F978: 7E               LD A, (HL)
+F979: 3D               DEC A
+F97A: 23               INC HL
+F97B: B6               OR (HL)
+F97C: 3E 91            LD A, 0x91
+F97E: C0               RET NZ
+F97F: 01 04 00         LD BC, 0x0004
+F982: 09               ADD HL, BC
+F983: CB FE            SET 7, (HL)
+F985: EB               EX DE, HL
+F986: AF               XOR A
+F987: 08               EX AF, AF'
+F988: CD E2 5B         CALL 0x5BE2
+F98B: EB               EX DE, HL
+F98C: 01 03 00         LD BC, 0x0003
+F98F: ED B0            LDIR
+F991: 08               EX AF, AF'
+F992: C9               RET
+F993: 21 20 46         LD HL, 0x4620
+F996: E5               PUSH HL
+F997: FD E1            POP IY
+F999: 71               LD (HL), C
+F99A: 23               INC HL
+F99B: 36 00            LD (HL), 0x00
+F99D: 23               INC HL
+F99E: 36 01            LD (HL), 0x01
+F9A0: 23               INC HL
+F9A1: 36 01            LD (HL), 0x01
+F9A3: 79               LD A, C
+F9A4: CD E5 5B         CALL 0x5BE5
+F9A7: 7E               LD A, (HL)
+F9A8: B7               OR A
+F9A9: 28 05            JR Z, 0xF9B0
+F9AB: FD 77 03         LD (IY+0x03), A
+F9AE: A0               AND B
+F9AF: 77               LD (HL), A
+F9B0: CD 52 5B         CALL 0x5B52
+F9B3: 0E 00            LD C, 0x00
+F9B5: 16 03            LD D, 0x03
+F9B7: DD 6E FC         LD L, (IX-0x04)
+F9BA: DD 66 FD         LD H, (IX-0x03)
+F9BD: CD B3 5D         CALL 0x5DB3
+F9C0: B7               OR A
+F9C1: F2 58 5A         JP P, 0x5A58
+F9C4: 21 23 46         LD HL, 0x4623
+F9C7: CB 7E            BIT 7, (HL)
+F9C9: CB FE            SET 7, (HL)
+F9CB: CB 86            RES 0, (HL)
+F9CD: 28 E4            JR Z, 0xF9B3
+F9CF: C9               RET
+F9D0: DD 36 00 FF      LD (IX+0x00), 0xFF
+F9D4: DD CB FF 86      RES 0, (IX-0x01)
+F9D8: E5               PUSH HL
+F9D9: 11 13 00         LD DE, 0x0013
+F9DC: 19               ADD HL, DE
+F9DD: 11 76 5A         LD DE, 0x5A76
+F9E0: 13               INC DE
+F9E1: 23               INC HL
+F9E2: 1A               LD A, (DE)
+F9E3: B7               OR A
+F9E4: 28 07            JR Z, 0xF9ED
+F9E6: BE               CP (HL)
+F9E7: 28 F7            JR Z, 0xF9E0
+F9E9: 3E 90            LD A, 0x90
+F9EB: E1               POP HL
+F9EC: C9               RET
+F9ED: E1               POP HL
+F9EE: C9               RET
+F9EF: 4C               LD C, H
+F9F0: 79               LD A, C
+F9F1: 6E               LD L, (HL)
+F9F2: 78               LD A, B
+F9F3: 20 64            JR NZ, 0xFA59
+F9F5: 69               LD L, C
+F9F6: 73               LD (HL), E
+F9F7: 6B               LD L, E
+F9F8: 73               LD (HL), E
+F9F9: 2C               INC L
+F9FA: 20 43            JR NZ, 0xFA3F
+F9FC: 6F               LD L, A
+F9FD: 70               LD (HL), B
+F9FE: 79               LD A, C
+F9FF: 72               LD (HL), D
+FA00: 69               LD L, C
+FA01: 67               LD H, A
+FA02: 68               LD L, B
+FA03: 74               LD (HL), H
+FA04: 20 49            JR NZ, 0xFA4F
+FA06: 6E               LD L, (HL)
+FA07: 74               LD (HL), H
+FA08: 65               LD H, L
+FA09: 6C               LD L, H
+FA0A: 6C               LD L, H
+FA0B: 69               LD L, C
+FA0C: 67               LD H, A
+FA0D: 65               LD H, L
+FA0E: 6E               LD L, (HL)
+FA0F: 74               LD (HL), H
+FA10: 20 53            JR NZ, 0xFA65
+FA12: 6F               LD L, A
+FA13: 66               LD H, (HL)
+FA14: 74               LD (HL), H
+FA15: 77               LD (HL), A
+FA16: 61               LD H, C
+FA17: 72               LD (HL), D
+FA18: 65               LD H, L
+FA19: 00               NOP
+FA1A: C5               PUSH BC
+FA1B: 06 FF            LD B, 0xFF
+FA1D: CD 1B 5A         CALL 0x5A1B
+FA20: C1               POP BC
+FA21: B7               OR A
+FA22: C0               RET NZ
+FA23: 23               INC HL
+FA24: 23               INC HL
+FA25: 7E               LD A, (HL)
+FA26: FE 18            CP 0x18
+FA28: 3E B5            LD A, 0xB5
+FA2A: C0               RET NZ
+FA2B: E9               JP (HL)
+FA2C: AF               XOR A
+FA2D: 21 3E 80         LD HL, 0x803E
+FA30: 21 3E 01         LD HL, 0x013E
+FA33: 21 3E 81         LD HL, 0x813E
+FA36: 32 1F 46         LD (0x461F), A
+FA39: 0A               LD A, (BC)
+FA3A: 32 20 46         LD (0x4620), A
+FA3D: FE 04            CP 0x04
+FA3F: 3E F2            LD A, 0xF2
+FA41: D0               RET NC
+FA42: 0A               LD A, (BC)
+FA43: CD E5 5B         CALL 0x5BE5
+FA46: CB 7E            BIT 7, (HL)
+FA48: 3E F3            LD A, 0xF3
+FA4A: C8               RET Z
+FA4B: D5               PUSH DE
+FA4C: CD F0 5B         CALL 0x5BF0
+FA4F: E1               POP HL
+FA50: B7               OR A
+FA51: C0               RET NZ
+FA52: FD 21 20 46      LD IY, 0x4620
+FA56: E5               PUSH HL
+FA57: C5               PUSH BC
+FA58: D5               PUSH DE
+FA59: CD 52 5B         CALL 0x5B52
+FA5C: D1               POP DE
+FA5D: C1               POP BC
+FA5E: E1               POP HL
+FA5F: F8               RET M
+FA60: 16 03            LD D, 0x03
+FA62: 20 03            JR NZ, 0xFA67
+FA64: DD 56 FE         LD D, (IX-0x02)
+FA67: 3A 1F 46         LD A, (0x461F)
+FA6A: CB 47            BIT 0, A
+FA6C: 20 1B            JR NZ, 0xFA89
+FA6E: CB 7F            BIT 7, A
+FA70: 7A               LD A, D
+FA71: 28 01            JR Z, 0xFA74
+FA73: B0               OR B
+FA74: A0               AND B
+FA75: 28 1A            JR Z, 0xFA91
+FA77: E5               PUSH HL
+FA78: DD 6E FC         LD L, (IX-0x04)
+FA7B: DD 66 FD         LD H, (IX-0x03)
+FA7E: 0E 00            LD C, 0x00
+FA80: CD B3 5D         CALL 0x5DB3
+FA83: B7               OR A
+FA84: E1               POP HL
+FA85: C0               RET NZ
+FA86: 57               LD D, A
+FA87: 18 08            JR 0xFA91
+FA89: 78               LD A, B
+FA8A: 2F               CPL
+FA8B: A2               AND D
+FA8C: 57               LD D, A
+FA8D: DD CB FF C6      SET 0, (IX-0x01)
+FA91: DD 72 FE         LD (IX-0x02), D
+FA94: DD 5E FC         LD E, (IX-0x04)
+FA97: DD 56 FD         LD D, (IX-0x03)
+FA9A: 01 00 01         LD BC, 0x0100
+FA9D: EB               EX DE, HL
+FA9E: 3A 26 46         LD A, (0x4626)
+FAA1: 3D               DEC A
+FAA2: 28 03            JR Z, 0xFAA7
+FAA4: 09               ADD HL, BC
+FAA5: 18 FA            JR 0xFAA1
+FAA7: 3A 1F 46         LD A, (0x461F)
+FAAA: 0F               RRCA
+FAAB: 30 01            JR NC, 0xFAAE
+FAAD: EB               EX DE, HL
+FAAE: ED B0            LDIR
+FAB0: EE C0            XOR 0xC0
+FAB2: 3E 00            LD A, 0x00
+FAB4: C0               RET NZ
+FAB5: C3 AA 5B         JP 0x5BAA
+FAB8: 21 4D 4A         LD HL, 0x4A4D
+FABB: 2B               DEC HL
+FABC: 46               LD B, (HL)
+FABD: 2B               DEC HL
+FABE: 4E               LD C, (HL)
+FABF: 79               LD A, C
+FAC0: B0               OR B
+FAC1: C8               RET Z
+FAC2: C5               PUSH BC
+FAC3: DD E1            POP IX
+FAC5: CD AA 5B         CALL 0x5BAA
+FAC8: 18 F1            JR 0xFABB
+FACA: 21 4D 4A         LD HL, 0x4A4D
+FACD: 2B               DEC HL
+FACE: 56               LD D, (HL)
+FACF: 2B               DEC HL
+FAD0: 5E               LD E, (HL)
+FAD1: 7A               LD A, D
+FAD2: B3               OR E
+FAD3: 28 1C            JR Z, 0xFAF1
+FAD5: D5               PUSH DE
+FAD6: DD E1            POP IX
+FAD8: FD E5            PUSH IY
+FADA: D5               PUSH DE
+FADB: 06 03            LD B, 0x03
+FADD: 1A               LD A, (DE)
+FADE: FD 96 00         SUB (IY+0x00)
+FAE1: 13               INC DE
+FAE2: FD 23            INC IY
+FAE4: 20 02            JR NZ, 0xFAE8
+FAE6: 10 F5            DJNZ 0xFADD
+FAE8: D1               POP DE
+FAE9: FD E1            POP IY
+FAEB: 20 E0            JR NZ, 0xFACD
+FAED: 23               INC HL
+FAEE: D5               PUSH DE
+FAEF: 18 19            JR 0xFB0A
+FAF1: 23               INC HL
+FAF2: 23               INC HL
+FAF3: 5E               LD E, (HL)
+FAF4: 23               INC HL
+FAF5: 56               LD D, (HL)
+FAF6: D5               PUSH DE
+FAF7: D5               PUSH DE
+FAF8: DD E1            POP IX
+FAFA: CD AA 5B         CALL 0x5BAA
+FAFD: D1               POP DE
+FAFE: D5               PUSH DE
+FAFF: FD E5            PUSH IY
+FB01: E3               EX (SP), HL
+FB02: 01 06 00         LD BC, 0x0006
+FB05: ED B0            LDIR
+FB07: 3E 01            LD A, 0x01
+FB09: E1               POP HL
+FB0A: EB               EX DE, HL
+FB0B: 21 4D 4A         LD HL, 0x4A4D
+FB0E: 37               SCF
+FB0F: ED 52            SBC HL, DE
+FB11: 44               LD B, H
+FB12: 4D               LD C, L
+FB13: 62               LD H, D
+FB14: 6B               LD L, E
+FB15: 23               INC HL
+FB16: 1B               DEC DE
+FB17: 28 02            JR Z, 0xFB1B
+FB19: ED B0            LDIR
+FB1B: EB               EX DE, HL
+FB1C: D1               POP DE
+FB1D: 73               LD (HL), E
+FB1E: 23               INC HL
+FB1F: 72               LD (HL), D
+FB20: B7               OR A
+FB21: C9               RET
+FB22: DD 7E FF         LD A, (IX-0x01)
+FB25: E6 01            AND 0x01
+FB27: C8               RET Z
+FB28: DD E5            PUSH IX
+FB2A: E3               EX (SP), HL
+FB2B: E5               PUSH HL
+FB2C: FD E3            EX (SP), IY
+FB2E: 2B               DEC HL
+FB2F: CB 86            RES 0, (HL)
+FB31: AF               XOR A
+FB32: 2B               DEC HL
+FB33: 56               LD D, (HL)
+FB34: 77               LD (HL), A
+FB35: B2               OR D
+FB36: 2B               DEC HL
+FB37: 5E               LD E, (HL)
+FB38: 2B               DEC HL
+FB39: 6E               LD L, (HL)
+FB3A: 63               LD H, E
+FB3B: 0E 00            LD C, 0x00
+FB3D: C4 B3 5D         CALL NZ, 0x5DB3
+FB40: B7               OR A
+FB41: 20 08            JR NZ, 0xFB4B
+FB43: 0E 01            LD C, 0x01
+FB45: CD B3 5D         CALL 0x5DB3
+FB48: B7               OR A
+FB49: 28 0B            JR Z, 0xFB56
+FB4B: DD 36 00 FF      LD (IX+0x00), 0xFF
+FB4F: 08               EX AF, AF'
+FB50: 3E 02            LD A, 0x02
+FB52: 32 1B 46         LD (0x461B), A
+FB55: 08               EX AF, AF'
+FB56: FD E1            POP IY
+FB58: E1               POP HL
+FB59: C9               RET
+FB5A: FD 7E 00         LD A, (IY+0x00)
+FB5D: 6F               LD L, A
+FB5E: 07               RLCA
+FB5F: 85               ADD A, L
+FB60: 21 27 46         LD HL, 0x4627
+FB63: 85               ADD A, L
+FB64: 6F               LD L, A
+FB65: C0               RET NZ
+FB66: 24               INC H
+FB67: C9               RET
+FB68: E5               PUSH HL
+FB69: C5               PUSH BC
+FB6A: 11 23 46         LD DE, 0x4623
+FB6D: 01 03 00         LD BC, 0x0003
+FB70: ED B0            LDIR
+FB72: E1               POP HL
+FB73: 23               INC HL
+FB74: 5E               LD E, (HL)
+FB75: 23               INC HL
+FB76: 56               LD D, (HL)
+FB77: 23               INC HL
+FB78: 7E               LD A, (HL)
+FB79: 23               INC HL
+FB7A: B6               OR (HL)
+FB7B: E1               POP HL
+FB7C: 3E A5            LD A, 0xA5
+FB7E: C0               RET NZ
+FB7F: 7B               LD A, E
+FB80: E6 01            AND 0x01
+FB82: 08               EX AF, AF'
+FB83: CB 3A            SRL D
+FB85: CB 1B            RR E
+FB87: E5               PUSH HL
+FB88: EB               EX DE, HL
+FB89: 11 0A 00         LD DE, 0x000A
+FB8C: 01 FF FF         LD BC, 0xFFFF
+FB8F: 03               INC BC
+FB90: B7               OR A
+FB91: ED 52            SBC HL, DE
+FB93: 30 FA            JR NC, 0xFB8F
+FB95: 19               ADD HL, DE
+FB96: 23               INC HL
+FB97: 7D               LD A, L
+FB98: 32 22 46         LD (0x4622), A
+FB9B: E1               POP HL
+FB9C: 78               LD A, B
+FB9D: B7               OR A
+FB9E: 20 28            JR NZ, 0xFBC8
+FBA0: 50               LD D, B
+FBA1: 06 28            LD B, 0x28
+FBA3: CB 5E            BIT 3, (HL)
+FBA5: 28 02            JR Z, 0xFBA9
+FBA7: 06 50            LD B, 0x50
+FBA9: 79               LD A, C
+FBAA: 90               SUB B
+FBAB: 38 09            JR C, 0xFBB6
+FBAD: CB 56            BIT 2, (HL)
+FBAF: 28 17            JR Z, 0xFBC8
+FBB1: CB FA            SET 7, D
+FBB3: 90               SUB B
+FBB4: 30 12            JR NC, 0xFBC8
+FBB6: 80               ADD A, B
+FBB7: B2               OR D
+FBB8: 32 21 46         LD (0x4621), A
+FBBB: 08               EX AF, AF'
+FBBC: 06 01            LD B, 0x01
+FBBE: 3C               INC A
+FBBF: 32 26 46         LD (0x4626), A
+FBC2: 3D               DEC A
+FBC3: C8               RET Z
+FBC4: CB 20            SLA B
+FBC6: 18 FA            JR 0xFBC2
+FBC8: 3E A5            LD A, 0xA5
+FBCA: C9               RET
+FBCB: C5               PUSH BC
+FBCC: 06 4E            LD B, 0x4E
+FBCE: E3               EX (SP), HL
+FBCF: E3               EX (SP), HL
+FBD0: 10 FC            DJNZ 0xFBCE
+FBD2: 3D               DEC A
+FBD3: 20 F7            JR NZ, 0xFBCC
+FBD5: C1               POP BC
+FBD6: C9               RET
+FBD7: D3 54            OUT (0x54), A
+FBD9: 3E 0A            LD A, 0x0A
+FBDB: 3D               DEC A
+FBDC: 20 FD            JR NZ, 0xFBDB
+FBDE: CD 6E 5C         CALL 0x5C6E
+FBE1: 0F               RRCA
+FBE2: 38 FA            JR C, 0xFBDE
+FBE4: 07               RLCA
+FBE5: C9               RET
+FBE6: 3A 11 46         LD A, (0x4611)
+FBE9: D3 58            OUT (0x58), A
+FBEB: DB 50            IN A, (0x50)
+FBED: C9               RET
+FBEE: C5               PUSH BC
+FBEF: 01 00 00         LD BC, 0x0000
+FBF2: CD 6E 5C         CALL 0x5C6E
+FBF5: E6 80            AND 0x80
+FBF7: 28 09            JR Z, 0xFC02
+FBF9: E3               EX (SP), HL
+FBFA: E3               EX (SP), HL
+FBFB: 0B               DEC BC
+FBFC: 78               LD A, B
+FBFD: B1               OR C
+FBFE: 20 F2            JR NZ, 0xFBF2
+FC00: F6 80            OR 0x80
+FC02: C1               POP BC
+FC03: C9               RET
+FC04: C5               PUSH BC
+FC05: FD 4E 01         LD C, (IY+0x01)
+FC08: 06 40            LD B, 0x40
+FC0A: CB 79            BIT 7, C
+FC0C: 28 02            JR Z, 0xFC10
+FC0E: CB D0            SET 2, B
+FC10: CB B9            RES 7, C
+FC12: 79               LD A, C
+FC13: FD BE 04         CP (IY+0x04)
+FC16: 38 09            JR C, 0xFC21
+FC18: CB B0            RES 6, B
+FC1A: FD BE 05         CP (IY+0x05)
+FC1D: 30 02            JR NC, 0xFC21
+FC1F: CB F8            SET 7, B
+FC21: FD 7E 00         LD A, (IY+0x00)
+FC24: FE 04            CP 0x04
+FC26: 30 3E            JR NC, 0xFC66
+FC28: B0               OR B
+FC29: F6 10            OR 0x10
+FC2B: D3 58            OUT (0x58), A
+FC2D: 32 11 46         LD (0x4611), A
+FC30: E6 03            AND 0x03
+FC32: 47               LD B, A
+FC33: 3A 13 46         LD A, (0x4613)
+FC36: B8               CP B
+FC37: C4 F3 5C         CALL NZ, 0x5CF3
+FC3A: FD 7E 03         LD A, (IY+0x03)
+FC3D: E6 03            AND 0x03
+FC3F: 47               LD B, A
+FC40: 3A 14 46         LD A, (0x4614)
+FC43: CB 7F            BIT 7, A
+FC45: 28 0A            JR Z, 0xFC51
+FC47: 3E 00            LD A, 0x00
+FC49: B0               OR B
+FC4A: CD 5F 5C         CALL 0x5C5F
+FC4D: E6 10            AND 0x10
+FC4F: 20 17            JR NZ, 0xFC68
+FC51: 91               SUB C
+FC52: 32 12 46         LD (0x4612), A
+FC55: 79               LD A, C
+FC56: D3 57            OUT (0x57), A
+FC58: 32 14 46         LD (0x4614), A
+FC5B: 28 06            JR Z, 0xFC63
+FC5D: 3E 18            LD A, 0x18
+FC5F: B0               OR B
+FC60: CD 5F 5C         CALL 0x5C5F
+FC63: AF               XOR A
+FC64: C1               POP BC
+FC65: C9               RET
+FC66: 3E FF            LD A, 0xFF
+FC68: C1               POP BC
+FC69: B7               OR A
+FC6A: C9               RET
+FC6B: E5               PUSH HL
+FC6C: C5               PUSH BC
+FC6D: 68               LD L, B
+FC6E: 01 15 46         LD BC, 0x4615
+FC71: 26 00            LD H, 0x00
+FC73: 09               ADD HL, BC
+FC74: 7E               LD A, (HL)
+FC75: 08               EX AF, AF'
+FC76: 3A 13 46         LD A, (0x4613)
+FC79: FE 04            CP 0x04
+FC7B: 30 08            JR NC, 0xFC85
+FC7D: 26 00            LD H, 0x00
+FC7F: 6F               LD L, A
+FC80: 09               ADD HL, BC
+FC81: 3A 14 46         LD A, (0x4614)
+FC84: 77               LD (HL), A
+FC85: 08               EX AF, AF'
+FC86: 32 14 46         LD (0x4614), A
+FC89: D3 55            OUT (0x55), A
+FC8B: C1               POP BC
+FC8C: 78               LD A, B
+FC8D: 32 13 46         LD (0x4613), A
+FC90: E1               POP HL
+FC91: C9               RET
+FC92: CD 8C 5C         CALL 0x5C8C
+FC95: 3C               INC A
+FC96: 20 04            JR NZ, 0xFC9C
+FC98: 3E F2            LD A, 0xF2
+FC9A: B7               OR A
+FC9B: C9               RET
+FC9C: 3D               DEC A
+FC9D: 47               LD B, A
+FC9E: C2 B0 5D         JP NZ, 0x5DB0
+FCA1: CD 76 5C         CALL 0x5C76
+FCA4: 3E C0            LD A, 0xC0
+FCA6: C0               RET NZ
+FCA7: 3A 12 46         LD A, (0x4612)
+FCAA: B7               OR A
+FCAB: 28 08            JR Z, 0xFCB5
+FCAD: 3E 3C            LD A, 0x3C
+FCAF: CD 53 5C         CALL 0x5C53
+FCB2: 32 12 46         LD (0x4612), A
+FCB5: FD 7E 02         LD A, (IY+0x02)
+FCB8: B7               OR A
+FCB9: 28 DD            JR Z, 0xFC98
+FCBB: FE 0B            CP 0x0B
+FCBD: 30 D9            JR NC, 0xFC98
+FCBF: D3 56            OUT (0x56), A
+FCC1: 1E 40            LD E, 0x40
+FCC3: ED 57            LD A, I
+FCC5: F5               PUSH AF
+FCC6: 79               LD A, C
+FCC7: F3               DI
+FCC8: D3 54            OUT (0x54), A
+FCCA: 06 0A            LD B, 0x0A
+FCCC: 10 FE            DJNZ 0xFCCC
+FCCE: FE F0            CP 0xF0
+FCD0: 28 04            JR Z, 0xFCD6
+FCD2: FE A0            CP 0xA0
+FCD4: 20 18            JR NZ, 0xFCEE
+FCD6: 0E 57            LD C, 0x57
+FCD8: DB 50            IN A, (0x50)
+FCDA: CB 4F            BIT 1, A
+FCDC: 28 04            JR Z, 0xFCE2
+FCDE: ED A3            OUTI
+FCE0: 18 F6            JR 0xFCD8
+FCE2: 3C               INC A
+FCE3: 0F               RRCA
+FCE4: BB               CP E
+FCE5: DA 60 5D         JP C, 0x5D60
+FCE8: 06 00            LD B, 0x00
+FCEA: 10 FE            DJNZ 0xFCEA
+FCEC: 18 30            JR 0xFD1E
+FCEE: 0E 53            LD C, 0x53
+FCF0: CB 3A            SRL D
+FCF2: D2 91 5D         JP NC, 0x5D91
+FCF5: DB 50            IN A, (0x50)
+FCF7: CB 4F            BIT 1, A
+FCF9: 28 06            JR Z, 0xFD01
+FCFB: ED A2            INI
+FCFD: 20 F6            JR NZ, 0xFCF5
+FCFF: 18 EF            JR 0xFCF0
+FD01: 3C               INC A
+FD02: 0F               RRCA
+FD03: BB               CP E
+FD04: DA 7D 5D         JP C, 0x5D7D
+FD07: 18 13            JR 0xFD1C
+FD09: DB 50            IN A, (0x50)
+FD0B: CB 4F            BIT 1, A
+FD0D: 28 07            JR Z, 0xFD16
+FD0F: ED 78            IN A, (C)
+FD11: 23               INC HL
+FD12: 10 F5            DJNZ 0xFD09
+FD14: 18 DA            JR 0xFCF0
+FD16: 3C               INC A
+FD17: 0F               RRCA
+FD18: BB               CP E
+FD19: DA 91 5D         JP C, 0x5D91
+FD1C: E6 EF            AND 0xEF
+FD1E: 07               RLCA
+FD1F: 3D               DEC A
+FD20: E6 FC            AND 0xFC
+FD22: 47               LD B, A
+FD23: F1               POP AF
+FD24: E2 B0 5D         JP PO, 0x5DB0
+FD27: FB               EI
+FD28: AF               XOR A
+FD29: 78               LD A, B
+FD2A: C9               RET
+FD2B: 3E 80            LD A, 0x80
+FD2D: 0D               DEC C
+FD2E: FA BF 5D         JP M, 0x5DBF
+FD31: 3E A0            LD A, 0xA0
+FD33: 28 02            JR Z, 0xFD37
+FD35: 3E C0            LD A, 0xC0
+FD37: 4F               LD C, A
+FD38: 06 04            LD B, 0x04
+FD3A: C5               PUSH BC
+FD3B: D5               PUSH DE
+FD3C: E5               PUSH HL
+FD3D: CD 1A 5D         CALL 0x5D1A
+FD40: E1               POP HL
+FD41: D1               POP DE
+FD42: C1               POP BC
+FD43: C0               RET NZ
+FD44: B7               OR A
+FD45: C8               RET Z
+FD46: CB 7F            BIT 7, A
+FD48: 20 1D            JR NZ, 0xFD67
+FD4A: CB 77            BIT 6, A
+FD4C: 20 19            JR NZ, 0xFD67
+FD4E: 05               DEC B
+FD4F: 28 16            JR Z, 0xFD67
+FD51: 3A 1B 46         LD A, (0x461B)
+FD54: B7               OR A
+FD55: 20 05            JR NZ, 0xFD5C
+FD57: 3E 01            LD A, 0x01
+FD59: 32 1B 46         LD (0x461B), A
+FD5C: 78               LD A, B
+FD5D: D6 02            SUB 0x02
+FD5F: 20 04            JR NZ, 0xFD65
+FD61: 3D               DEC A
+FD62: 32 14 46         LD (0x4614), A
+FD65: 18 D3            JR 0xFD3A
+FD67: 47               LD B, A
+FD68: 3E C6            LD A, 0xC6
+FD6A: CB 10            RL B
+FD6C: D8               RET C
+FD6D: 3D               DEC A
+FD6E: 18 FA            JR 0xFD6A
+FD70: 0E 00            LD C, 0x00
+FD72: CD 8F 5F         CALL 0x5F8F
+FD75: 78               LD A, B
+FD76: FE 04            CP 0x04
+FD78: 3E F2            LD A, 0xF2
+FD7A: D0               RET NC
+FD7B: CD F3 5C         CALL 0x5CF3
+FD7E: 78               LD A, B
+FD7F: F6 10            OR 0x10
+FD81: 32 11 46         LD (0x4611), A
+FD84: 3E 01            LD A, 0x01
+FD86: CD 5F 5C         CALL 0x5C5F
+FD89: 06 32            LD B, 0x32
+FD8B: 3E 41            LD A, 0x41
+FD8D: CD 5F 5C         CALL 0x5C5F
+FD90: 10 F9            DJNZ 0xFD8B
+FD92: 04               INC B
+FD93: 3E 61            LD A, 0x61
+FD95: CD 5F 5C         CALL 0x5C5F
+FD98: E6 04            AND 0x04
+FD9A: 28 F6            JR Z, 0xFD92
+FD9C: 78               LD A, B
+FD9D: FE 32            CP 0x32
+FD9F: 21 CA 5E         LD HL, 0x5ECA
+FDA2: 28 03            JR Z, 0xFDA7
+FDA4: 21 C7 5E         LD HL, 0x5EC7
+FDA7: D5               PUSH DE
+FDA8: 11 23 46         LD DE, 0x4623
+FDAB: 01 03 00         LD BC, 0x0003
+FDAE: ED B0            LDIR
+FDB0: D1               POP DE
+FDB1: 78               LD A, B
+FDB2: 32 14 46         LD (0x4614), A
+FDB5: CD CD 5E         CALL 0x5ECD
+FDB8: B7               OR A
+FDB9: C0               RET NZ
+FDBA: CD 61 5F         CALL 0x5F61
+FDBD: E5               PUSH HL
+FDBE: 01 F0 01         LD BC, 0x01F0
+FDC1: CD C2 5D         CALL 0x5DC2
+FDC4: E1               POP HL
+FDC5: B7               OR A
+FDC6: C0               RET NZ
+FDC7: FD 7E 01         LD A, (IY+0x01)
+FDCA: FD CB 03 5E      BIT 3, (IY+0x03)
+FDCE: 28 08            JR Z, 0xFDD8
+FDD0: 06 50            LD B, 0x50
+FDD2: C6 80            ADD A, 0x80
+FDD4: CE 00            ADC A, 0x00
+FDD6: 18 03            JR 0xFDDB
+FDD8: 06 28            LD B, 0x28
+FDDA: 3C               INC A
+FDDB: FD 77 01         LD (IY+0x01), A
+FDDE: E6 7F            AND 0x7F
+FDE0: 90               SUB B
+FDE1: 20 D7            JR NZ, 0xFDBA
+FDE3: FD 77 01         LD (IY+0x01), A
+FDE6: 0E 02            LD C, 0x02
+FDE8: CD 52 5B         CALL 0x5B52
+FDEB: B7               OR A
+FDEC: F8               RET M
+FDED: DD 6E FC         LD L, (IX-0x04)
+FDF0: DD 66 FD         LD H, (IX-0x03)
+FDF3: 06 00            LD B, 0x00
+FDF5: 24               INC H
+FDF6: 2B               DEC HL
+FDF7: 36 00            LD (HL), 0x00
+FDF9: 10 FB            DJNZ 0xFDF6
+FDFB: ED 5B 1D 46      LD DE, (0x461D)
+FDFF: 73               LD (HL), E
+FE00: 23               INC HL
+FE01: 72               LD (HL), D
+FE02: 0E 04            LD C, 0x04
+FE04: 09               ADD HL, BC
+FE05: EB               EX DE, HL
+FE06: 21 23 46         LD HL, 0x4623
+FE09: 0E 03            LD C, 0x03
+FE0B: ED B0            LDIR
+FE0D: EB               EX DE, HL
+FE0E: 11 20 03         LD DE, 0x0320
+FE11: FD CB 03 5E      BIT 3, (IY+0x03)
+FE15: 28 03            JR Z, 0xFE1A
+FE17: 11 80 0C         LD DE, 0x0C80
+FE1A: 0E 04            LD C, 0x04
+FE1C: 09               ADD HL, BC
+FE1D: 73               LD (HL), E
+FE1E: 23               INC HL
+FE1F: 72               LD (HL), D
+FE20: 0E 07            LD C, 0x07
+FE22: 09               ADD HL, BC
+FE23: EB               EX DE, HL
+FE24: 21 77 5A         LD HL, 0x5A77
+FE27: 0E 2B            LD C, 0x2B
+FE29: ED B0            LDIR
+FE2B: DD 36 FF 01      LD (IX-0x01), 0x01
+FE2F: DD 70 FE         LD (IX-0x02), B
+FE32: CD AA 5B         CALL 0x5BAA
+FE35: 11 23 46         LD DE, 0x4623
+FE38: D5               PUSH DE
+FE39: CD 0F 5A         CALL 0x5A0F
+FE3C: E1               POP HL
+FE3D: 46               LD B, (HL)
+FE3E: C9               RET
+FE3F: 81               ADD A, C
+FE40: 00               NOP
+FE41: 1B               DEC DE
+FE42: 8C               ADC A, H
+FE43: 40               LD B, B
+FE44: 40               LD B, B
+FE45: D5               PUSH DE
+FE46: EB               EX DE, HL
+FE47: 4E               LD C, (HL)
+FE48: 23               INC HL
+FE49: 46               LD B, (HL)
+FE4A: 2B               DEC HL
+FE4B: ED 43 1D 46      LD (0x461D), BC
+FE4F: 11 4D 5F         LD DE, 0x5F4D
+FE52: 78               LD A, B
+FE53: B7               OR A
+FE54: 20 07            JR NZ, 0xFE5D
+FE56: B1               OR C
+FE57: 28 08            JR Z, 0xFE61
+FE59: 11 57 5F         LD DE, 0x5F57
+FE5C: 3D               DEC A
+FE5D: 3E B3            LD A, 0xB3
+FE5F: 20 62            JR NZ, 0xFEC3
+FE61: 06 20            LD B, 0x20
+FE63: 36 4E            LD (HL), 0x4E
+FE65: 23               INC HL
+FE66: 10 FB            DJNZ 0xFE63
+FE68: 0E 0A            LD C, 0x0A
+FE6A: 06 0C            LD B, 0x0C
+FE6C: 36 00            LD (HL), 0x00
+FE6E: 23               INC HL
+FE6F: 10 FB            DJNZ 0xFE6C
+FE71: 06 03            LD B, 0x03
+FE73: 36 F5            LD (HL), 0xF5
+FE75: 23               INC HL
+FE76: 10 FB            DJNZ 0xFE73
+FE78: 36 FE            LD (HL), 0xFE
+FE7A: 23               INC HL
+FE7B: 23               INC HL
+FE7C: 23               INC HL
+FE7D: 1A               LD A, (DE)
+FE7E: 13               INC DE
+FE7F: 77               LD (HL), A
+FE80: 23               INC HL
+FE81: 36 02            LD (HL), 0x02
+FE83: 23               INC HL
+FE84: 36 F7            LD (HL), 0xF7
+FE86: 23               INC HL
+FE87: 06 16            LD B, 0x16
+FE89: 36 4E            LD (HL), 0x4E
+FE8B: 23               INC HL
+FE8C: 10 FB            DJNZ 0xFE89
+FE8E: 06 0C            LD B, 0x0C
+FE90: 36 00            LD (HL), 0x00
+FE92: 23               INC HL
+FE93: 10 FB            DJNZ 0xFE90
+FE95: 06 03            LD B, 0x03
+FE97: 36 F5            LD (HL), 0xF5
+FE99: 23               INC HL
+FE9A: 10 FB            DJNZ 0xFE97
+FE9C: 36 FB            LD (HL), 0xFB
+FE9E: 23               INC HL
+FE9F: 06 00            LD B, 0x00
+FEA1: 36 E5            LD (HL), 0xE5
+FEA3: 23               INC HL
+FEA4: 10 FB            DJNZ 0xFEA1
+FEA6: 06 00            LD B, 0x00
+FEA8: 36 E5            LD (HL), 0xE5
+FEAA: 23               INC HL
+FEAB: 10 FB            DJNZ 0xFEA8
+FEAD: 36 F7            LD (HL), 0xF7
+FEAF: 23               INC HL
+FEB0: 06 20            LD B, 0x20
+FEB2: 36 4E            LD (HL), 0x4E
+FEB4: 23               INC HL
+FEB5: 10 FB            DJNZ 0xFEB2
+FEB7: 0D               DEC C
+FEB8: 20 B0            JR NZ, 0xFE6A
+FEBA: 54               LD D, H
+FEBB: 5D               LD E, L
+FEBC: 2B               DEC HL
+FEBD: 01 A0 03         LD BC, 0x03A0
+FEC0: ED B0            LDIR
+FEC2: AF               XOR A
+FEC3: E1               POP HL
+FEC4: C9               RET
+FEC5: 01 02 03         LD BC, 0x0302
+FEC8: 04               INC B
+FEC9: 05               DEC B
+FECA: 06 07            LD B, 0x07
+FECC: 08               EX AF, AF'
+FECD: 09               ADD HL, BC
+FECE: 0A               LD A, (BC)
+FECF: 01 06 02         LD BC, 0x0206
+FED2: 07               RLCA
+FED3: 03               INC BC
+FED4: 08               EX AF, AF'
+FED5: 04               INC B
+FED6: 09               ADD HL, BC
+FED7: 05               DEC B
+FED8: 0A               LD A, (BC)
+FED9: E5               PUSH HL
+FEDA: 11 57 5F         LD DE, 0x5F57
+FEDD: 01 30 00         LD BC, 0x0030
+FEE0: 09               ADD HL, BC
+FEE1: 01 5A 02         LD BC, 0x025A
+FEE4: 3E 0A            LD A, 0x0A
+FEE6: 08               EX AF, AF'
+FEE7: FD 7E 01         LD A, (IY+0x01)
+FEEA: E6 7F            AND 0x7F
+FEEC: 77               LD (HL), A
+FEED: 23               INC HL
+FEEE: FD 7E 01         LD A, (IY+0x01)
+FEF1: 07               RLCA
+FEF2: E6 01            AND 0x01
+FEF4: 77               LD (HL), A
+FEF5: 23               INC HL
+FEF6: FD 7E 01         LD A, (IY+0x01)
+FEF9: FE 02            CP 0x02
+FEFB: 20 03            JR NZ, 0xFF00
+FEFD: 1A               LD A, (DE)
+FEFE: 13               INC DE
+FEFF: 77               LD (HL), A
+FF00: 09               ADD HL, BC
+FF01: 08               EX AF, AF'
+FF02: 3D               DEC A
+FF03: 20 E1            JR NZ, 0xFEE6
+FF05: E1               POP HL
+FF06: C9               RET
+FF07: 21 20 46         LD HL, 0x4620
+FF0A: E5               PUSH HL
+FF0B: FD E1            POP IY
+FF0D: 70               LD (HL), B
+FF0E: 23               INC HL
+FF0F: 71               LD (HL), C
+FF10: 23               INC HL
+FF11: 36 01            LD (HL), 0x01
+FF13: C9               RET
+FF14: 7A               LD A, D
+FF15: B3               OR E
+FF16: 20 53            JR NZ, 0xFF6B
+FF18: 78               LD A, B
+FF19: FE 04            CP 0x04
+FF1B: 30 4E            JR NC, 0xFF6B
+FF1D: CD E5 5B         CALL 0x5BE5
+FF20: CB 7E            BIT 7, (HL)
+FF22: 20 10            JR NZ, 0xFF34
+FF24: C5               PUSH BC
+FF25: E5               PUSH HL
+FF26: 48               LD C, B
+FF27: 06 FF            LD B, 0xFF
+FF29: CD 1B 5A         CALL 0x5A1B
+FF2C: B7               OR A
+FF2D: 23               INC HL
+FF2E: CC 07 5A         CALL Z, 0x5A07
+FF31: E1               POP HL
+FF32: C1               POP BC
+FF33: C0               RET NZ
+FF34: 56               LD D, (HL)
+FF35: CD 8F 5F         CALL 0x5F8F
+FF38: FD 72 03         LD (IY+0x03), D
+FF3B: FD 7E 01         LD A, (IY+0x01)
+FF3E: CB 52            BIT 2, D
+FF40: 20 04            JR NZ, 0xFF46
+FF42: FE 80            CP 0x80
+FF44: 30 28            JR NC, 0xFF6E
+FF46: E6 7F            AND 0x7F
+FF48: 0E 28            LD C, 0x28
+FF4A: CB 5A            BIT 3, D
+FF4C: 28 02            JR Z, 0xFF50
+FF4E: 0E 50            LD C, 0x50
+FF50: B9               CP C
+FF51: 30 1B            JR NC, 0xFF6E
+FF53: 16 00            LD D, 0x00
+FF55: 01 80 01         LD BC, 0x0180
+FF58: CD C2 5D         CALL 0x5DC2
+FF5B: B7               OR A
+FF5C: 20 0A            JR NZ, 0xFF68
+FF5E: FD 34 02         INC (IY+0x02)
+FF61: FD 7E 02         LD A, (IY+0x02)
+FF64: D6 0B            SUB 0x0B
+FF66: 20 EB            JR NZ, 0xFF53
+FF68: 47               LD B, A
+FF69: AF               XOR A
+FF6A: C9               RET
+FF6B: 3E F2            LD A, 0xF2
+FF6D: C9               RET
+FF6E: 3E B7            LD A, 0xB7
+FF70: C9               RET
+FF71: 00               NOP
+FF72: 00               NOP
+FF73: 00               NOP
+FF74: 00               NOP
+FF75: 00               NOP
+FF76: 00               NOP
+FF77: 00               NOP
+FF78: 78               LD A, B
+FF79: B7               OR A
+FF7A: 28 05            JR Z, 0xFF81
+FF7C: 3E 75            LD A, 0x75
+FF7E: 32 55 5C         LD (0x5C55), A
+FF81: 06 06            LD B, 0x06
+FF83: 21 13 46         LD HL, 0x4613
+FF86: 36 FF            LD (HL), 0xFF
+FF88: 23               INC HL
+FF89: 10 FB            DJNZ 0xFF86
+FF8B: AF               XOR A
+FF8C: 21 27 46         LD HL, 0x4627
+FF8F: 06 0C            LD B, 0x0C
+FF91: 77               LD (HL), A
+FF92: 23               INC HL
+FF93: 10 FC            DJNZ 0xFF91
+FF95: 21 A1 FF         LD HL, 0xFFA1
+FF98: 11 33 4A         LD DE, 0x4A33
+FF9B: 01 1A 00         LD BC, 0x001A
+FF9E: ED B0            LDIR
+FFA0: C9               RET
+FFA1: 33               INC SP
+FFA2: 46               LD B, (HL)
+FFA3: 00               NOP
+FFA4: 00               NOP
+FFA5: FF               RST 0x38
+FFA6: FF               RST 0x38
+FFA7: FF               RST 0x38
+FFA8: 00               NOP
+FFA9: 00               NOP
+FFAA: 00               NOP
+FFAB: 33               INC SP
+FFAC: 48               LD C, B
+FFAD: 00               NOP
+FFAE: 00               NOP
+FFAF: FF               RST 0x38
+FFB0: FF               RST 0x38
+FFB1: FF               RST 0x38
+FFB2: 00               NOP
+FFB3: 00               NOP
+FFB4: 00               NOP
+FFB5: 00               NOP
+FFB6: 00               NOP
+FFB7: 37               SCF
+FFB8: 4A               LD C, D
+FFB9: 41               LD B, C
+FFBA: 4A               LD C, D
+FFBB: 00               NOP
+FFBC: 00               NOP
+FFBD: 00               NOP
+FFBE: 00               NOP
+FFBF: 00               NOP
+FFC0: C5               PUSH BC
+FFC1: 21 E8 FF         LD HL, 0xFFE8
+FFC4: 11 E8 FF         LD DE, 0xFFE8
+FFC7: 01 18 00         LD BC, 0x0018
+FFCA: ED B0            LDIR
+FFCC: 21 77 FF         LD HL, 0xFF77
+FFCF: 11 FF 5F         LD DE, 0x5FFF
+FFD2: 01 76 15         LD BC, 0x1576
+FFD5: ED B8            LDDR
+FFD7: C1               POP BC
+FFD8: CD 78 FF         CALL 0xFF78
+FFDB: C3 E8 E9         JP 0xE9E8
+FFDE: 00               NOP
+FFDF: 00               NOP
+FFE0: 00               NOP
+FFE1: 00               NOP
+FFE2: 00               NOP
+FFE3: 00               NOP
+FFE4: 00               NOP
+FFE5: 00               NOP
+FFE6: 00               NOP
+FFE7: 00               NOP
+FFE8: D3 58            OUT (0x58), A
+FFEA: E9               JP (HL)
+FFEB: 00               NOP
+FFEC: 00               NOP
+FFED: 00               NOP
+FFEE: 00               NOP
+FFEF: 00               NOP
+FFF0: E5               PUSH HL
+FFF1: 40               LD B, B
+FFF2: C3 75 59         JP 0x5975
+FFF5: 00               NOP
+FFF6: C3 8A 4A         JP 0x4A8A
+FFF9: 00               NOP
+FFFA: C3 C0 FF         JP 0xFFC0
+FFFD: 00               NOP
+FFFE: 04               INC B
+FFFF: 10               DB 0x10
+
+; === End of Disassembly ===

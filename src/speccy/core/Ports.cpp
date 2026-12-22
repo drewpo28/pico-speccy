@@ -36,6 +36,7 @@ visit https://zxespectrum.speccy.org/contacto
 
 #include "speccy/machines/Sam/Sam.h"
 #include "speccy/machines/Enterprise/Ep.h"
+#include "speccy/machines/Lynx/Lynx.h"
 #include "Ports.h"
 #include "hardware/structs/timer.h"
 #if PERF_TRACE
@@ -2235,6 +2236,7 @@ IRAM_ATTR uint8_t Ports::input(uint16_t address) {
   if (__builtin_expect(Z80Ops::isProfi, 0)) { return inputProfi(address); }
   if (__builtin_expect(Z80Ops::isSam, 0)) return Sam::portIn(address);
   if (__builtin_expect(Z80Ops::isEnt, 0)) return Ep::portIn(address);
+  if (__builtin_expect(Z80Ops::isLynx, 0)) return Lynx::portIn(address);
   if (nxRegPort(address) && Config::numPortReadBP == 0) {
     const bool c = MemESP::ramContended[address >> 13];
     VIDEO::Draw(1, c);
@@ -4486,6 +4488,7 @@ IRAM_ATTR void Ports::output(uint16_t address, uint8_t data) {
   if (__builtin_expect(Z80Ops::isProfi, 0)) { outputProfi(address, data); return; }
   if (__builtin_expect(Z80Ops::isSam, 0)) { Sam::portOut(address, data); return; }
   if (__builtin_expect(Z80Ops::isEnt, 0)) { Ep::portOut(address, data); return; }
+  if (__builtin_expect(Z80Ops::isLynx, 0)) { Lynx::portOut(address, data); return; }
   if (nxRegPort(address) && Config::numPortWriteBP == 0) {
     VIDEO::Draw(1, MemESP::ramContended[address >> 13]);
     p_states = CPU::tstates;

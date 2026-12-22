@@ -9,10 +9,11 @@ something that is not here (the keys, a setting, a file it wants next to it).
 | `README.md` | the bench in general: build, card root, config, keys, screenshots, logs |
 | `esxdos.md` | anything started through esxDOS (dot commands, `LOAD *`, TRD via `.vdisk`) |
 | `element.md` | eLeMeNt ZX: tapes, BAS + COD pairs, titles with their settings |
+| `lynx.md` | Camputers Lynx: config, typing, sound check |
 | `disks-snapshots.md` | Beta-disk images at boot, SPG, raw card images, the F8 box |
 | `board-profiling.md` | the board: UART log lines, OpenOCD without a halt, PC profile |
 
-Scripts: `tools/bench/` (`mkroot.sh`, `mktap.py`, `run.sh`, `sheet.py`), `tools/ocd_pcsample.py`.
+Scripts: `tools/bench/` (`mkroot.sh`, `mktap.py`, `run.sh`, `sheet.py`, `lynx_keys.py`), `tools/ocd_pcsample.py`.
 
 ## The bench in five steps
 

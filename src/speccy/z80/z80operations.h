@@ -11,6 +11,7 @@
 #define Z80OPERATIONS_H
 
 #include <stdint.h>
+#include "speccy/core/ArchRom.h"   // LYNX_ROM
 ///#include "esp_attr.h"
 
 // Class grouping callbacks for Z80 operations
@@ -56,6 +57,11 @@ public:
     static bool isElm;      // eLeMeNt ZX (Pentagon 1024 flags + src/speccy/machines/Element)
 #else
     static constexpr bool isElm = false;   // ELEMENT_ZX=0: no eLeMeNt (cmake/board.cmake), every branch folds away
+#endif
+#if LYNX_ROM
+    static bool isLynx;     // Camputers Lynx (src/speccy/machines/Lynx owns the memory map)
+#else
+    static constexpr bool isLynx = false;  // 16 MB images only (ArchRom.h)
 #endif
     static bool isSam;      // MGT SAM Coupe (src/speccy/machines/Sam owns the memory map)
     // isNext || isElm: the memory-poll idle-loop fast-forward (NextIdle.h) is hooked on
