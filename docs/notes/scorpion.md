@@ -196,7 +196,10 @@ generated**; the same shape would bite any other family that keeps a raw bank.
   `romSetScorp`/`pref_romSetScorp`, on-disk arch spelling "Scorpion", romset
   "Scorp".
 - Deliberately NOT in v1: ProfROM banks, Turbo+ IN-#7FFD/#1FFD turbo toggle, SMUC.
-  ProfROM banks and SMUC landed 2026-09-04 (sections below); **the Turbo+ toggle
+  ProfROM banks and SMUC landed 2026-09-04 (sections below). **ProfROM is 16 MB-only since
+  2026-12-22** (`SCORPPROF_ROM`, owner: its ~225 KB went to the Lynx; CMakeLists drops
+  `scorpion_prof_rom.c`, the menu rows hide, a stored pick boots ZS-1024 with a notice;
+  hw-confirmed 2026-12-22 by the owner on the 4 MB test image). **The Turbo+ toggle
   landed 2026-09-20 and is hw-confirmed** (owner: "индикатор турбо теперь работает").
 - **The Turbo+ speed toggle is a port READ, not a write** (`g_scorp_turbo_plus`,
   set in CPU::reset; the decode is in `Ports::input` right after `gmxPortRead`).

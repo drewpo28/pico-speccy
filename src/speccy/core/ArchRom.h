@@ -355,8 +355,14 @@ inline bool isEvoBaseRomset(RomsetIdx r) { return r == R_EVO_BASE; }
 #define FLASH_16MB 0
 #endif
 #define SCORPEVO_ROM FLASH_16MB
-// Camputers Lynx (src/speccy/machines/Lynx): 80K of ROM, 16 MB images only.
-#define LYNX_ROM FLASH_16MB
+// SCORPPROF_ROM: ProfROM 4.44s (R_SCORP_PROF, ~225 KB) ships on 16 MB images only (owner
+// 2026-12-22: its room went to the Lynx). On a 4 MB one the romset keeps its index, a stored
+// pick becomes the ZS-1024 (Config::requestMachine). ScorpEvo overlays its banks, so
+// SCORPEVO_ROM needs it.
+#define SCORPPROF_ROM FLASH_16MB
+// Camputers Lynx (src/speccy/machines/Lynx): 46K of ROM (the 96K / 128K as overlays,
+// tools/rom_pack.py lynx), on every image since 2026-12-22.
+#define LYNX_ROM 1
 inline bool isScorpEvoRomset(RomsetIdx r) { return r == R_SCORP_EVO; }
 // ATM-Turbo 3 v8.0: the whole ATM-Turbo 2+ plus 4 MB through #x7F7 / #xxE7 and the
 // #BF configuration port (see src/Atm.h).

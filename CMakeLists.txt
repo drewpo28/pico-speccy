@@ -135,8 +135,10 @@ string(REPLACE ";" "|" _drv_re "${PICO_DRIVER_LIBS}")
 list(FILTER SRC EXCLUDE REGEX "/src/drivers/(${_drv_re})/")
 # ScorpEvo's ROM (50 KB): 16 MB images only (ArchRom.h SCORPEVO_ROM). Its object has a KEEP
 # in the linker script, so unreferenced is not enough.
+# ProfROM (~225 KB) too since 2026-12-22 (ArchRom.h SCORPPROF_ROM): its room went to the Lynx.
 if(NOT FLASH_16MB)
     list(FILTER SRC EXCLUDE REGEX "/scorpion_evo_rom\\.c$")
+    list(FILTER SRC EXCLUDE REGEX "/scorpion_prof_rom\\.c$")
 endif()
 # eLeMeNt ZX: ELEMENT_ZX (cmake/board.cmake), ON for every image.
 if (NOT ELEMENT_ZX)

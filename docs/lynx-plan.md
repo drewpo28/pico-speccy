@@ -4,8 +4,8 @@ References, read and not copied: MiSTer `Lynx48_MiSTer` RTL (GPLv3; the paging, 
 and CAS blanking follow it), MAME `camplynx*.cpp` (ROM set, key matrix), Jynx (GPLv3),
 zx84 (MIT; the 40 us /INT one-shot, from the original schematic), the schematics and
 manuals of github.com/ukscone/Camputers-Lynx. ROMs: MAME names, 48K = Set1; packed by
-`tools/rom_pack.py` (`pack_lynx`) into `src/speccy/roms/lynx/`. 16 MB images only
-(`LYNX_ROM = FLASH_16MB`).
+`tools/rom_pack.py` (`pack_lynx`) into `src/speccy/roms/lynx/`. On every image since 2026-12-22
+(`LYNX_ROM 1`; the 96K / 128K as overlays, 46 KB; ProfROM left the 4 MB images for it).
 
 Hardware summary: header of `src/speccy/machines/Lynx/Lynx.h`.
 

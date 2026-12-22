@@ -13,6 +13,7 @@
 #include "app/Config.h"
 #include "app/Buffer.h"
 #include "app/TryAlloc.h"
+#include "app/Debug.h"
 #include "app/SnapPack.h"
 #include "speccy/core/MemESP.h"
 #include "speccy/z80/CPU.h"
@@ -20,6 +21,7 @@
 #include "speccy/video/Video.h"
 #include "ui/LEDIndicators.h"
 #include "speccy/roms/lynx/lynx_roms.h"
+#include "speccy/core/RomOverlay.h"
 
 // Video.cpp: the LED strip's first fb row, -1 when it is off (or the panel is on).
 extern int led_strip_y0;
@@ -34,7 +36,9 @@ uint8_t joy[2] = {0xFF, 0xFF};
 // The board
 
 static bool s_128 = false, s_48 = false;    // neither = 96K
-static const uint8_t* s_rom = nullptr;      // 24K, 0000-5FFF
+static const uint8_t* s_rom = nullptr;      // 0000-3FFF
+static const uint8_t* s_romHi = nullptr;    // 4000-5FFF (the 48K: the empty socket, FF)
+static uint8_t* s_romBuf = nullptr;         // 24K: the 96K / 128K flattened from overlays
 static uint8_t* s_ff = nullptr;             // 16K of 0xFF: nothing drives the bus
 
 static uint8_t s_bank = 0;                  // port 7F (48K / 96K) or 82 (128K)
@@ -56,13 +60,29 @@ static const uint8_t* ffPage() {
         s_ff = (uint8_t*)Buffer::palloc(0x4000, Buffer::NEED_POINTER | Buffer::PREFER_PSRAM);
         if (s_ff) memset(s_ff, 0xFF, 0x4000);
     }
-    return s_ff ? s_ff : s_rom;                 // no memory for it: show ROM, still read-only
+    return s_ff ? s_ff : gb_rom_lynx_48;        // no memory for it: show ROM, still read-only
 }
 
+// lynx_roms.h: the 48K raw (0000-3FFF), the 96K an overlay over it with FF to 5FFF,
+// the 128K an overlay over the 96K. Flattened in place into one 24K buffer, kept for
+// the session like s_ff.
 void bindRoms() {
     s_128 = Config::romSet == R_LYNX128;
     s_48  = Config::romSet == R_LYNX48;
-    s_rom = s_128 ? gb_rom_lynx_128 : s_48 ? gb_rom_lynx_48 : gb_rom_lynx_96;
+    if (!s_48 && !s_romBuf)
+        s_romBuf = (uint8_t*)Buffer::palloc(0x6000, Buffer::NEED_POINTER | Buffer::PREFER_PSRAM);
+    if (s_48 || !s_romBuf) {
+        if (!s_48) Debug::log("[LYNX] no 24K for the %s ROM - running the 48K ROM", s_128 ? "128K" : "96K");
+        s_rom = gb_rom_lynx_48;
+        s_romHi = ffPage();
+        return;
+    }
+    memset(s_romBuf, 0xFF, 0x6000);
+    memcpy(s_romBuf, gb_rom_lynx_48, 0x4000);
+    rom_overlay_flatten(gb_ovl_lynx_96, s_romBuf, s_romBuf);    // in place: base == dst
+    if (s_128) rom_overlay_flatten(gb_ovl_lynx_128, s_romBuf, s_romBuf);
+    s_rom = s_romBuf;
+    s_romHi = s_romBuf + 0x4000;
 }
 
 // What a write reaches. bit 0 user RAM, 1 the first bank, 2 the second.
@@ -124,7 +144,7 @@ static void remap() {
             direct = false;
         };
         if (rom && w == 0) { romSlot(0, s_rom); romSlot(1, s_rom + 0x2000); }
-        if (rom && w == 1) romSlot(2, s_rom + 0x4000);
+        if (rom && w == 1) romSlot(2, s_romHi);
         if (dos && w == 3) romSlot(7, gb_rom_lynx_dos);
         if (!direct) {
             cold |= (uint8_t)(1u << w);

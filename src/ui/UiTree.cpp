@@ -933,7 +933,8 @@ static const Option* mach_scorpOpts(uint8_t& cnt) {
         if (butter_psram_size() && FlashRoms::romsUsable())
             opts[n++] = { TXT_ROM_SCORP_GMX, NM_MACH(A_SCORP, R_SCORP_GMX), TXT_ROM_SCORP_GMX_S };
         opts[n++] = { TXT_ROM_SCORP_1024, NM_MACH(A_SCORP, R_SCORP_1024), TXT_ROM_SCORP_1024_S };
-        if (FlashRoms::flashRomsUsable())   // ProfROM runs without PSRAM (FlashRoms.h)
+        // ProfROM runs without PSRAM (FlashRoms.h); 16 MB images only (ArchRom.h SCORPPROF_ROM)
+        if (SCORPPROF_ROM && FlashRoms::flashRomsUsable())
             opts[n++] = { TXT_ROM_SCORP_PROF, NM_MACH(A_SCORP, R_SCORP_PROF), TXT_ROM_SCORP_PROF_S };
     }
     cnt = n;
@@ -2134,7 +2135,7 @@ static const Option* pref_scorpOpts(uint8_t& cnt) {
         opts[n++] = { TXT_ROM_SCORP,      0, TXT_ROM_SCORP_S      };
         opts[n++] = { TXT_ROM_SCORP_GR,   1, TXT_ROM_SCORP_GR_S   };
         opts[n++] = { TXT_ROM_SCORP_1024, 2, TXT_ROM_SCORP_1024_S };
-        if (FlashRoms::flashRomsUsable())
+        if (SCORPPROF_ROM && FlashRoms::flashRomsUsable())   // 16 MB images only
             opts[n++] = { TXT_ROM_SCORP_PROF, 3, TXT_ROM_SCORP_PROF_S };
         if (butter_psram_size() && FlashRoms::romsUsable())
             opts[n++] = { TXT_ROM_SCORP_GMX, 4, TXT_ROM_SCORP_GMX_S };

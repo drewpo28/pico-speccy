@@ -2,6 +2,9 @@
 
 - `storage.nvs`: `arch=Lynx`, `romSet=Lynx48` (`Lynx96`, `Lynx128`), `romSetLynx=` the same,
   `pref_arch=Last`, `hdmi_vmode=3` (576p: the picture has 252 lines, 240-row modes cut it).
+- A copy of the owner's old 1.1.0 `storage.nvs` with these lines changed booted Lynx to a black
+  screen under the boot hint (2026-12-22, also on the unchanged code; cause not looked for). A file
+  holding only these five lines works.
 - Prompt after ~150 frames. Typing: `PICOSPECCY_KEYS="$(tools/bench/lynx_keys.py 200 'PRINT 2+3\n')"`.
   Leave time after a syntax error on the 48K / 96K: the first keys that follow are lost.
 - `PICOSPECCY_WAV` with `BEEP 100,1000,63` checks the DAC (raw unsigned 8-bit stereo, 31250 Hz).

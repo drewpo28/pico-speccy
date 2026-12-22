@@ -422,7 +422,8 @@ Hard (cold: `Ep::coldStart` zeroes FF:3FF8 first, EXOS logo).
 ## Camputers Lynx 48K / 96K / 128K (A_LYNX, 2026-12-22, phases 0-2, host-tested, NOT hw-tested)
 
 Status, references and the open assumptions: `docs/lynx-plan.md`; hardware: header of
-`src/speccy/machines/Lynx/Lynx.h`. 16 MB images only (`LYNX_ROM`). What is easy to get wrong:
+`src/speccy/machines/Lynx/Lynx.h`. On every image since 2026-12-22 (`LYNX_ROM 1`; ProfROM left the
+4 MB images for it, `SCORPPROF_ROM`). What is easy to get wrong:
 
 - Two different paging schemes: 48K / 96K port 7F (bits are active LOW for user RAM, high
   for the banks, gated by port 80), 128K port 82 (no A7 in the decode).
@@ -438,6 +439,14 @@ Status, references and the open assumptions: `docs/lynx-plan.md`; hardware: head
 - Disk (`LynxFdc.cpp`): a 40-track image must stop the head at track 41, the DOS FORMAT counts the
   steps back to track 0 and otherwise lays out 80x2 on a 200K image.
 - After a finished sector `s_pos` stays 512 with no transfer active: that is a valid `.pss` record.
+- ROMs in flash (2026-12-22, host-tested: #0000-#5FFF dumps byte-identical on all three models;
+  hw-confirmed 2026-12-22 by the owner on the 4 MB test image): the 48K raw 16K, the 96K an RPO1 overlay over the 48K padded with FF (3.9 KB),
+  the 128K an overlay over the 96K (17 KB, its code moved: deflate would beat it), DOS 8K =
+  45.9 KB instead of 80. `bindRoms` flattens the 96K / 128K in place into a 24K `palloc`
+  (PREFER_PSRAM, kept for the session); the 48K reads flash and shows `ffPage()` at #4000.
+  4 MB UVp2 with `LYNX_ROM 1`: overflow 60 608 B before, 23 744 B after (41 792 B were free).
+  Then ProfROM (~225 KB) left the 4 MB images: UVp2 4 MB 3 987 408 B (~202 KB free), UVp2w
+  4 MB 3 677 944 B, the four `*_W-4MB` images 3.62-3.63 MB; all link (2026-12-22; hw-confirmed the same day, owner: "работает").
 
 ## MGT SAM Coupe (A_SAM, 2026-10-22, phase 0, NOT hw-tested)
 

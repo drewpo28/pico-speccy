@@ -408,11 +408,15 @@ void gmxRegisterLiveOverlay(uint8_t bank) {
 // reason: plane 3's banks all overlay plane 3 bank 0, and plane 0's two halves
 // overlay the Sinclair 128K arrays this TU owns. See gmxRegisterLiveOverlay.
 void profRegisterLiveOverlay(uint8_t bank) {
+#if SCORPPROF_ROM
     // ScorpEvo shares the plane mapper and the table shape (scorpion_evo_banks.h).
     const scorpion_prof_bank_t* tbl = SCORPEVO_ROM && isScorpEvoRomset(Config::romSetScorp)
                                           ? gb_rom_scorpion_evo_banks : gb_rom_scorpion_prof_banks;
     const scorpion_prof_bank_t& bk = tbl[bank & 15];
     MemESP::registerOverlay(bk.data, bk.overlay);
+#else
+    (void)bank;                     // 4 MB: no ProfROM, requestMachine never binds it
+#endif
 }
 
 // The running machine keeps its own TR-DOS as an overlay on the SHARED 5.04T base
@@ -929,6 +933,10 @@ void Config::requestMachine(ArchIdx newArch, RomsetIdx newRomSet)
             OSD::bootNotice("ScorpEvo needs the 16 MB image - using ZS-1024");
             romSet = R_SCORP_1024;
         }
+        if (!SCORPPROF_ROM && romSet == R_SCORP_PROF) {
+            OSD::bootNotice("ProfROM needs the 16 MB image - using ZS-1024");
+            romSet = R_SCORP_1024;
+        }
         // ScorpEvo's and ProfROM's images live in the tradeable .psramroms
         // (FlashRoms.h; ProfROM since 2026-10-04, to give the firmware flash back).
         if ((isScorpEvoRomset(romSet) || romSet == R_SCORP_PROF) && !FlashRoms::flashRomsUsable()) {
@@ -942,10 +950,12 @@ void Config::requestMachine(ArchIdx newArch, RomsetIdx newRomSet)
             // (plane << 2) | bank, plane switched by the 0x0100-0x010F read tap
             // (Ports::gmxProfRomTap). Overlays are registered dynamically per
             // live bank, exactly like GMX — see profRegisterLiveOverlay.
+#if SCORPPROF_ROM
             const scorpion_prof_bank_t* tbl = SCORPEVO_ROM && isScorpEvoRomset(romSet) ? gb_rom_scorpion_evo_banks
                                                                         : gb_rom_scorpion_prof_banks;
             for (int i = 0; i < 16; ++i)
                 MemESP::rom[i].assign_rom(tbl[i].data);
+#endif
             // Unlike GMX (whose plane 0 bank 0 is a raw array), ProfROM's first
             // bank IS an overlay over the Sinclair 128K half — and the registry
             // may still hold the plain-Scorpion overlay for that same base from
