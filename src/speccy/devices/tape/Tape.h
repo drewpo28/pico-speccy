@@ -233,6 +233,8 @@ public:
     static uint32_t fastEdge();             // Enterprise fast load: skip to the next ear edge
     static void fastSkip(uint32_t t) { tapeStart -= t; }   // ... the deck moves t T on
     static void Stop(bool quiet = false);   // quiet: a guest remote pause, no toast
+    static void motorOff();                 // the guest's motor: Play / Stop that keep the place inside a TZX / PZX / TAP block
+    static void motorOn();
     static void Read();
     static uint64_t clockNow();             // the tape clock (3.5 MHz T-states) for Tape_*.cpp
 #if PICOSPECCY_WIFI
@@ -310,7 +312,7 @@ public:
     static void CSW_Close();
     // Enterprise EPTE tape (Tape_EPTE.cpp): same shape as the standalone CSW.
     static bool isEpteFile(const string& path);   // the magic at offset 128
-    static void EPTE_Open(const string& name);
+    static void EPTE_Open(const string& name, const char* data = nullptr);   // data: the file to read in place of `name`
     static bool EPTE_Play();
     static void EPTE_Step();
     static void EPTE_GetBlock();

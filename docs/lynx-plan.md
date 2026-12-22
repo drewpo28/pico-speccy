@@ -62,6 +62,14 @@ Code: `src/speccy/machines/Lynx/LynxTape.cpp`; the deck is the EPTE one (`Tape_E
 - The motor (port 80 d1, 128K d3) starts and stops the deck; the ROM stops it between name and data.
 - Fast load (`flashload`): the ROM's bit and byte readers are told by their code, others run in
   real time. Pulse widths follow the guest's threshold at 629C.
+- `.tzx` (`LynxTzx.cpp`, 2026-12-22, host-tested, NOT hw-tested): on a Lynx, ROM-format recordings are
+  decoded into `/tmp/lynxtzx.tmp` = a `.tap`, so they get the typed LOAD, fast load and any `TAPE` speed.
+  Blocks 10-15, 18 (plain RLE), 20 and loops; block 19, jumps, or data that is not ROM format =
+  the pulses are played (real time, LOAD and `TAPE n` typed by hand).
+  Checked: two RetroConvert files (Bach on 48K / 96K / 128K, Battlebrick on 48K, one block 15 at 316 T,
+  recorded at TAPE 5), own files with blocks 12, 14, 15. Blocks 10, 11, 13, 18 and loops NOT tested.
+- The motor on a tape played as pulses: `Tape::motorOff` / `motorOn` keep the place inside a block
+  (Play alone starts the block again).
 - `SAVE` goes to `/pico-speccy/tapes/LYNXnnnn.tap`. A 1 is 2 zeros long on the 48K / 96K and 3 on
   the 128K; taking 3 for a gap lost every 128K SAVE. All three models write the same file.
 - Joystick ports 7A (left socket) / 7B (right): pad 1 goes to one, pad 2 to the other; Joystick >

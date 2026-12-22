@@ -18,6 +18,10 @@ namespace LynxTape {
     bool probe(FIL& f);              // is this a Lynx .tap (moves the file pointer)
     bool open(FIL& f);               // index the parts and rewind
     void close();
+    bool covers(FIL& f);             // open(), and the parts take up the whole file
+    // A .tzx of ROM-format recordings as a .tap in /tmp: its path, or nullptr (LynxTzx.cpp).
+    // The tape the deck has open must be closed first: it may be that file.
+    const char* fromTzx(const std::string& path);
     void rewind();
     // The next half cycle, in 3.5 MHz T; 0 = the end of the tape. level = its ear level.
     uint32_t pulse(FIL& f, uint8_t& level);

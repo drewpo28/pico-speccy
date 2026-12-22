@@ -436,6 +436,10 @@ Status, references and the open assumptions: `docs/lynx-plan.md`; hardware: head
 - Tape (`LynxTape.cpp`): a fast load can start and stop the motor inside one frame, so the launch
   takes the motor from the port write, not from a per-frame sample (RUN was never typed).
 - SAVE bits: a 1 is 2 zeros long on the 48K / 96K, 3 on the 128K.
+- `.tzx` (`LynxTzx.cpp`, host-tested 2026-12-22, NOT hw-tested): decoded to a `.tap` in /tmp, else played as pulses.
+  The power-on threshold at 629C is #50 of 36 T on the 48K and #2F of 35 T at 6 MHz on the 128K, so pulses at the
+  48K's speed read as all 1s on a 128K without `TAPE n`. A leader is told within a factor 1.4 of its mean: at 1.5
+  a mix of 0s and 1s (1 : 2) passed for one.
 - Disk (`LynxFdc.cpp`): a 40-track image must stop the head at track 41, the DOS FORMAT counts the
   steps back to track 0 and otherwise lays out 80x2 on a 200K image.
 - After a finished sector `s_pos` stays 512 with no transfer active: that is a valid `.pss` record.

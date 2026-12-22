@@ -48,6 +48,7 @@ using namespace std;
 #include "speccy/machines/Timex.h"
 #include "speccy/machines/If2.h"
 #include "speccy/machines/Sam/Sam.h"
+#include "speccy/machines/Lynx/LynxTape.h"
 #include "fs/FileUtils.h"
 #include "speccy/z80/CPU.h"
 #include "speccy/video/Video.h"
@@ -467,6 +468,16 @@ void Tape::LoadTape(const string& mFile_) {
         Tape::Stop();
         Tape::EPTE_Open(mFile);
         ESPectrum::TapeNameScroller = 0;
+#if LYNX_ROM
+    } else if (Config::arch == A_LYNX && FileUtils::hasTZXextension(mFile)) {
+        // ROM-format recordings become a Lynx .tap; any other tape is played as pulses.
+        mFile.erase(0, 1);
+        Tape::Stop();
+        if (tapeFileType != TAPE_FTYPE_EMPTY) { f_close(&tape); tapeFileType = TAPE_FTYPE_EMPTY; }
+        if (const char* data = LynxTape::fromTzx(FileUtils::TAP_Path + mFile)) Tape::EPTE_Open(mFile, data);
+        else Tape::TZX_Open(mFile);
+        ESPectrum::TapeNameScroller = 0;
+#endif
     } else if (FileUtils::hasTAPextension(mFile)) {
         string keySel = mFile.substr(0,1);
         mFile.erase(0, 1);
@@ -1329,7 +1340,10 @@ string Tape::tapeBlockReadData(int Blocknum) {
 
 static int s_tapContBlock = -1;   // block TAP_ContinueFrom is playing, -1 none
 
+static bool s_held = false;              // motorOff() left the pulse machine in the middle of a block
+
 void Tape::Play() {
+    s_held = false;
 
     if (tapeFileType != TAPE_FTYPE_MP3 && !tape.obj.fs) {
         OSD::osdCenteredMsg(OSD_TAPE_LOAD_ERR, LEVEL_ERROR);
@@ -1458,7 +1472,36 @@ uint32_t Tape::fastEdge() {
     return dt;
 }
 
+// Everything but these stays in place over a stop. The file position tells whether
+// somebody moved the tape in between (the block browser).
+static uint64_t s_heldT;
+static uint32_t s_heldPos;
+static uint8_t  s_heldPhase, s_heldEar;
+
+void Tape::motorOff() {
+    const bool blocks = tapeStatus == TAPE_LOADING &&
+        (tapeFileType == TAPE_FTYPE_TZX || tapeFileType == TAPE_FTYPE_PZX || tapeFileType == TAPE_FTYPE_TAP);
+    s_heldT = tapeClock() - tapeStart;
+    s_heldPhase = tapePhase;
+    s_heldEar = tapeEarBit;
+    s_heldPos = (uint32_t)f_tell(&tape);
+    Stop(true);
+    s_held = blocks;
+}
+
+void Tape::motorOn() {
+    if (!s_held || (uint32_t)f_tell(&tape) != s_heldPos) { Play(); return; }
+    s_held = false;
+    tapePhase = s_heldPhase;
+    tapeEarBit = s_heldEar;
+    tapeStart = tapeClock() - s_heldT;
+    tapeStatus = TAPE_LOADING;
+    if (VIDEO::OSD) VIDEO::OSD = 1;
+    wearReset();
+}
+
 void Tape::Stop(bool quiet) {
+    s_held = false;
     // Only notify when an actual load was in progress. Stop() is also called as a
     // teardown step by LoadTape() (incl. the silent F11/boot re-mount via
     // LoadRemembered) — popping the OSD there put a spurious "Tape loading is
@@ -1604,6 +1647,7 @@ bool Tape::snapLoad(const uint8_t* in, uint32_t n) {
         return false;
 
     // Quietly out of whatever this session's tape was doing (Stop() would toast).
+    s_held = false;
     tapeStatus = TAPE_STOPPED;
     tapePhase = TAPE_PHASE_STOPPED;
     tapeEarBit = 0;

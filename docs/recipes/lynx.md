@@ -11,6 +11,7 @@
 - `.tap`: `PICOSPECCY_LYNX_TAPE="200:/t/a.tap"` = F5 on the tape at frame 200 (after the prompt
   scan starts), several with `;`. A title screen is up by frame ~1100 with fast load;
   `flashload=false` for real time.
+- `.tzx`: the same variable. `[LYNXTZX] ... Lynx tape` in the log = decoded, `played as pulses` = type `LOAD` by hand.
 - `[LYNXTAPE] motor N at part a/b, byte x/y` in the log tells where a load stopped.
 - `SAVE "X"` writes `/pico-speccy/tapes/LYNX0001.tap` under the root 100 frames after the motor stops.
 - Joystick: `PICOSPECCY_PAD="1100:A:20,1550:Right:120"`, `lxJoy=1` in `storage.nvs` for the right socket.

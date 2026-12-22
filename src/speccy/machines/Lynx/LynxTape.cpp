@@ -153,6 +153,8 @@ static void widths() {
 
 void close() { s_type = 0; }
 
+bool covers(FIL& f) { return open(f) && s_total >= f_size(&f); }
+
 static bool nextByte(FIL& f) {
     if (s_cur >= s_parts) {
         if (s_pos >= TAIL) return false;
@@ -205,9 +207,9 @@ void motor(bool on) {
     Debug::log("[LYNXTAPE] motor %d at part %d/%d, byte %u/%u", (int)on, s_cur, s_parts, (unsigned)s_done, (unsigned)s_total);
     if (on) {
         s_motorRan = true;
-        if (Tape::tapeFileType != TAPE_FTYPE_EMPTY && Tape::tapeStatus != TAPE_LOADING) Tape::Play();
+        if (Tape::tapeFileType != TAPE_FTYPE_EMPTY && Tape::tapeStatus != TAPE_LOADING) Tape::motorOn();
     } else {
-        if (Tape::tapeStatus == TAPE_LOADING) Tape::Stop(true);
+        if (Tape::tapeStatus == TAPE_LOADING) Tape::motorOff();
         recEnd();
     }
 }

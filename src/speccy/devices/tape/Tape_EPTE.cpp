@@ -234,14 +234,14 @@ void Tape::EPTE_Close() {
 #endif
 }
 
-void Tape::EPTE_Open(const string& name) {
+void Tape::EPTE_Open(const string& name, const char* data) {
     EPTE_Close();
     if (tapeFileType != TAPE_FTYPE_EMPTY) {
         f_close(&tape);
         tapeFileType = TAPE_FTYPE_EMPTY;
     }
     const string fname = FileUtils::TAP_Path + name;
-    if (f_open(&tape, fname.c_str(), FA_READ) != FR_OK) {
+    if (f_open(&tape, data ? data : fname.c_str(), FA_READ) != FR_OK) {
         OSD::osdCenteredMsg(OSD_TAPE_LOAD_ERR, LEVEL_ERROR);
         return;
     }
