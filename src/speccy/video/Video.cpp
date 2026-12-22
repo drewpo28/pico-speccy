@@ -5872,7 +5872,9 @@ void VIDEO::Init() {
     // this (Video > HDMI > Clock drive). Pad registers only, so it is also what
     // the live menu hook calls.
     graphics_set_hdmi_clock_drive(Config::hdmi_clock_drive == 1);
+#ifdef VGA_HDMI
     hdmi_x3_two_sets = Config::arch == A_PROFI || Config::arch == A_KARABAS;
+#endif
     int Mode = fbModeIndex();
     OSD::scrW = vidmodes[Mode][vmodeproperties::hRes];
     OSD::scrH = vidmodes[Mode][vmodeproperties::vRes] / vidmodes[Mode][vmodeproperties::vDiv];
