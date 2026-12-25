@@ -90,10 +90,9 @@ void i2s_init(i2s_config_t *i2s_config) {
         i2s_config->sm = pio_claim_unused_sm(i2s_config->pio, true);
 
         /* Set PIO clock */
-        // PICO_PC2 (I2S_64FS_RT): a 64-BCLK frame, PIO at 4 MHz (252 MHz sys / clkdiv
-        // int 63) -> BCLK 2 MHz = 64 x fs, LRCK = 4 MHz / 128 PIO cycles = 31250 Hz
-        // exact; the 32fs divider computed here is not used then (it would give
-        // clkdiv 126: PIO 2 MHz, BCLK 1 MHz).
+        // clkdiv in 1/256: a 32-BCLK frame is 64 PIO cycles. PICO_PC2 (I2S_64FS_RT)
+        // has a 64-BCLK frame = 128 cycles, so half of it: 63.0 at 252 MHz, 94.5 at
+        // 378, 126.0 at 504 (PIO 4 MHz, BCLK 2 MHz = 64 x fs, LRCK 31250 Hz).
         uint32_t system_clock_frequency = clock_get_hz(clk_sys);
         uint32_t divider = system_clock_frequency * 4 / i2s_config->sample_freq; // avoid arithmetic overflow
 
@@ -125,10 +124,8 @@ void i2s_init(i2s_config_t *i2s_config) {
         }
         #endif
 
-        if (I2S_64FS_RT)
-            pio_sm_set_clkdiv_int_frac(i2s_config->pio, i2s_config->sm, 63, 0);
-        else
-            pio_sm_set_clkdiv_int_frac(i2s_config->pio, i2s_config->sm , divider >> 8u, divider & 0xffu);
+        if (I2S_64FS_RT) divider >>= 1;
+        pio_sm_set_clkdiv_int_frac(i2s_config->pio, i2s_config->sm , divider >> 8u, divider & 0xffu);
 
         pio_sm_set_enabled(i2s_config->pio, i2s_config->sm, false);
     }
