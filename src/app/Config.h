@@ -758,6 +758,7 @@ public:
     static string   last_loc;
     static void loadWifiConfig();
     static void saveWifiConfig();
+    static bool audioDriverOnBoard(uint8_t drv);   // Audio > Driver value this board has pins for
 
     // Saved FTP/SFTP connections (Network → F5 → Remote). Stored in
     // CONFIG_DIR/remotes.tsv, one tab-separated line per connection:

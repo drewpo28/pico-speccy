@@ -212,6 +212,16 @@ static const Option opt_audio_driver[] = {
     { "Bluetooth", Config::AUDIO_DRIVER_BT },   // runtime: a connected A2DP sink
 #endif
 };
+// Only the outputs this board has (the universal image has every row compiled in).
+[[maybe_unused]] static const Option* audio_driverOpts(uint8_t& cnt) {
+    static Option opts[sizeof(opt_audio_driver) / sizeof(opt_audio_driver[0])];
+    static uint8_t n = 0;
+    if (!n)
+        for (const Option& o : opt_audio_driver)
+            if (Config::audioDriverOnBoard((uint8_t)o.value)) opts[n++] = o;
+    cnt = n;
+    return opts;
+}
 // The Video > Mode list, sorted by resolution, then refresh, then scale. The label
 // is built per call (video_modeOpts): "<W>x<H> @<Hz> D<div> Bx<n> <aspect>" on a PIO
 // build, "H/<div>" in place of "D<div>" on an HSTX one (the clk_sys -> clk_hstx
@@ -2007,7 +2017,7 @@ static const Node kAudio[] = {
     NM_GROUP(TXT_AUD_G_OUTPUT),
 #if !HOST_BUILD
     // Host: the sound goes to the PC's audio device; there is no output to pick.
-    NM_RADIO(NM_IND TXT_AUD_DRIVER,     SET_AUDIO_DRIVER, opt_audio_driver, nullptr),
+    NM_RADIO_D(NM_IND TXT_AUD_DRIVER,   SET_AUDIO_DRIVER, audio_driverOpts, nullptr),
 #endif
     NM_RADIO(NM_IND TXT_AUD_BOOST,      SET_AUDIO_BOOST,  opt_boost,      nullptr),
     NM_GROUP(TXT_AUD_G_AY),

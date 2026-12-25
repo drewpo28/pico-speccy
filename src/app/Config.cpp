@@ -1494,6 +1494,12 @@ void Config::loadWifiConfig() {
     fclose2(f);
 }
 
+bool Config::audioDriverOnBoard(uint8_t drv) {
+    if (drv == 3) return BOARD_IS(MURM1) || BOARD_IS(MURM2);   // AY behind the 595: Murmulator carriers
+    if (drv == 5) return BOARD_IS(ZERO2);            // the PCM5122 DAC board
+    return true;
+}
+
 void Config::saveWifiConfig() {
     FileUtils::mkdirParents(CONFIG_DIR);
     FIL* f = fopen2(WIFI_CFG_PATH, FA_WRITE | FA_CREATE_ALWAYS);
@@ -2130,6 +2136,7 @@ void Config::load() {
         else if (v == "ay") Config::audio_driver = 3;
         else if (v == "hdmi") Config::audio_driver = 4;
         else if (v == "pcm5122") Config::audio_driver = 5;
+        if (!audioDriverOnBoard(Config::audio_driver)) Config::audio_driver = 0;
         nvs_get_str("video_driver", v, sts);
         if (v == "VGA" || v == "vga") video_driver = 1;
         else if (v == "HDMI" || v == "hdmi" || v == "DVI" || v == "dvi") video_driver = 2;
