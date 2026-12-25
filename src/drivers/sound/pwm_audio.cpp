@@ -777,6 +777,10 @@ mixed:
     }
     else if (is_i2s_enabled) {
         if (!pio_sm_is_tx_fifo_full(i2s_config.pio, i2s_config.sm)) {
+#if BOARD_MAY(PICO_PC2)
+            // The ES8311 is mono and plays one side only. HDMI got its stereo above.
+            if (BOARD_IS(PICO_PC2)) sL = sR = (sL + sR) >> 1;
+#endif
             uint32_t w = ((uint32_t)(uint16_t)(int16_t)sR << 16) | (uint16_t)(int16_t)sL;
             pio_sm_put(i2s_config.pio, i2s_config.sm, w);
         }

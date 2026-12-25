@@ -317,9 +317,9 @@ soft-knee gain on every board, MIDI soft-sat in the player, yrw801.rom out of gi
   a stored value the board has not becomes Auto.
 - **I2S divider follows clk_sys (2026-12-26, NOT hw-tested):** `i2s_init` had clkdiv 63 fixed,
   right at 252 MHz only: at 378 / 504 the bit clock ran 1.5x / 2x too fast. Now 63.0 / 94.5 / 126.0.
-- **The ES8311 is mono (2026-12-26, from a user's video, open):** it plays one I2S side, so with AY
+- **The ES8311 is mono (2026-12-26, from a user's video):** it plays one I2S side, so with AY
   stereo ABC a whole channel is missing on I2S (Exolon: bass without the melody, reported as
-  "slower"; pitch and tempo measured equal to HDMI). Workaround: AY stereo mode = Mono (the user confirmed it 2026-12-26).
+  "slower"; pitch and tempo measured equal to HDMI). AY stereo mode = Mono cured it (the user, 2026-12-26). `pcm_call_inner` now sends (L+R)/2 to both sides there, HDMI stays stereo: NOT hw-tested.
 - Also in the universal image UVp2 since 2026-12-12 (docs/one-firmware-plan.md step 8):
   autodetected from the SD set 24/10/11/9 on an RP2350B, or `board_stamp.py ... PICO_PC2`.
   NOT hw-tested.
