@@ -16,6 +16,7 @@
 #include "app/Debug.h"
 #include "app/SnapPack.h"
 #include "speccy/core/MemESP.h"
+#include "speccy/devices/tape/Tape.h"
 #include "speccy/z80/CPU.h"
 #include "speccy/z80/MemGates.h"   // g_atm_ro: bit n = writes to CPU window n do not go to its page
 #include "speccy/video/Video.h"
@@ -172,13 +173,17 @@ bool memWrite(uint16_t a, uint8_t v) {
 static constexpr int AUD_N = 640;           // 624 samples a frame
 static uint8_t* s_aud = nullptr;
 static uint32_t s_audT = 0, s_audAcc = 0;
+static bool s_tapeHi = false;               // the tape input as last read, for Config::lxTapeSnd
 
 static inline bool motor() { return s_ctl & (s_128 ? 0x08 : 0x02); }
 
 static void audioTo(uint32_t t) {
     if (t > CPU::statesInFrame) t = CPU::statesInFrame;
     const uint32_t spt = s_128 ? 192 : 128;
-    const uint32_t lvl = motor() ? 0 : (uint32_t)s_dac << 2;    // the tape output uses the DAC
+    // With the motor on the DAC is the tape output. The board is silent then; the option adds
+    // the tape at 1/8 of the range and SAVE at 1/4 (as Jynx does).
+    const uint32_t lvl = !motor() ? (uint32_t)s_dac << 2
+                       : Config::lxTapeSnd ? s_dac + (s_tapeHi ? 32u : 0u) : 0;
     while (s_audT < t) {
         const uint32_t i = s_audT / spt, end = (i + 1) * spt;
         const uint32_t to = t < end ? t : end;
@@ -541,19 +546,27 @@ static uint8_t keyRow(uint16_t a) {
     return r < 10 ? keys[r] & LynxTape::inj[r] : 0xFF;
 }
 
+// The tape input, 1 = high. Fast load runs the deck without guest time: nothing to hear.
+static bool tapeIn() {
+    const bool e = LynxTape::ear();
+    const bool hi = e && !Tape::fastLoadEnabled();
+    if (hi != s_tapeHi) { audioTo(CPU::tstates); s_tapeHi = hi; }
+    return e;
+}
+
 uint8_t portIn(uint16_t a) {
     CPU::tstates += 3;
     uint8_t v = 0xFF;
     const uint8_t p = (uint8_t)a;
     if (s_128) {
         if ((p & 0x46) == 0x00) v = keyRow(a);
-        else if ((p & 0x46) == 0x02) v = !motorOn() || LynxTape::ear() ? 0xFF : 0xFB;
+        else if ((p & 0x46) == 0x02) v = !motorOn() || tapeIn() ? 0xFF : 0xFB;
         else if ((p & 0x7F) == 0x7A) v = joy[0];
         else if ((p & 0x7F) == 0x7B) v = joy[1];
     } else {
         if (p == 0x80) {
             v = keyRow(a);
-            if (motorOn() && !LynxTape::ear()) v &= 0xFE;
+            if (motorOn() && !tapeIn()) v &= 0xFE;
         }
         else if ((p & 0x7F) == 0x7A) v = joy[0];
         else if ((p & 0x7F) == 0x7B) v = joy[1];
@@ -593,7 +606,7 @@ void portOut(uint16_t a, uint8_t v) {
                 const bool m = motorOn();
                 s_ctl = v;
                 remap();
-                if (motorOn() != m) LynxTape::motor(!m);
+                if (motorOn() != m) { s_tapeHi = false; LynxTape::motor(!m); }
             }
             break;
         case 1:
@@ -644,6 +657,7 @@ void reset() {
     s_twoOk = false;
     s_bank = s_ctl = s_fdc = s_dac = 0;
     s_audT = s_audAcc = 0;
+    s_tapeHi = false;
     // The 6845 keeps its registers through a reset; its counters restart.
     s_t3 = 0;
     s_seg = 0;

@@ -163,6 +163,7 @@
 #define TXT_TAPE_RG         "R.G. ROM timings"
 #define TXT_TAPE_AUTOSTART  "Auto-start"
 #define TXT_TAPE_WEAR       "Tape wear (for fun)"
+#define TXT_TAPE_LYNXSND    "Tape sound"
 
 // ── Joystick / Additional preferences ──────────────────────────────────────────
 #define TXT_JOY_CURSOR_AS   "Keyboard joystick"

@@ -435,6 +435,13 @@ Status, references and the open assumptions: `docs/lynx-plan.md`; hardware: head
 - Joystick: one pad on both ports (7A, 7B) cancels out in games that XOR them; the socket is a setting (`lxJoy`).
 - Tape (`LynxTape.cpp`): a fast load can start and stop the motor inside one frame, so the launch
   takes the motor from the port write, not from a per-frame sample (RUN was never typed).
+- Tape is silent on the real machine too: on the 48K schematic the tape input reaches only the comparator, the speaker
+  gets the DAC. Do NOT gate the speaker by port 80 d0, though the ROM sets it for BEEP and the schematic shows a mute
+  (IC2 pins 11-12, D2, IC1): Lynx Invaders, Pengo and Centipede play with d0 = 0 (host-counted 2026-12-23: 1552,
+  12073, 1363 DAC writes), Jynx dropped the same test. The motor gate in `audioTo` stays. NOT hw-tested on a real Lynx.
+  Devices > Tape > Tape sound (`lxTapeSnd`, default off, 2026-12-23) mixes the tape (1/8 of the range, taken at the
+  guest's own reads of the ear) and SAVE's DAC (1/4) in; silent with fast load. hw-run 2026-12-25 on UVp2w
+  (48K, Oh Mummy, the frame's audio buffer read by the probe: ~1 kHz leader, option off = 0); hw-confirmed by ear 2026-12-25 (owner).
 - SAVE bits: a 1 is 2 zeros long on the 48K / 96K, 3 on the 128K.
 - `.tzx` (`LynxTzx.cpp`, host-tested 2026-12-22, NOT hw-tested): decoded to a `.tap` in /tmp, else played as pulses.
   The power-on threshold at 629C is #50 of 36 T on the 48K and #2F of 35 T at 6 MHz on the 128K, so pulses at the

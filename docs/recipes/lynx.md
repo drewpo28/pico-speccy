@@ -10,7 +10,7 @@
 - `PICOSPECCY_WAV` with `BEEP 100,1000,63` checks the DAC (raw unsigned 8-bit stereo, 31250 Hz).
 - `.tap`: `PICOSPECCY_LYNX_TAPE="200:/t/a.tap"` = F5 on the tape at frame 200 (after the prompt
   scan starts), several with `;`. A title screen is up by frame ~1100 with fast load;
-  `flashload=false` for real time.
+  `flashload=false` for real time; `lxTapeSnd=true` with it puts the tape into `PICOSPECCY_WAV`.
 - `.tzx`: the same variable. `[LYNXTZX] ... Lynx tape` in the log = decoded, `played as pulses` = type `LOAD` by hand.
 - `[LYNXTAPE] motor N at part a/b, byte x/y` in the log tells where a load stopped.
 - `SAVE "X"` writes `/pico-speccy/tapes/LYNX0001.tap` under the root 100 frames after the motor stops.

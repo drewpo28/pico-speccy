@@ -1318,6 +1318,9 @@ static const Option opt_tape_wear[] = {
 // stays on there by itself (Tape::autoRunAvailable).
 static bool p_noTapeWear() { return Stage::get(SET_TAPE_WEAR) == 0; }
 
+#if LYNX_ROM
+static bool p_lynxOn();
+#endif
 static const Node kTape[] = {
     NM_ACTION(TXT_TAPE_SELECT,    act_tapeSelect,   p_hasSD),
     NM_ACTION(TXT_TAPE_PLAYSTOP,  act_tapePlayStop, nullptr),
@@ -1338,6 +1341,9 @@ static const Node kTape[] = {
     NM_BOOL  (TXT_TAPE_RG,        SET_TAPE_RG,      nullptr),
     NM_BOOL  (TXT_TAPE_AUTOSTART, SET_TAPE_ASTART,  nullptr),
     NM_RADIO (TXT_TAPE_WEAR,      SET_TAPE_WEAR,    opt_tape_wear, nullptr),
+#if LYNX_ROM
+    NM_BOOL  (TXT_TAPE_LYNXSND,   SET_LYNX_TAPESND, p_lynxOn),
+#endif
 };
 
 // Hot keys level verbs.

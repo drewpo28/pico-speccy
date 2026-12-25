@@ -240,6 +240,7 @@ string   Config::lxDiskFile[2] = { "", "" };
 bool     Config::lxKeepTmp = false;
 uint8_t  Config::lxJoy = 0;
 bool     Config::lxCasBlank = true;
+bool     Config::lxTapeSnd = false;
 bool     Config::lxCrt = false;
 bool     Config::p3_speedlock = true;
 bool     Config::p3_fastdisk = false;
@@ -1793,6 +1794,7 @@ void Config::load() {
         nvs_get_u8("kempstonPort", Config::kempstonPort, sts);
         nvs_get_u8("lxJoy", Config::lxJoy, sts);
         nvs_get_b("lxCasBlank", Config::lxCasBlank, sts);
+        nvs_get_b("lxTapeSnd", Config::lxTapeSnd, sts);
         nvs_get_b("lxCrt", Config::lxCrt, sts);
         nvs_get_u8("ayConfig", Config::ayConfig, sts);
         nvs_get_u8("turbosound", Config::turbosound, sts);
@@ -2384,6 +2386,7 @@ void Config::writeKeys(NvsWriter& buf) {
     nvs_set_u8(buf,"kempstonPort",Config::kempstonPort);
     nvs_set_u8(buf,"lxJoy",Config::lxJoy);
     nvs_set_str(buf,"lxCasBlank", Config::lxCasBlank ? "true" : "false");
+    nvs_set_str(buf,"lxTapeSnd", Config::lxTapeSnd ? "true" : "false");
     nvs_set_str(buf,"lxCrt", Config::lxCrt ? "true" : "false");
     nvs_set_str(buf,"frame_skip", Config::frame_skip ? "true" : "false");
     nvs_set_str(buf,"kbdJoy", kbdJoy ? "true" : "false");

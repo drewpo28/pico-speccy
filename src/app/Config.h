@@ -653,6 +653,7 @@ public:
     static string lxDiskFile[2]; // Camputers Lynx drives 0/1: remembered paths
     static bool lxCrt;           // Lynx: pixels 1.25 wide (a PAL CRT), the line stretched 5:4 in half pixels
     static bool lxCasBlank;      // Lynx 48K/96K: a plane goes dark while the CPU has its CAS (as on the board)
+    static bool lxTapeSnd;       // Lynx: hear the tape in LOAD / SAVE (the board is silent)
     static uint8_t lxJoy;        // the Lynx socket of pad 1: 0 left (port 7A), 1 right (7B); pad 2 has the other
     static bool lxKeepTmp;       // the Lynx twin of samKeepTmp
     // Speedlock's protection reads one sector twice and expects the reads to differ;
