@@ -2346,16 +2346,7 @@ static const Option opt_zifi_baud[] = {
 // With Transport = Off scanning/connecting is meaningless — the WiFi row (and
 // everything below it) greys out. Reads Config directly: the transport is
 // F_PREVIEW, so the live value tracks the radio as it is edited.
-static bool p_espLink() {
-#if PICOSPECCY_WIFI
-    if (Config::zifi_transport == 2) return true;   // on-chip CYW43, no external link
-#endif
-#if defined(KBDUSB)
-    if (Config::zifi_transport == 1) return true;
-#endif
-    uint8_t tx, rx;
-    return BoardPins::resolveZifiPins(Config::zifi_tx_pin, Config::zifi_rx_pin, tx, rx);
-}
+static bool p_espLink() { return BoardPins::zifiLinkSet(); }
 // Everything that needs the WiFi link is greyed while WiFi is off — the affordance
 // says "turn WiFi on first" instead of a toast after the fact. Transport and baud
 // stay editable regardless: the link is CONFIGURED before it is brought up.

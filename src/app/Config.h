@@ -711,7 +711,8 @@ public:
     // (nothing in the firmware then writes AT commands into it), which is how an
     // Arduino or any other serial device is talked to from the emulated machine.
     static uint8_t zifi_enabled; // 0=Off, 1=ZiFi NIC
-    // ZiFi UART pins: 0xFE = board default, 0xFF = OFF, else explicit TX/RX
+    // ZiFi UART pins: 0xFF = OFF (the default), else explicit TX/RX; 0xFE = "board default"
+    // of the cards saved up to 1.1.8, gone after load() (BoardPins::migrateDefaultPins)
     // (resolved via BoardPins). See BoardPins.h / Network → GPIO picker.
     static uint8_t zifi_tx_pin;
     static uint8_t zifi_rx_pin;

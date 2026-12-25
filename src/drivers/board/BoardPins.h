@@ -30,7 +30,7 @@ PIO auxPio();
 // A selectable UART pair. note = what gets displaced if chosen ("" = free).
 struct UartPair { uint8_t tx; uint8_t rx; const char* note; };
 
-constexpr uint8_t PIN_DEFAULT = 0xFE; // sentinel: use the board default
+constexpr uint8_t PIN_DEFAULT = 0xFE; // sentinel of old cards: the board's first pair
 constexpr uint8_t PIN_OFF     = 0xFF; // sentinel: disabled / no pins
 
 // Upper bound on zifiPairCount() across all boards — lets callers size static
@@ -55,6 +55,9 @@ uint8_t         zifiDefaultRx();
 // Resolve a stored Config value (PIN_DEFAULT/PIN_OFF/explicit) to the actual
 // pins to program. Returns false when OFF (out_tx/out_rx left = PIN_OFF).
 bool resolveZifiPins(uint8_t cfg_tx, uint8_t cfg_rx, uint8_t& out_tx, uint8_t& out_rx);
+// There is a path to the radio at all (on-chip, USB-CDC or a GPIO pair). False with
+// Transport = Off: an AT command would only wait out its timeout.
+bool zifiLinkSet();
 
 // True when the ZiFi NIC is enabled AND its active UART claims `pin`. Conflicting
 // peripherals (NESPAD/MIDI/WAV/PCM/AY) call this at boot to yield the pin to ZiFi
@@ -66,6 +69,14 @@ bool zifiOwnsPin(uint8_t pin);
 // means the active pins displace another peripheral — callers prompt a reboot so
 // the yield-at-boot guards take effect.
 const char* zifiActiveNote();
+
+// The Transport default is Off since 1.1.8. A card with the old PIN_DEFAULT keeps the
+// board's first pair only if its GPIO link is in use (WiFi or the NIC on), else Off.
+// Config::load() calls it once the WiFi settings are in.
+void migrateDefaultPins();
+
+// Every boot with a GPIO pair that shares pins with another device: say so.
+void bootNoticeConflict();
 
 // ── Debug > UART console (Config::dbg_uart) ──────────────────────────────────
 // TX-only console on the board's DBG_UART_TX_PIN (CMake). Where that pin is the

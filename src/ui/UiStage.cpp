@@ -699,7 +699,7 @@ static bool hook_zifiBaud(int32_t, int32_t) {
     if (Config::zifi_transport == 2) return true;
 #endif
     if (ZiFi::linkUp()) { ZiFi::deinit(); ZiFi::init(); }
-    if (Config::wifi_enabled && !ZiFiAT::connected && !Config::wifi_ssid.empty()) {
+    if (Config::wifi_enabled && BoardPins::zifiLinkSet() && !ZiFiAT::connected && !Config::wifi_ssid.empty()) {
         uiBusy(MSG_WIFI_CONNECTING);    // re-association takes seconds — say so
         ZiFiAT::connect(Config::wifi_ssid, Config::wifi_pass);
         netStatusInvalidate();
@@ -770,7 +770,7 @@ static bool hook_zifiTransport(int32_t nv, int32_t ov) {
         if (p && p->note[0]) uiToast(TXT_NET_PINS_BACK, false, 2500);
     }
     // No reboot (or declined) → recover the WiFi link on the new transport.
-    if (Config::wifi_enabled && !ZiFiAT::connected && !Config::wifi_ssid.empty()) {
+    if (Config::wifi_enabled && BoardPins::zifiLinkSet() && !ZiFiAT::connected && !Config::wifi_ssid.empty()) {
         uiBusy(MSG_WIFI_CONNECTING);
         ZiFiAT::connect(Config::wifi_ssid, Config::wifi_pass);
         netStatusInvalidate();

@@ -4,6 +4,7 @@
 #include "speccy/devices/zifi/ZiFi.h"
 #include "WifiNet.h"
 #include "speccy/devices/storage/RTC.h"
+#include "drivers/board/BoardPins.h"
 #include "app/Debug.h"
 #include <pico/time.h>
 #include <string.h>
@@ -97,6 +98,7 @@ bool ZiFiAT::waitFor(const char* token, char* line_buf, size_t bufsz, uint32_t t
 
 // Send AT command string + CRLF, then wait for expect token.
 ZiFiAT::Status ZiFiAT::sendCmd(const char* cmd, const char* expect, uint32_t timeout_ms) {
+    if (!BoardPins::zifiLinkSet()) return ERROR;   // Transport = Off: nobody to answer
     // Flush RX FIFO before sending
     uint8_t dummy[64];
     while (ZiFi::recvRaw(dummy, sizeof(dummy)) > 0) {}
@@ -130,6 +132,7 @@ ZiFiAT::Status ZiFiAT::connect(const string& ssid, const string& pass, uint32_t 
         return rc == PICO_ERROR_TIMEOUT ? TIMEOUT : ERROR;
     }
 #endif
+    if (!BoardPins::zifiLinkSet()) { connected = false; return ERROR; }   // Transport = Off
     // Ensure UART backend is up even if the NIC toggle was never switched on,
     // otherwise sendRaw writes to an uninitialized UART and no RX IRQ is armed.
     ZiFi::init();
@@ -358,6 +361,7 @@ void ZiFiAT::autoSyncBegin(const string& ssid, const string& pass, int tz, bool 
         return;
     }
 #endif
+    if (!BoardPins::zifiLinkSet()) return;   // Transport = Off: no rings, no AT polling
     ZiFi::init(true); // defer GPIO-UART baud settling across background polls
     as_ssid = ssid; as_pass = pass; as_tz = tz; as_sntp = sntp;
     as_attempts = 0; as_got_ip = false; as_linelen = 0;

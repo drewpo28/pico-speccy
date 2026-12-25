@@ -1953,6 +1953,7 @@ void ESPectrum::setup() {
     if (Config::arch == A_SAM) Config::SAA1099 = true;   // the SAM's SAA1099 is on the board
     SAA_emu = Config::SAA1099 || Config::isElm();
     Midi::enabled = Config::midi;
+    BoardPins::bootNoticeConflict();
 #if defined(MIDI_TX_PIN)
     // Yield the MIDI TX pin to ZiFi when it owns it (boot-time, after Config).
     if (BoardPins::zifiOwnsPin(g_board.midi_tx) || BoardPins::dbgUartOwnsPin(g_board.midi_tx)) Midi::enabled = 0;

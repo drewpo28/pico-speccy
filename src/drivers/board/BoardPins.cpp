@@ -1,8 +1,11 @@
 #include "BoardPins.h"
 #include "BoardDesc.h"
 
+#include <stdio.h>
+#include <string.h>
 
 #include "app/Config.h"
+#include "ui/OSDMain.h"        // OSD::bootNotice
 #include "speccy/devices/zifi/ZiFi.h"          // ZiFi::linkUp() — UART link owns its pins even with the NIC off
 #include "app/Debug.h"         // Debug::uartActive/uartBootWanted — the console's live state
 #include "ChipPackage.h"   // IS_RP2350B — RUNTIME package detect (NOT usable in #if)
@@ -293,6 +296,37 @@ const char* zifiActiveNote() {
     for (int i = 0; i < ZIFI_PAIRS_N; i++)
         if (ZIFI_PAIRS[i].tx == tx) return ZIFI_PAIRS[i].note;
     return "";
+}
+
+bool zifiLinkSet() {
+#if PICOSPECCY_WIFI
+    if (Config::zifi_transport == 2) return true;   // on-chip CYW43, no external link
+#endif
+#if defined(KBDUSB)
+    if (Config::zifi_transport == 1) return true;
+#endif
+    uint8_t tx, rx;
+    return resolveZifiPins(Config::zifi_tx_pin, Config::zifi_rx_pin, tx, rx);
+}
+
+void migrateDefaultPins() {
+    if (Config::zifi_tx_pin != PIN_DEFAULT) return;
+    uint8_t tx = PIN_OFF, rx = PIN_OFF;
+    if (Config::zifi_transport == 0 && (Config::wifi_enabled || Config::zifi_enabled))
+        resolveZifiPins(PIN_DEFAULT, PIN_DEFAULT, tx, rx);
+    Config::zifi_tx_pin = tx;
+    Config::zifi_rx_pin = rx;
+}
+
+void bootNoticeConflict() {
+    const char* note = zifiActiveNote();
+    if (strncmp(note, "off: ", 5)) return;           // free, or only a connector's name
+    uint8_t tx, rx;
+    if (!resolveZifiPins(Config::zifi_tx_pin, Config::zifi_rx_pin, tx, rx)) return;
+    char msg[64];
+    if (zifiOwnsPin(tx)) snprintf(msg, sizeof(msg), "ESP on GPIO %u/%u: %s off", tx, rx, note + 5);
+    else                 snprintf(msg, sizeof(msg), "ESP GPIO %u/%u conflicts with %s", tx, rx, note + 5);
+    OSD::bootNotice(msg);
 }
 
 // ── Debug > UART console ──────────────────────────────────────────────────────

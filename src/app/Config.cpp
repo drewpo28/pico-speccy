@@ -1,4 +1,5 @@
 #include "Config.h"
+#include "drivers/board/BoardPins.h"
 #include "drivers/board/BoardDesc.h"   // HDMI_HSTX_RT, VGA_HSTX_RT
 #ifdef VGA_HDMI
 #define VGA_HDMI_BUILT 1
@@ -261,8 +262,8 @@ uint8_t  Config::ide_raw[2] = {0, 0};
 uint32_t Config::ide_raw_lba[2] = {0, 0};
 uint32_t Config::ide_raw_len[2] = {0, 0};
 uint8_t  Config::zifi_enabled = 0;
-uint8_t  Config::zifi_tx_pin = 0xFE; // 0xFE = board default (BoardPins)
-uint8_t  Config::zifi_rx_pin = 0xFE;
+uint8_t  Config::zifi_tx_pin = 0xFF; // Off: no GPIO is taken until the user picks a pair
+uint8_t  Config::zifi_rx_pin = 0xFF;
 #if PICOSPECCY_WIFI
 uint8_t  Config::zifi_transport = 2; // 0=GPIO UART, 1=USB-CDC, 2=on-chip CYW43 (W boards default)
 #else
@@ -1955,7 +1956,10 @@ void Config::load() {
         nvs_get_u8("zifi_rx_pin", zifi_rx_pin, sts);
         nvs_get_u8("zifi_transport", zifi_transport, sts);
 #if !PICOSPECCY_WIFI
-        if (zifi_transport == 2) zifi_transport = 0;   // on-chip radio exists only on W boards
+        if (zifi_transport == 2) {   // a card from a W image: no radio here, and no GPIO was picked
+            zifi_transport = 0;
+            zifi_tx_pin = zifi_rx_pin = 0xFF;
+        }
 #endif
 #if HOST_BUILD
         zifi_transport = 2;   // a PC: the host-socket transport (host/host_net.cpp)
@@ -2183,6 +2187,7 @@ void Config::load() {
     loaded = true;
     if (FileUtils::fsMount)
         loadWifiConfig();
+    BoardPins::migrateDefaultPins();
 #if HOST_BUILD
     // A PC: the network is the OS's, so "WiFi" is always on (the boot sync then
     // takes the time from the PC clock, host/host_net.cpp).
