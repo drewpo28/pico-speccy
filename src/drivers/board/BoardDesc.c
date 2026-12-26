@@ -443,8 +443,9 @@ static const board_desc_t s_boards[] = {
     },
     {   // FRUIT_JAM: Adafruit Fruit Jam (RP2350B, 16 MB flash, 8 MB PSRAM on GP47).
         // HDMI-only on HSTX (GP12-19, default MURM2 lane order), HDMI Data Island audio
-        // (TLV320DAC3100 untouched in v1), dual USB-A hub via PIO-USB (GP1/2, 5V en GP11,
-        // UVp2 16 MB .usbovl), microSD on SPI0 (GP34-36/39), no PS/2, no NES pad, no WAV-in.
+        // by default + TLV320DAC3100 I2S codec on 3.5 mm jack (Audio > Driver = I2S),
+        // dual USB-A hub via PIO-USB (GP1/2, 5V en GP11, UVp2 16 MB .usbovl), microSD on
+        // SPI0 (GP34-36/39), no PS/2, no NES pad, no WAV-in.
         .led = N, .kbd_clock = 6, .kbd_data = 7, .kbd_alt_clock = N, .kbd_alt_data = N,
         .dbg_uart_tx = 44, .dbg_uart_rx = N, .dbg_uart_kbd_clock = N,
         .sd_miso = 36, .sd_sck = 34, .sd_mosi = 35, .sd_cs = 39,
@@ -453,7 +454,7 @@ static const board_desc_t s_boards[] = {
         .vga_base = 12, .hdmi_base = 12,
         .nes_clk = N, .nes_lat = N, .nes_data = N, .nes_data2 = N,
         .pwm0 = 42, .pwm1 = 43, .beeper = 42,
-        .i2s_data = N, .i2s_bck = N, .i2s_lck = N,
+        .i2s_data = 24, .i2s_bck = 26, .i2s_lck = 27,
         .latch_595 = N, .clk_595 = N, .data_595 = N, .clk_ay1 = N, .clk_ay2 = N,
         .pcm5122_i2s_data = N, .pcm5122_i2s_bck = N, .pcm5122_i2s_lck = N,
         .pcm5122_i2c_sda = N, .pcm5122_i2c_scl = N,

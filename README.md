@@ -24,9 +24,10 @@ Board supported:
    board itself; HDMI through HSTX only, ES8311 I2S codec (mono), PWM audio on the jack
    (ported from Nicolae Muntean's fork, not tested by us);
  - Adafruit "Fruit Jam" (FJp2) — the RP2350B, 16 MB flash and 8 MB PSRAM (GPIO47)
-   are on the board itself; HDMI through HSTX only with HDMI Data Island audio,
-   dual USB-A host hub via PIO-USB (GP1/2, 5V enable GP11), microSD on SPI0
-   (GP34–36/39); onboard TLV320DAC3100 unused;
+   are on the board itself; HDMI through HSTX only with HDMI Data Island audio
+   by default and TLV320DAC3100 I2S codec on the 3.5 mm headphone jack
+   (Audio → Driver = I2S; onboard speaker off), dual USB-A host hub via PIO-USB
+   (GP1/2, 5V enable GP11), microSD on SPI0 (GP34–36/39);
  - the same four carriers + Waveshare "RP2350B-Plus-W" (m1p2ws / m2p2ws / DVp2ws /
    PCp2ws) — WiFi on board (Raspberry Pi Radio Module 2), 16 MB of flash and PSRAM
    pads on GPIO47; audio on GPIO40/41/42, LED on GPIO23;
@@ -47,7 +48,7 @@ module plugged into the carrier):
 | Murmulator 2.0 + Pi Pico 2 | RP2350A | `-DMURM2=ON` | `m2p2-speccy-VGA-HDMI-<ver>.uf2`, `-VGA-HDMI-HSTX-`, `-TV-SOFT-`, `-ILI9341-`, `-ST7789-` |
 | Olimex RP2040-PICO-PC + Pi Pico 2 | RP2350A | `-DPICO_PC=ON` | `PCp2-speccy-VGA-HDMI-<ver>.uf2`, `-VGA-HDMI-HSTX-16MB-` |
 | Olimex RP2350pc (chip on the board) | RP2350B | `-DPICO_PC2=ON` | `PC2p2-speccy-VGA-HDMI-HSTX-16MB-<ver>.uf2` (HDMI only, 16 MB only) |
-| Adafruit Fruit Jam (chip on the board) | RP2350B | `-DFRUIT_JAM=ON` | `FJp2-speccy-VGA-HDMI-HSTX-16MB-<ver>.uf2` (HDMI video + audio, PIO-USB hub, 16 MB only) |
+| Adafruit Fruit Jam (chip on the board) | RP2350B | `-DFRUIT_JAM=ON` | `FJp2-speccy-VGA-HDMI-HSTX-16MB-<ver>.uf2` (HDMI + TLV320DAC3100 I2S jack, PIO-USB hub, 16 MB only) |
 | Pimoroni Pico DV Demo Base + Pi Pico 2 / Pico Plus 2 | RP2350A / RP2350B | `-DPICO_DV=ON` | `DVp2-speccy-VGA-HDMI-<ver>.uf2` |
 | Waveshare RP2350-PiZero | RP2350B | `-DZERO2=ON` | `z0p2-speccy-VGA-HDMI-<ver>.uf2`, `-VGA-HDMI-PIOUSB-` |
 | Murmulator 1.x + Pimoroni Pico Plus 2 W | RP2350B + CYW43439 | `-DMURM_W=ON` | `m1p2w-speccy-VGA-HDMI-16MB-<ver>.uf2` |
@@ -130,7 +131,7 @@ a chip found on GPIO0 takes that pin from ZiFi and the UART console.
 - HDMI clock drive setting (Video → HDMI → Clock drive): Normal (12 mA, fast edge) or Soft (8 mA, slow edge, less crosstalk on marginal receivers), switchable at runtime (RP2350 only).
 - Capture card compatibility (Video → Capture card compatibility): snaps every palette entry to a level whose doubled HDMI pixel is a single TMDS symbol, so runtime palettes (TS-Conf CRAM, ULA+, Gigascreen blends) come through a USB HDMI grabber without the alternating-column artefact — invisible on a monitor (RP2350 only).
 - HDMI palette: 240 free palette slots for TS-Conf 256c and 222 for eLeMeNt HGFX on both the PIO and the HSTX back-ends; the Profi DS80 row palette also works with Scanlines on.
-- HDMI audio output (RP2350 only): Audio → Audio driver → HDMI. Auto plays the board's analog output (PCM5122 / I2S DAC / PWM) only, on an HDMI display too — a DVI monitor goes dark once audio packets are sent, and the board cannot tell DVI from HDMI. The driver list shows only the outputs the board has: PCM5122 on the Waveshare PiZero, AY 595 on Murmulator 1.x / 2.0, Auto and HDMI alone on the Fruit Jam (where Auto is HDMI).
+- HDMI audio output (RP2350 only): Audio → Audio driver → HDMI. Auto plays the board's analog output (PCM5122 / I2S DAC / PWM) only, on an HDMI display too — a DVI monitor goes dark once audio packets are sent, and the board cannot tell DVI from HDMI. The driver list shows only the outputs the board has: PCM5122 on the Waveshare PiZero, AY 595 on Murmulator 1.x / 2.0, Auto, I2S and HDMI on the Fruit Jam (where Auto is HDMI).
 - HSTX video back-end on boards with the display on GPIO 12-19 (PICO_PC, PICO_PC_W, MURM2, MURM2_W): HDMI through the RP2350's HSTX serializer and its hardware TMDS encoder instead of PIO (a third of the video DMA, no PIO used), and VGA through the same serializer with per-pixel PWM colour. Shipped as a separate `-HSTX` image for those boards (their plain image uses the PIO path).
 - TV-composite video out.
 - TFT backlight brightness (Video → TFT panel → Brightness): 11 PWM steps on the panel's LED pin, applied live (ILI9341 / ST7789 builds).
@@ -395,7 +396,7 @@ Your filesystem tree must be look like:
 | `-DPICO_PC=ON` | Build for Olimex RP2040-PICO-PC carrier board |
 | `-DPICO_DV=ON` | Build for Pimoroni Pico DV Demo Base |
 | `-DPICO_PC2=ON` | Build for the Olimex RP2350pc (PC2p2): RP2350B, 16 MB flash and 8 MB PSRAM on the board, HDMI through HSTX only (no VGA, no PIO image), ES8311 I2S codec. 16 MB image only. |
-| `-DFRUIT_JAM=ON` | Build for the Adafruit Fruit Jam (FJp2): RP2350B, 16 MB flash and 8 MB PSRAM (GP47), HDMI video + Data Island audio via HSTX (GP12-19), microSD on SPI0 (GP34-36/39), dual USB-A host hub via PIO-USB (GP1/2, 5V en GP11). 16 MB image only (onboard TLV320DAC3100 unused). |
+| `-DFRUIT_JAM=ON` | Build for the Adafruit Fruit Jam (FJp2): RP2350B, 16 MB flash and 8 MB PSRAM (GP47), HDMI video + Data Island audio via HSTX (GP12-19) by default, TLV320DAC3100 I2S codec on the 3.5 mm jack (Audio → Driver = I2S; onboard speaker off), microSD on SPI0 (GP34-36/39), dual USB-A host hub via PIO-USB (GP1/2, 5V en GP11). 16 MB image only. |
 | `-DZERO2=ON` | Build for Waveshare RP2350-PiZero |
 | `-DFLASH_16MB=ON` | 16 MB flash type of the board (`-16MB` in the file name): embeds the ZXM-MoonSound YRW801 ROM (the 4 MB image reads it from SD). Default OFF = the 4 MB image; the WS boards turn it on themselves (`*_W`: OFF = Raspberry Pi Pico 2 W, ON = Pimoroni Pico Plus 2 W). |
 | `-DMURM_W=ON` / `-DMURM2_W=ON` / `-DPICO_DV_W=ON` / `-DPICO_PC_W=ON` | Build for the same carrier + Pimoroni Pico Plus 2 W (m1p2w / m2p2w / DVp2w / PCp2w, on-chip CYW43439 WiFi on GP23/24/25/29, 16 MB flash, 8 MB PSRAM on GPIO47). Every carrier pin stays where it is on the plain board; the LED is on the radio and the GP29 AY clock output is dropped. With `-DFLASH_16MB=OFF` the same option builds the `-4MB` image for a Raspberry Pi Pico 2 W. |

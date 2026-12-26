@@ -37,6 +37,9 @@
 #if BOARD_MAY(PICO_PC2)
 #include "es8311_init.h"
 #endif
+#if BOARD_MAY(FRUIT_JAM)
+#include "tlv320dac3100_init.h"
+#endif
 
 // PICO_PC2's I2S: LRCK below BCLK (the swapped side-set program) and the 64-BCLK
 // frame. Compile-time in a per-board image, the board's in the universal one.
@@ -245,6 +248,9 @@ void i2s_volume(i2s_config_t *i2s_config,uint8_t volume) {
     // es8311_set_dac_volume only adds the codec's own DAC attenuation
     // (REG32 = 255-16v, 0 dB at max, mute at 0).
     if (BOARD_IS(PICO_PC2)) es8311_set_dac_volume(volume);
+#endif
+#if BOARD_MAY(FRUIT_JAM)
+    if (BOARD_IS(FRUIT_JAM)) tlv320_set_dac_volume(volume);
 #endif
 }
 
