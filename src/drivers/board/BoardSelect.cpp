@@ -198,7 +198,7 @@ static bool board_usable(const board_desc_t* b) {
 static unsigned board_detect(unsigned first) {
     static const uint8_t order[] = {
         BOARD_ID_MURM2, BOARD_ID_PICO_PC, BOARD_ID_MURM1, BOARD_ID_PICO_DV, BOARD_ID_ZERO2,
-        BOARD_ID_PICO_PC2
+        BOARD_ID_PICO_PC2, BOARD_ID_FRUIT_JAM
     };
     uint64_t parked = 0;
     for (unsigned i = 0; i < sizeof order; i++) {

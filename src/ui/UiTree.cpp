@@ -1664,6 +1664,7 @@ static const Node kBoard[] = {
 #if !(defined(BOARD_UNIVERSAL_W) && BOARD_UNIVERSAL_W)   // UVp2w: ZERO2 takes no W module
     NM_ACTION_ARG("Waveshare RP2350-PiZero", act_board, BOARD_ID_ZERO2, nullptr),
     NM_ACTION_ARG("Olimex RP2350pc",       act_board, BOARD_ID_PICO_PC2, nullptr),
+    NM_ACTION_ARG("Adafruit Fruit Jam",    act_board, BOARD_ID_FRUIT_JAM, nullptr),
 #else
     // the W module: the radio probe's pick, overridable
     NM_ACTION_ARG("Module: autodetect (radio)", act_boardModule, 0xFF,             nullptr),

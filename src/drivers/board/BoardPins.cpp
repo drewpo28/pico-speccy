@@ -78,6 +78,9 @@ static const UartPair ZIFI_PAIRS_PICO_PC2[] = {
     {0, 1, ""},                 // UART0 (UEXT1)
     {38, 39, ""},               // UART1 (UEXT2)
 };
+static const UartPair ZIFI_PAIRS_FRUIT_JAM[] = {
+    {44, 45, ""},               // UART0 (header A4/A5)
+};
 #if defined(BOARD_UNIVERSAL_W) && BOARD_UNIVERSAL_W
 // UVp2w on the Waveshare module: as MURM1_WS / MURM2_WS below (GPIO38/39 = the radio,
 // the GP26/27 header positions = GPIO40/41). PICO_PC and PICO_DV keep their lists.
@@ -110,7 +113,7 @@ static const UartPair* zifi_pairs(int* n) {
     switch (g_board.id) {
     ZP_PICK(MURM1) ZP_PICK(PICO_PC) ZP_PICK(PICO_DV)
 #if !(defined(BOARD_UNIVERSAL_W) && BOARD_UNIVERSAL_W)
-    ZP_PICK(ZERO2) ZP_PICK(PICO_PC2)
+    ZP_PICK(ZERO2) ZP_PICK(PICO_PC2) ZP_PICK(FRUIT_JAM)
 #endif
     default: ZP_PICK(MURM2)
     }
@@ -176,6 +179,11 @@ static const UartPair ZIFI_PAIRS[] = {
     {20, 21, "off: NESPAD"},    // UART1
     {2, 3, "QWST1"},            // UART0 (free)
     {10, 11, ""},               // UART1 (free)
+};
+#elif defined(FRUIT_JAM)
+// Adafruit Fruit Jam — A4/A5 on the 2x16 header (UART0), clear of USB/SD/HSTX/DAC.
+static const UartPair ZIFI_PAIRS[] = {
+    {44, 45, ""},               // UART0 (header A4/A5)
 };
 #elif defined(PICO_PC2)
 // Olimex RP2350pc — the two UEXT connectors are the only places an ESP-01S goes:
@@ -390,6 +398,7 @@ const char* dbgUartNote() {
     case BOARD_ID_PICO_PC: return "KBD -> GP10/11";
     case BOARD_ID_ZERO2:   return "off: PCM DAC";
     case BOARD_ID_PICO_PC2: return "off: ZiFi (UEXT1)";
+    case BOARD_ID_FRUIT_JAM: return "";
     case BOARD_ID_MURM2:   return "";
     default:               return "KBD -> GP16/17, NESPAD off";
     }
@@ -397,6 +406,8 @@ const char* dbgUartNote() {
     return "off: WAV input";
 #elif defined(PICO_PC)
     return "KBD -> GP10/11";
+#elif defined(FRUIT_JAM)
+    return "";
 #elif defined(PICO_PC2)
     return "off: ZiFi (UEXT1)";   // GP0 is UEXT1's TX too
 #elif defined(ZERO2)

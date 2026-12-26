@@ -149,7 +149,7 @@
 // (~44 ms) still lost bytes at 460800 in hw testing. MURM1_P2 (the board-define
 // fallback) is SRAM-tight — Profi leaves ~10 KB heap and this BSS is spent even
 // with ZiFi off — so it keeps 2 KB (~22 ms): practical ceiling there is 230400.
-#if defined(MURM2) || defined(PICO_PC) || defined(PICO_DV) || defined(ZERO2)
+#if defined(MURM2) || defined(PICO_PC) || defined(PICO_DV) || defined(ZERO2) || defined(FRUIT_JAM)
 #define CFG_TUH_CDC_RX_BUFSIZE      8192
 #define CFG_TUH_CDC_TX_BUFSIZE      8192
 #else

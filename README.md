@@ -23,12 +23,16 @@ Board supported:
  - Olimex "RP2350pc" (PC2p2) — the RP2350B, 16 MB flash and 8 MB PSRAM are on the
    board itself; HDMI through HSTX only, ES8311 I2S codec, PWM audio on the jack
    (ported from Nicolae Muntean's fork, not tested by us);
+ - Adafruit "Fruit Jam" (FJp2) — the RP2350B, 16 MB flash and 8 MB PSRAM (GPIO47)
+   are on the board itself; HDMI through HSTX only with HDMI Data Island audio,
+   dual USB-A host hub via PIO-USB (GP1/2, 5V enable GP11), microSD on SPI0
+   (GP34–36/39); onboard TLV320DAC3100 unused;
  - the same four carriers + Waveshare "RP2350B-Plus-W" (m1p2ws / m2p2ws / DVp2ws /
    PCp2ws) — WiFi on board (Raspberry Pi Radio Module 2), 16 MB of flash and PSRAM
    pads on GPIO47; audio on GPIO40/41/42, LED on GPIO23;
  - the universal images: one firmware for several boards, the board picked at boot
    (UVp2: Murmulator 1.x / 2.0, Olimex PICO-PC, Pico DV and Waveshare PiZero with a
-   module without WiFi, and the Olimex RP2350pc; UVp2w: Murmulator 1.x / 2.0, Olimex PICO-PC and Pico DV with a
+   module without WiFi, Olimex RP2350pc, and Adafruit Fruit Jam on 16 MB; UVp2w: Murmulator 1.x / 2.0, Olimex PICO-PC and Pico DV with a
    Pi Pico 2 W, Pico Plus 2 W or Waveshare RP2350B-Plus-W, the module found by probing
    its radio). Options → Board overrides the choice.
 
@@ -43,6 +47,7 @@ module plugged into the carrier):
 | Murmulator 2.0 + Pi Pico 2 | RP2350A | `-DMURM2=ON` | `m2p2-speccy-VGA-HDMI-<ver>.uf2`, `-VGA-HDMI-HSTX-`, `-TV-SOFT-`, `-ILI9341-`, `-ST7789-` |
 | Olimex RP2040-PICO-PC + Pi Pico 2 | RP2350A | `-DPICO_PC=ON` | `PCp2-speccy-VGA-HDMI-<ver>.uf2`, `-VGA-HDMI-HSTX-16MB-` |
 | Olimex RP2350pc (chip on the board) | RP2350B | `-DPICO_PC2=ON` | `PC2p2-speccy-VGA-HDMI-HSTX-16MB-<ver>.uf2` (HDMI only, 16 MB only) |
+| Adafruit Fruit Jam (chip on the board) | RP2350B | `-DFRUIT_JAM=ON` | `FJp2-speccy-VGA-HDMI-HSTX-16MB-<ver>.uf2` (HDMI video + audio, PIO-USB hub, 16 MB only) |
 | Pimoroni Pico DV Demo Base + Pi Pico 2 / Pico Plus 2 | RP2350A / RP2350B | `-DPICO_DV=ON` | `DVp2-speccy-VGA-HDMI-<ver>.uf2` |
 | Waveshare RP2350-PiZero | RP2350B | `-DZERO2=ON` | `z0p2-speccy-VGA-HDMI-<ver>.uf2`, `-VGA-HDMI-PIOUSB-` |
 | Murmulator 1.x + Pimoroni Pico Plus 2 W | RP2350B + CYW43439 | `-DMURM_W=ON` | `m1p2w-speccy-VGA-HDMI-16MB-<ver>.uf2` |
@@ -54,7 +59,7 @@ module plugged into the carrier):
 | Murmulator 2.0 + Waveshare RP2350B-Plus-W | RP2350B + CYW43439 | `-DMURM2_WS=ON` | `m2p2ws-speccy-VGA-HDMI-16MB-<ver>.uf2`, `-VGA-HDMI-HSTX-16MB-` |
 | Pico DV Demo Base + Waveshare RP2350B-Plus-W | RP2350B + CYW43439 | `-DPICO_DV_WS=ON` | `DVp2ws-speccy-VGA-HDMI-16MB-<ver>.uf2` |
 | Olimex PICO-PC + Waveshare RP2350B-Plus-W | RP2350B + CYW43439 | `-DPICO_PC_WS=ON` | `PCp2ws-speccy-VGA-HDMI-16MB-<ver>.uf2`, `-VGA-HDMI-HSTX-16MB-` |
-| Any of Murmulator 1.x / 2.0, PICO-PC, Pico DV, PiZero (no WiFi), Olimex RP2350pc — board picked at boot | RP2350A / RP2350B | `-DUNIVERSAL=ON` | `UVp2-speccy-VGA-HDMI-<ver>.uf2`, `-16MB-` |
+| Any of Murmulator 1.x / 2.0, PICO-PC, Pico DV, PiZero (no WiFi), Olimex RP2350pc, Adafruit Fruit Jam (16 MB) — board picked at boot | RP2350A / RP2350B | `-DUNIVERSAL=ON` | `UVp2-speccy-VGA-HDMI-<ver>.uf2`, `-16MB-` |
 | Any of Murmulator 1.x / 2.0, PICO-PC, Pico DV + a W / WS module — board and module picked at boot | RP2350A / RP2350B + CYW43439 | `-DUNIVERSAL_W=ON` | `UVp2w-speccy-VGA-HDMI-<ver>.uf2`, `-16MB-` |
 
 `*p2w` and `*p2ws` images are NOT interchangeable: the two W modules wire the radio,
@@ -71,7 +76,7 @@ Every board without WiFi ships in two flash types: the plain image for a 4 MB mo
 as the Pimoroni Pico Plus 2. The 16 MB image has the ZXM-MoonSound card's 2 MB
 YRW801 ROM and a GM.DLS bank built in (the 4 MB image reads the ROM from
 `/pico-speccy/roms/yrw801.rom` on the SD card and loads a GM.DLS bank from the card
-into PSRAM). A 16 MB image does not fit a 4 MB module. The `*p2ws` and `PC2p2` images
+into PSRAM). A 16 MB image does not fit a 4 MB module. The `*p2ws`, `PC2p2` and `FJp2` images
 are 16 MB only; `*p2w` has both types.
 
 A QSPI (butter) PSRAM chip is found at boot on whichever XIP CS1 pin the board allows
@@ -398,6 +403,7 @@ Your filesystem tree must be look like:
 | `-DPICO_PC=ON` | Build for Olimex RP2040-PICO-PC carrier board |
 | `-DPICO_DV=ON` | Build for Pimoroni Pico DV Demo Base |
 | `-DPICO_PC2=ON` | Build for the Olimex RP2350pc (PC2p2): RP2350B, 16 MB flash and 8 MB PSRAM on the board, HDMI through HSTX only (no VGA, no PIO image), ES8311 I2S codec. 16 MB image only. |
+| `-DFRUIT_JAM=ON` | Build for the Adafruit Fruit Jam (FJp2): RP2350B, 16 MB flash and 8 MB PSRAM (GP47), HDMI video + Data Island audio via HSTX (GP12-19), microSD on SPI0 (GP34-36/39), dual USB-A host hub via PIO-USB (GP1/2, 5V en GP11). 16 MB image only (onboard TLV320DAC3100 unused). |
 | `-DZERO2=ON` | Build for Waveshare RP2350-PiZero |
 | `-DFLASH_16MB=ON` | 16 MB flash type of the board (`-16MB` in the file name): embeds the ZXM-MoonSound YRW801 ROM (the 4 MB image reads it from SD). Default OFF = the 4 MB image; the WS boards turn it on themselves (`*_W`: OFF = Raspberry Pi Pico 2 W, ON = Pimoroni Pico Plus 2 W). |
 | `-DMURM_W=ON` / `-DMURM2_W=ON` / `-DPICO_DV_W=ON` / `-DPICO_PC_W=ON` | Build for the same carrier + Pimoroni Pico Plus 2 W (m1p2w / m2p2w / DVp2w / PCp2w, on-chip CYW43439 WiFi on GP23/24/25/29, 16 MB flash, 8 MB PSRAM on GPIO47). Every carrier pin stays where it is on the plain board; the LED is on the radio and the GP29 AY clock output is dropped. With `-DFLASH_16MB=OFF` the same option builds the `-4MB` image for a Raspberry Pi Pico 2 W. |
@@ -434,9 +440,9 @@ To build firmware for all supported boards and display variants at once, use the
 ./build_all.sh [--clean] [-j JOBS_PER_BUILD] [-p MAX_PARALLEL] [TARGETS...]
 ```
 
-- Targets: `MURM MURM2 PICO_PC PICO_DV ZERO2 PICO_PC2 MURM_W MURM2_W PICO_DV_W PICO_PC_W MURM_WS MURM2_WS PICO_DV_WS PICO_PC_WS` (default: all)
+- Targets: `MURM MURM2 PICO_PC PICO_DV ZERO2 PICO_PC2 FRUIT_JAM MURM_W MURM2_W PICO_DV_W PICO_PC_W MURM_WS MURM2_WS PICO_DV_WS PICO_PC_WS` (default: all)
 - ZERO2 builds twice: the plain image and a `PIOUSB` one (`-DZERO2_PIO_USB=ON`, USB host on the second Type-C)
-- PICO_PC, PICO_PC_W, MURM2 and MURM2_W build twice: the plain image (PIO HDMI, `-DHDMI_HSTX=OFF`) and an `HSTX` one (`-DHDMI_HSTX=TMDS`, `...-VGA-HDMI-HSTX-*.uf2`); PICO_PC2 builds the HSTX 16 MB image only
+- PICO_PC, PICO_PC_W, MURM2 and MURM2_W build twice: the plain image (PIO HDMI, `-DHDMI_HSTX=OFF`) and an `HSTX` one (`-DHDMI_HSTX=TMDS`, `...-VGA-HDMI-HSTX-*.uf2`); PICO_PC2 and FRUIT_JAM build the HSTX 16 MB image only
 - `--clean` — wipe build dirs first (default: incremental rebuild)
 - `-j` — threads per target build (default: `nproc / MAX_PARALLEL`)
 - `-p` — max number of targets built concurrently (default: 3)

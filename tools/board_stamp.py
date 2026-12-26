@@ -30,8 +30,9 @@ BOARDS = {           # BOARD_ID_* (src/drivers/board/BoardDesc.h)
     'PICO_DV': 4, 'DV': 4,
     'ZERO2': 5, 'Z2': 5,
     'PICO_PC2': 6, 'PC2': 6,
+    'FRUIT_JAM': 7, 'FJ': 7,
 }
-NAMES = {1: 'MURM1', 2: 'MURM2', 3: 'PICO_PC', 4: 'PICO_DV', 5: 'ZERO2', 6: 'PICO_PC2'}
+NAMES = {1: 'MURM1', 2: 'MURM2', 3: 'PICO_PC', 4: 'PICO_DV', 5: 'ZERO2', 6: 'PICO_PC2', 7: 'FRUIT_JAM'}
 
 UF2_MAGIC0, UF2_MAGIC1, UF2_MAGIC_END = 0x0A324655, 0x9E5D5157, 0x0AB16F30
 
