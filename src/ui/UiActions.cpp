@@ -34,6 +34,7 @@
 #include "app/Buffer.h"      // Buffer::pcold: cold UI tables
 #include "speccy/devices/zifi/ZiFi.h"
 #include "net/ZiFiAT.h"
+#include "drivers/board/BoardDesc.h"
 #include "drivers/board/BoardPins.h"
 #include "speccy/video/Video.h"
 #include "kbd_img.h"
@@ -2015,6 +2016,9 @@ const Option* zifi_transportOpts(uint8_t& cnt) {
         opts[n++] = { "Off", 0, nullptr };
 #if PICOSPECCY_WIFI
         opts[n++] = { MENU_WIFI_ONCHIP_LABEL, 2, "CYW43" };
+#elif PICOSPECCY_AIRLIFT
+        if (BOARD_IS(FRUIT_JAM))
+            opts[n++] = { MENU_WIFI_AIRLIFT_LABEL, 2, "ESP32" };
 #endif
 #if defined(KBDUSB)
         opts[n++] = { MENU_ZIFI_USB_LABEL, 1, "USB" };

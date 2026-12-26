@@ -53,6 +53,8 @@ extern "C" void pcprof_core1_poll(void);         // PcProf.cpp (a no-op without 
 #include "app/QmiSck.h"
 #include "drivers/board/BoardPins.h"
 #include "net/WifiNet.h"
+#include "net/AirliftSpi.h"
+#include "net/AirliftNet.h"
 #include "fs/FileUtils.h"
 #include "speccy/devices/gs/GS.h"
 #include "speccy/core/MemESP.h"
@@ -1705,6 +1707,13 @@ int main() {
     // GP0/1, the ZiFi line on PICO_DV — the console has its own stdio driver.)
     Debug::uartReclock();
 
+#if PICOSPECCY_AIRLIFT
+    // Fruit Jam: pulse shared PERIPH_RESET (GP22) once early in main() so the
+    // onboard ESP32-C6 boots nina-fw in parallel with ESPectrum::setup() and
+    // never needs resetting mid-session (shared with TLV320DAC3100).
+    if (BOARD_IS(FRUIT_JAM)) AirliftSpi::periphResetOnce();
+#endif
+
 #ifdef KBDUSB
     #if defined(ZERO2_PIO_USB_HOST)
     // Both ports: the native controller (rhport 0, first Type-C) AND the PIO one
@@ -2051,6 +2060,15 @@ int main() {
 #endif
     Debug::log2SD("main: releasing vga_start_semaphore");
     sem_release(&vga_start_semaphore);
+#if PICOSPECCY_AIRLIFT
+    // Fruit Jam ESP32-C6 (AirLift over SPI1): initialize after clk_peri is final
+    // and HDMI video is live, only when on-chip WiFi is active & enabled at boot
+    // (manual scan/connect in the OSD initializes lazily on demand).
+    if (AirliftNet::selected() && Config::wifi_enabled) {
+        const bool aok = AirliftNet::init();
+        Debug::log2SD("main: AirliftNet::init -> %d", (int)aok);
+    }
+#endif
 #if PICOSPECCY_WIFI
     // The radio-LED blink powers the radio up (cyw43 brings its bus up lazily, in
     // the first call that needs it: ~0.35 s of power sequencing plus the firmware

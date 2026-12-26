@@ -272,6 +272,16 @@ ELSEIF(FRUIT_JAM)
         # Onboard 2-port USB host hub 5V power switch enable (active high).
         USB_HOST_5V_POWER_PIN=11
 
+        # Onboard ESP32-C6 WiFi coprocessor (Adafruit nina-fw / AirLift over hardware SPI1).
+        # GP22 (PERIPH_RESET) is shared with TLV320DAC3100 and pulsed once early in main().
+        AIRLIFT_SPI_PORT=spi1
+        AIRLIFT_MISO_PIN=28
+        AIRLIFT_SCK_PIN=30
+        AIRLIFT_MOSI_PIN=31
+        AIRLIFT_CS_PIN=46
+        AIRLIFT_BUSY_PIN=3
+        AIRLIFT_RST_PIN=22
+
         # v1 audio: HDMI Data Island audio only; keep I2S disabled and TLV320DAC3100 untouched.
         I2S_DATA_PIO=255
         I2S_BCK_PIO=255

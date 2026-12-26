@@ -3,6 +3,7 @@
 
 #include "speccy/devices/zifi/ZiFi.h"
 #include "WifiNet.h"
+#include "AirliftNet.h"
 #include "speccy/devices/storage/RTC.h"
 #include "drivers/board/BoardPins.h"
 #include "app/Debug.h"
@@ -26,6 +27,9 @@ void ZiFiAT::setLog(LogCb cb) {
     log_cb = cb;
 #if PICOSPECCY_WIFI
     WifiNet::setLog(cb);
+#endif
+#if PICOSPECCY_AIRLIFT
+    AirliftNet::setLog(cb);
 #endif
 }
 
@@ -126,6 +130,18 @@ ZiFiAT::Status ZiFiAT::connect(const string& ssid, const string& pass, uint32_t 
         if (rc == 0) {
             connected = true; current_ssid = ssid;
             char ip[20]; current_ip = WifiNet::ipString(ip, sizeof(ip)) ? ip : "";
+            return OK;
+        }
+        connected = false;
+        return rc == PICO_ERROR_TIMEOUT ? TIMEOUT : ERROR;
+    }
+#endif
+#if PICOSPECCY_AIRLIFT
+    if (AirliftNet::selected()) {
+        const int rc = AirliftNet::connect(ssid.c_str(), pass.c_str(), timeout_ms);
+        if (rc == 0) {
+            connected = true; current_ssid = ssid;
+            char ip[20]; current_ip = AirliftNet::ipString(ip, sizeof(ip)) ? ip : "";
             return OK;
         }
         connected = false;
@@ -236,6 +252,11 @@ ZiFiAT::Status ZiFiAT::syncTime(int tz, string& out_str) {
 #if PICOSPECCY_WIFI
     if (WifiNet::selected()) {
         return WifiNet::sntpSync(tz, out_str) ? OK : TIMEOUT;
+    }
+#endif
+#if PICOSPECCY_AIRLIFT
+    if (AirliftNet::selected()) {
+        return AirliftNet::sntpSync(tz, out_str) ? OK : TIMEOUT;
     }
 #endif
     ZiFi::init(); // idempotent — ensure UART backend
@@ -350,6 +371,11 @@ bool ZiFiAT::autoSyncBusy() {
         return WifiNet::autoBusy();
     }
 #endif
+#if PICOSPECCY_AIRLIFT
+    if (AirliftNet::selected()) {
+        return AirliftNet::autoBusy();
+    }
+#endif
     return as_state != AS_IDLE && as_state != AS_DONE && as_state != AS_FAIL;
 }
 
@@ -358,6 +384,13 @@ void ZiFiAT::autoSyncBegin(const string& ssid, const string& pass, int tz, bool 
     if (WifiNet::selected()) {
         current_ssid = ssid;
         WifiNet::autoBegin(ssid.c_str(), pass.c_str(), tz, sntp);
+        return;
+    }
+#endif
+#if PICOSPECCY_AIRLIFT
+    if (AirliftNet::selected()) {
+        current_ssid = ssid;
+        AirliftNet::autoBegin(ssid.c_str(), pass.c_str(), tz, sntp);
         return;
     }
 #endif
@@ -376,6 +409,16 @@ void ZiFiAT::autoSyncPoll() {
         // read, no radio traffic).
         char ip[20];
         if (WifiNet::ipString(ip, sizeof(ip))) { connected = true; current_ip = ip; }
+        return;
+    }
+#endif
+#if PICOSPECCY_AIRLIFT
+    if (AirliftNet::selected()) {
+        AirliftNet::autoPoll();
+        if (AirliftNet::isConnected()) {
+            char ip[20];
+            if (AirliftNet::ipString(ip, sizeof(ip))) { connected = true; current_ip = ip; }
+        }
         return;
     }
 #endif
@@ -461,6 +504,11 @@ int ZiFiAT::scan(string* out, int maxn, uint32_t timeout_ms) {
         return WifiNet::scan(out, maxn, timeout_ms);
     }
 #endif
+#if PICOSPECCY_AIRLIFT
+    if (AirliftNet::selected()) {
+        return AirliftNet::scan(out, maxn, timeout_ms);
+    }
+#endif
     ZiFi::init();
     sendCmd("AT+CWMODE=1", "OK", 2000); // ensure station mode (required for CWLAP)
 
@@ -526,6 +574,14 @@ ZiFiAT::Status ZiFiAT::disconnect(uint32_t timeout_ms) {
         return OK;
     }
 #endif
+#if PICOSPECCY_AIRLIFT
+    if (AirliftNet::selected()) {
+        (void)timeout_ms;
+        AirliftNet::disconnect();
+        connected = false; current_ssid.clear(); current_ip.clear();
+        return OK;
+    }
+#endif
     Status s = sendCmd("AT+CWQAP", "OK", timeout_ms);
     if (s == OK) {
         connected = false;
@@ -542,6 +598,20 @@ bool ZiFiAT::getStatus(string& ssid_out, string& ip_out) {
         if (WifiNet::ipString(ip, sizeof(ip))) {
             connected = true; current_ip = ip;
             if (current_ssid.empty()) current_ssid = WifiNet::ssid();
+            ssid_out = current_ssid; ip_out = current_ip;
+            return true;
+        }
+        connected = false; current_ip.clear();
+        ssid_out = current_ssid; ip_out.clear();
+        return false;
+    }
+#endif
+#if PICOSPECCY_AIRLIFT
+    if (AirliftNet::selected()) {
+        char ip[20];
+        if (AirliftNet::ipString(ip, sizeof(ip))) {
+            connected = true; current_ip = ip;
+            if (current_ssid.empty()) current_ssid = AirliftNet::ssid();
             ssid_out = current_ssid; ip_out = current_ip;
             return true;
         }

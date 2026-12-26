@@ -2,6 +2,7 @@
 
 
 #include "app/Config.h"
+#include "drivers/board/BoardDesc.h"
 #include "drivers/board/BoardPins.h"
 #include "app/Debug.h"
 #include "app/Buffer.h"
@@ -614,6 +615,11 @@ void ZiFi::init(bool background) {
             return;
         }
         atEmu = true;
+    }
+#elif PICOSPECCY_AIRLIFT
+    if (BOARD_IS(FRUIT_JAM) && Config::zifi_transport == 2) {
+        Debug::log("ZiFi: transport is on-chip ESP32 AirLift — UART link not started");
+        return;
     }
 #endif
     // Allocate the RX/TX rings on the heap (freed in deinit) so they cost nothing

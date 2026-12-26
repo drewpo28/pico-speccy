@@ -282,6 +282,8 @@ bool zifiOwnsPin(uint8_t pin) {
     // to NESPAD on boards whose default UART pair overlaps it (MURM2/PICO_PC 20/21).
 #if PICOSPECCY_WIFI
     if (Config::zifi_transport == 2) return false;   // on-chip radio: no UART pins at all
+#elif PICOSPECCY_AIRLIFT
+    if (BOARD_IS(FRUIT_JAM) && Config::zifi_transport == 2) return false;
 #endif
     // USB-CDC transport: the ESP hangs off a USB serial dongle, no GPIO UART is
     // claimed (ZiFi::init returns before any pin setup) — so NESPAD / MIDI / WAV /
@@ -297,6 +299,8 @@ bool zifiOwnsPin(uint8_t pin) {
 const char* zifiActiveNote() {
 #if PICOSPECCY_WIFI
     if (Config::zifi_transport == 2) return "";
+#elif PICOSPECCY_AIRLIFT
+    if (BOARD_IS(FRUIT_JAM) && Config::zifi_transport == 2) return "";
 #endif
     if (Config::zifi_transport == 1) return "";      // USB-CDC: no GPIO pins, nothing displaced
     uint8_t tx, rx;
@@ -309,6 +313,8 @@ const char* zifiActiveNote() {
 bool zifiLinkSet() {
 #if PICOSPECCY_WIFI
     if (Config::zifi_transport == 2) return true;   // on-chip CYW43, no external link
+#elif PICOSPECCY_AIRLIFT
+    if (BOARD_IS(FRUIT_JAM) && Config::zifi_transport == 2) return true; // on-chip ESP32-C6
 #endif
 #if defined(KBDUSB)
     if (Config::zifi_transport == 1) return true;
