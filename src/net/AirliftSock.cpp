@@ -24,9 +24,10 @@ struct Link {
     uint8_t  cache[CACHE_SZ];
 };
 
-Link L[N_LINKS];
-bool s_ready = false;
-bool s_mux   = false;
+Link    L[N_LINKS];
+bool    s_ready      = false;
+bool    s_mux        = false;
+uint8_t s_listenSock = AirliftSpi::NO_SOCKET;
 
 inline bool validId(int id) { return id >= 0 && id < N_LINKS; }
 
@@ -262,16 +263,67 @@ bool isClosed(int id) {
 
 void end() {
     for (int i = 0; i < N_LINKS; i++) closeLink(i);
+    if (s_listenSock != AirliftSpi::NO_SOCKET) {
+        AirliftSpi::stopClientTcp(s_listenSock);
+        s_listenSock = AirliftSpi::NO_SOCKET;
+    }
     s_ready = false;
 }
 
-// Phase 2 (Ftpd TCP server) — not yet implemented in Phase 1
+// ── TCP server (Ftpd) ────────────────────────────────────────────────────────
 bool server_listen(uint16_t port) {
-    (void)port;
-    Debug::log("AirliftSock: TCP server (Ftpd) not yet implemented (Phase 2)");
-    return false;
+    if (!AirliftNet::isConnected()) {
+        char ip[20];
+        if (!AirliftNet::ipString(ip, sizeof(ip))) return false;
+    }
+    if (!s_ready && !begin(true)) return false;
+    s_mux = true;
+    if (s_listenSock != AirliftSpi::NO_SOCKET) {
+        AirliftSpi::stopClientTcp(s_listenSock);
+        s_listenSock = AirliftSpi::NO_SOCKET;
+    }
+    const uint8_t sock = AirliftSpi::getSocket();
+    if (sock == AirliftSpi::NO_SOCKET) {
+        Debug::log("AirliftSock: server_listen(%u): no free socket", (unsigned)port);
+        return false;
+    }
+    if (!AirliftSpi::startServerTcp(port, sock)) {
+        AirliftSpi::stopClientTcp(sock);
+        Debug::log("AirliftSock: startServerTcp(%u, sock=%u) failed", (unsigned)port, (unsigned)sock);
+        return false;
+    }
+    s_listenSock = sock;
+    Debug::log("AirliftSock: listening on port %u (sock=%u)", (unsigned)port, (unsigned)sock);
+    return true;
 }
-int  server_accept(uint32_t timeout_ms) { (void)timeout_ms; return -1; }
+
+int server_accept(uint32_t timeout_ms) {
+    if (s_listenSock == AirliftSpi::NO_SOCKET) return -1;
+    absolute_time_t dl = make_timeout_time_ms(timeout_ms);
+    for (;;) {
+        const uint8_t csock = AirliftSpi::availServerTcp(s_listenSock);
+        if (csock != AirliftSpi::NO_SOCKET && csock != s_listenSock) {
+            const int id = freeSlot();
+            if (id < 0) {
+                AirliftSpi::stopClientTcp(csock);
+                return -1;
+            }
+            Link& l = L[id];
+            l.esp_sock  = csock;
+            l.open      = true;
+            l.closed    = false;
+            l.cache_pos = 0;
+            l.cache_len = 0;
+            Debug::log("AirliftSock: accepted client (sock=%u -> slot %d)", (unsigned)csock, id);
+            return id;
+        }
+        if (time_reached(dl)) return -1;
+        NetCancel::poll();
+        if (NetCancel::abortIo()) return -1;
+        sleep_ms(10);
+    }
+}
+
 void server_stop() { end(); }
 
 }  // namespace AirliftSock

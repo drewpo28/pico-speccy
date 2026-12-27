@@ -94,6 +94,12 @@ uint16_t sendDataTcp(uint8_t sock, const uint8_t* data, uint16_t len);
 // Reads up to maxLen (clamped to MAX_TCP_CHUNK) bytes into out; returns bytes read.
 uint16_t getDataBufTcp(uint8_t sock, uint8_t* out, uint16_t maxLen);
 
+// TCP server socket commands (Ftpd)
+bool     startServerTcp(uint16_t port, uint8_t sock);
+// Poll a listening server socket for a pending incoming client (lwip_accept).
+// Returns the accepted client socket id, or NO_SOCKET (255) if none yet.
+uint8_t  availServerTcp(uint8_t server_sock);
+
 }  // namespace AirliftSpi
 
 #endif  // PICOSPECCY_AIRLIFT

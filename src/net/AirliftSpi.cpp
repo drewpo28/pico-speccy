@@ -51,6 +51,7 @@ constexpr uint8_t CMD_GET_CONN_STATUS      = 0x20;
 constexpr uint8_t CMD_GET_IPADDR           = 0x21;
 constexpr uint8_t CMD_GET_CURR_RSSI        = 0x24;
 constexpr uint8_t CMD_SCAN_NETWORKS        = 0x27;
+constexpr uint8_t CMD_START_SERVER_TCP     = 0x28;
 constexpr uint8_t CMD_AVAIL_DATA_TCP       = 0x2B;
 constexpr uint8_t CMD_START_CLIENT_TCP     = 0x2D;
 constexpr uint8_t CMD_STOP_CLIENT_TCP      = 0x2E;
@@ -607,6 +608,50 @@ uint16_t getDataBufTcp(uint8_t sock, uint8_t* out, uint16_t maxLen) {
         return 0;
     }
     return rx.got;
+}
+
+bool startServerTcp(uint16_t port, uint8_t sock) {
+    if (!s_ready || sock == NO_SOCKET) return false;
+    const uint8_t port_be[2] = { (uint8_t)(port >> 8), (uint8_t)(port & 0xFF) };
+    const uint8_t mode = TCP_MODE;
+    TxParam tx[3] = {
+        { port_be, 2 },
+        { &sock,   1 },
+        { &mode,   1 },
+    };
+    uint8_t ok = 0;
+    RxParam rx = { &ok, 1, 0 };
+    return transact(CMD_START_SERVER_TCP, tx, 3, &rx, 1, nullptr, false, false, 5000)
+           && rx.got == 1 && ok == 1;
+}
+
+uint8_t availServerTcp(uint8_t server_sock) {
+    if (!s_ready || server_sock == NO_SOCKET) return NO_SOCKET;
+    // nina-fw >= 1.6.0 (PR #79) accepts a 2nd param (accept=1) on AVAIL_DATA_TCP
+    // so servers like FTP (where the server speaks 220 first) accept immediately
+    // without waiting for client bytes. Fall back to 1-param if rejected.
+    static bool s_tryAcceptParam = true;
+    uint8_t b[2] = { NO_SOCKET, 0 };
+    RxParam rx = { b, 2, 0 };
+    bool ok = false;
+    if (s_tryAcceptParam) {
+        const uint8_t accept = 1;
+        TxParam tx2[2] = {
+            { &server_sock, 1 },
+            { &accept,      1 },
+        };
+        ok = transact(CMD_AVAIL_DATA_TCP, tx2, 2, &rx, 1, nullptr, false, false, 2000);
+        if (!ok) {
+            s_tryAcceptParam = false;
+            Debug::log("AirLift: availServerTcp 2-param unsupported, falling back to 1-param");
+        }
+    }
+    if (!ok) {
+        TxParam tx1 = { &server_sock, 1 };
+        ok = transact(CMD_AVAIL_DATA_TCP, &tx1, 1, &rx, 1, nullptr, false, false, 2000);
+    }
+    if (!ok || rx.got == 0) return NO_SOCKET;
+    return b[0];
 }
 
 }  // namespace AirliftSpi
