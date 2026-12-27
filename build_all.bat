@@ -76,7 +76,7 @@ if !errorlevel! equ 0 (
 )
 
 :: All available targets (RP2350 only — RP2040 boards were dropped)
-set "ALL_TARGETS=MURM MURM2 PICO_PC PICO_DV ZERO2 PICO_PC2 MURM_W MURM2_W PICO_DV_W PICO_PC_W MURM_WS MURM2_WS PICO_DV_WS PICO_PC_WS"
+set "ALL_TARGETS=MURM MURM2 PICO_PC PICO_DV ZERO2 PICO_PC2 FRUIT_JAM MURM_W MURM2_W PICO_DV_W PICO_PC_W MURM_WS MURM2_WS PICO_DV_WS PICO_PC_WS"
 set "TFT_TARGETS=MURM MURM2"
 set "TFT_ST_TARGETS="
 set "SOFTTV_TARGETS=MURM MURM2"
@@ -86,7 +86,7 @@ set "PIOUSB_TARGETS=ZERO2"
 :: Display on GPIO 12-19 (the RP2350 HSTX pins). Base names: _W/_WS count as their base
 :: board. They ship ONLY the HSTX image (-DHDMI_HSTX=TMDS), which drives VGA too (owner
 :: 2026-11-26; PICO_PC2 cannot run PIO at all). Other VGA_HDMI images are pinned to PIO.
-set "HSTX_TARGETS=PICO_PC MURM2 PICO_PC2"
+set "HSTX_TARGETS=PICO_PC MURM2 PICO_PC2 FRUIT_JAM"
 
 if "%POSARGS%"=="" (
     set "TARGETS=%ALL_TARGETS%"
@@ -262,7 +262,7 @@ goto :eof
 echo Usage: %~nx0 [--clean] [-j JOBS_PER_BUILD] [-p MAX_PARALLEL] [TARGETS...]
 echo.
 echo Env vars: BUILD_TYPE, MAX_PARALLEL, JOBS_PER_BUILD, CMAKE_GENERATOR
-echo Targets:  MURM MURM2 PICO_PC PICO_DV ZERO2 PICO_PC2 MURM_W MURM2_W PICO_DV_W PICO_PC_W MURM_WS MURM2_WS PICO_DV_WS PICO_PC_WS (default: all)
+echo Targets:  MURM MURM2 PICO_PC PICO_DV ZERO2 PICO_PC2 FRUIT_JAM MURM_W MURM2_W PICO_DV_W PICO_PC_W MURM_WS MURM2_WS PICO_DV_WS PICO_PC_WS (default: all)
 echo           UNIVERSAL = one image for MURM/MURM2/PICO_PC/PICO_DV/ZERO2 (not part of "all")
 exit /b 0
 

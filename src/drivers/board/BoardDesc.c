@@ -7,16 +7,16 @@
 #include <string.h>
 
 static const char* const s_board_names[BOARD_ID_COUNT] = {
-    "?", "MURM1", "MURM2", "PICO_PC", "PICO_DV", "ZERO2", "PICO_PC2"
+    "?", "MURM1", "MURM2", "PICO_PC", "PICO_DV", "ZERO2", "PICO_PC2", "FRUIT_JAM"
 };
 // The per-board config dir tag (CONFIG_BOARD_TAG of the per-board image).
 #if defined(BOARD_UNIVERSAL_W) && BOARD_UNIVERSAL_W
 // UVp2w: the module's own dirs, as its per-board images (*p2w / *p2ws) use them.
 static const char* const s_board_tags[BOARD_ID_COUNT] = {
-    "m2p2w", "m1p2w", "m2p2w", "PCp2w", "DVp2w", "z0p2", "PC2p2"
+    "m2p2w", "m1p2w", "m2p2w", "PCp2w", "DVp2w", "z0p2", "PC2p2", "FJp2"
 };
 static const char* const s_board_tags_ws[BOARD_ID_COUNT] = {
-    "m2p2ws", "m1p2ws", "m2p2ws", "PCp2ws", "DVp2ws", "z0p2", "PC2p2"
+    "m2p2ws", "m1p2ws", "m2p2ws", "PCp2ws", "DVp2ws", "z0p2", "PC2p2", "FJp2"
 };
 // The W module this boot runs on (BOARD_MODULE_*, BoardSelect.cpp picks it before the
 // board): which table board_table_row() reads and which tags board_tag() gives.
@@ -26,7 +26,7 @@ unsigned board_module(void) { return s_module; }
 #define TAGS (s_module == BOARD_MODULE_WS ? s_board_tags_ws : s_board_tags)
 #else
 static const char* const s_board_tags[BOARD_ID_COUNT] = {
-    "m2p2", "m1p2", "m2p2", "PCp2", "DVp2", "z0p2", "PC2p2"
+    "m2p2", "m1p2", "m2p2", "PCp2", "DVp2", "z0p2", "PC2p2", "FJp2"
 };
 #define TAGS s_board_tags
 #endif
@@ -440,6 +440,27 @@ static const board_desc_t s_boards[] = {
         .midi_tx = 4, .load_wav = N,
         .tft_cs = N, .tft_rst = N, .tft_led = N, .tft_dc = N, .tft_data = N, .tft_clk = N,
         .id = BOARD_ID_PICO_PC2, .flags = BOARD_F_SD_SPI1,
+    },
+    {   // FRUIT_JAM: Adafruit Fruit Jam (RP2350B, 16 MB flash, 8 MB PSRAM on GP47).
+        // HDMI-only on HSTX (GP12-19, default MURM2 lane order), HDMI Data Island audio
+        // (TLV320DAC3100 untouched in v1), dual USB-A hub via PIO-USB (GP1/2, 5V en GP11,
+        // UVp2 16 MB .usbovl), microSD on SPI0 (GP34-36/39), no PS/2, no NES pad, no WAV-in.
+        .led = N, .kbd_clock = 6, .kbd_data = 7, .kbd_alt_clock = N, .kbd_alt_data = N,
+        .dbg_uart_tx = 44, .dbg_uart_rx = N, .dbg_uart_kbd_clock = N,
+        .sd_miso = 36, .sd_sck = 34, .sd_mosi = 35, .sd_cs = 39,
+        .psram_cs = N, .psram_sck = N, .psram_mosi = N, .psram_miso = N,
+        .butter_psram_pins = { 47, N },
+        .vga_base = 12, .hdmi_base = 12,
+        .nes_clk = N, .nes_lat = N, .nes_data = N, .nes_data2 = N,
+        .pwm0 = 42, .pwm1 = 43, .beeper = 42,
+        .i2s_data = N, .i2s_bck = N, .i2s_lck = N,
+        .latch_595 = N, .clk_595 = N, .data_595 = N, .clk_ay1 = N, .clk_ay2 = N,
+        .pcm5122_i2s_data = N, .pcm5122_i2s_bck = N, .pcm5122_i2s_lck = N,
+        .pcm5122_i2c_sda = N, .pcm5122_i2c_scl = N,
+        .codec_pwr = N, .amp_shdn = N, .amp_vol = N,
+        .midi_tx = 4, .load_wav = N,
+        .tft_cs = N, .tft_rst = N, .tft_led = N, .tft_dc = N, .tft_data = N, .tft_clk = N,
+        .id = BOARD_ID_FRUIT_JAM, .flags = 0,
     },
 #endif
 };

@@ -29,7 +29,7 @@ Usage: $0 [--clean] [-j JOBS_PER_BUILD] [-p MAX_PARALLEL] [TARGETS...]
 
 Env vars: BUILD_TYPE, MAX_PARALLEL, JOBS_PER_BUILD, CMAKE_GENERATOR,
           FLASH_TYPES ("4 16" = both flash types, the default; "4" or "16" = one)
-Targets:  MURM MURM2 PICO_PC PICO_DV ZERO2 PICO_PC2 MURM_W MURM2_W PICO_DV_W PICO_PC_W MURM_WS MURM2_WS PICO_DV_WS PICO_PC_WS (default: all)
+Targets:  MURM MURM2 PICO_PC PICO_DV ZERO2 PICO_PC2 FRUIT_JAM MURM_W MURM2_W PICO_DV_W PICO_PC_W MURM_WS MURM2_WS PICO_DV_WS PICO_PC_WS (default: all)
           HOST = the SDL2 PC build in build-all/host (not part of "all")
           UNIVERSAL = one image for MURM/MURM2/PICO_PC/PICO_DV/ZERO2, board picked at
                       boot (UVp2-speccy-*, not part of "all")
@@ -104,7 +104,7 @@ else
 fi
 
 # All available targets (RP2350 only — RP2040 boards were dropped)
-ALL_TARGETS="MURM MURM2 PICO_PC PICO_DV ZERO2 PICO_PC2 MURM_W MURM2_W PICO_DV_W PICO_PC_W MURM_WS MURM2_WS PICO_DV_WS PICO_PC_WS"
+ALL_TARGETS="MURM MURM2 PICO_PC PICO_DV ZERO2 PICO_PC2 FRUIT_JAM MURM_W MURM2_W PICO_DV_W PICO_PC_W MURM_WS MURM2_WS PICO_DV_WS PICO_PC_WS"
 
 # Targets that support TFT+ILI9341 display variant
 TFT_TARGETS="MURM MURM2"
@@ -128,7 +128,7 @@ PIOUSB_TARGETS="ZERO2"
 # drives VGA as well as HDMI, so a PIO VGA_HDMI image would be redundant (owner
 # 2026-11-26); for PICO_PC2 (HDMI-only, HSTX-mandatory lane order) it is impossible.
 # Every other board's VGA_HDMI image is pinned to PIO (-DHDMI_HSTX=OFF).
-HSTX_TARGETS="PICO_PC MURM2 PICO_PC2"
+HSTX_TARGETS="PICO_PC MURM2 PICO_PC2 FRUIT_JAM"
 
 # Flash types: every board ships a 4 MB image and a 16 MB one (-DFLASH_16MB=ON,
 # "-16MB" in the file name, adds ZXM-MoonSound with its embedded ROM). The WS
@@ -141,7 +141,7 @@ W_TARGETS="MURM_W MURM2_W PICO_DV_W PICO_PC_W MURM_WS MURM2_WS PICO_DV_WS PICO_P
 WS_TARGETS="MURM_WS MURM2_WS PICO_DV_WS PICO_PC_WS"
 # Other boards that exist with 16 MB flash only: no 4 MB image either, but they
 # keep the -16MB build dir like any non-W 16 MB image.
-ONLY16_TARGETS="PICO_PC2"   # ZERO2 left 2026-11-11: some owners swap its flash for 4 MB
+ONLY16_TARGETS="PICO_PC2 FRUIT_JAM"   # ZERO2 left 2026-11-11: some owners swap its flash for 4 MB
 
 # Targets whose VGA_HDMI / HSTX pair is skipped (only their TFT / SOFTTV / PIOUSB
 # pairs build): UNI_TFT_TV puts MURM and MURM2 here, the universal images cover

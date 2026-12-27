@@ -1585,12 +1585,12 @@ void graphics_set_crt(uint8_t level) {
 uint8_t linkVGA01;
 void graphics_init_hdmi();
 void graphics_init() {
-#if defined(PICO_PC2)
+#if defined(PICO_PC2) || defined(FRUIT_JAM)
     // Olimex RP2350pc: HDMI-only (HSTX lanes, clock pair in the middle) — same
     // rule as resolveVideoOutput() on core0. No autodetect, no Config override.
     SELECT_VGA = false;
 #else
-    if (BOARD_IS(PICO_PC2)) {   // the universal image on the RP2350pc: HDMI only, as above
+    if (BOARD_IS(PICO_PC2) || BOARD_IS(FRUIT_JAM)) {   // the universal image on HDMI-only HSTX boards
         SELECT_VGA = false;
     } else if (video_driver == 0) {
         #if BOARD_UNIVERSAL

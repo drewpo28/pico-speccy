@@ -30,6 +30,11 @@ option(PICO_PC "Olimex RP2040-PICO-PC + Pi Pico 2" OFF)
 # the 16 MB flash on CS0). PWM audio on GP26(L)/GP27(R). The ES8311 codec zone
 # (GPIO22/23/28-35) is left in reset — this build never touches it.
 option(PICO_PC2 "Olimex RP2350pc (RP2350B, HDMI-only HSTX, PSRAM on QMI CS1/GP8)" OFF)
+# Adafruit Fruit Jam: standalone RP2350B board (16 MB flash, 8 MB PSRAM on QMI CS1 = GPIO47).
+# HDMI-only via HSTX on GPIO12-19 (CKN=12, CKP=13, D0N/P=14/15, D1N/P=16/17, D2N/P=18/19).
+# Dual USB-A host ports behind an onboard 2-port hub wired to PIO-USB (GP1=D+, GP2=D-, GP11=5V en).
+# v1 uses HDMI Data Island audio (onboard TLV320DAC3100 I2S DAC is left untouched).
+option(FRUIT_JAM "Adafruit Fruit Jam (RP2350B, HDMI-only HSTX, PSRAM on QMI CS1/GP47, PIO-USB hub)" OFF)
 option(PICO_DV "Pimoroni Pico DV Demo Base + Pi Pico 2" OFF)
 option(ZERO2 "Waveshare RP2350-PiZero" OFF)
 # One image for several carriers (docs/one-firmware-plan.md): MURM1, MURM2, PICO_PC,

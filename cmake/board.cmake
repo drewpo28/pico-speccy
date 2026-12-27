@@ -53,7 +53,7 @@ if(MURM_W OR MURM2_W OR PICO_DV_W OR PICO_PC_W OR PICOSPECCY_WIFI_WS)
 endif()
 
 if(UNIVERSAL)
-    if(MURM OR MURM2 OR PICO_PC OR PICO_DV OR ZERO2 OR PICO_PC2 OR PICOSPECCY_WIFI_WS
+    if(MURM OR MURM2 OR PICO_PC OR PICO_DV OR ZERO2 OR PICO_PC2 OR FRUIT_JAM OR PICOSPECCY_WIFI_WS
        OR (PICOSPECCY_WIFI AND NOT UNIVERSAL_W))
         message(FATAL_ERROR "UNIVERSAL is a board of its own: drop the other board options.")
     endif()
@@ -72,12 +72,12 @@ endif()
 # window of cmake/memory-layout.cmake) is heap on every other board. Not UVp2w (no
 # ZERO2 there) and not the 4 MB UVp2 (no flash left for its ~16 KB).
 set(PICOSPEC_PIO_USB OFF)
-if((ZERO2 AND ZERO2_PIO_USB) OR (UNIVERSAL AND NOT UNIVERSAL_W AND FLASH_16MB))
+if((ZERO2 AND ZERO2_PIO_USB) OR FRUIT_JAM OR (UNIVERSAL AND NOT UNIVERSAL_W AND FLASH_16MB))
     set(PICOSPEC_PIO_USB ON)
 endif()
 
 # Target board (default: MURM2; override with -D flags, e.g. cmake -DPICO_DV=ON)
-if(NOT UNIVERSAL AND NOT MURM AND NOT MURM2 AND NOT PICO_PC AND NOT PICO_DV AND NOT ZERO2 AND NOT PICO_PC2)
+if(NOT UNIVERSAL AND NOT MURM AND NOT MURM2 AND NOT PICO_PC AND NOT PICO_DV AND NOT ZERO2 AND NOT PICO_PC2 AND NOT FRUIT_JAM)
     set(MURM2 ON)
 endif()
 
@@ -130,7 +130,7 @@ endif()
 # -DFLASH_16MB_FORCED=OFF to build the 4 MB footprint explicitly (the YRW801
 # ROM and the GM bank are then read from the SD card at runtime — the same
 # behaviour the other boards' 4 MB images have).
-if(PICO_PC2 AND NOT DEFINED FLASH_16MB_FORCED)
+if((PICO_PC2 OR FRUIT_JAM) AND NOT DEFINED FLASH_16MB_FORCED)
     set(FLASH_16MB ON)
 endif()
 if(FLASH_16MB)
@@ -196,6 +196,10 @@ ELSEIF(PICO_PC2)
     # is not the Pico-Plus-2 pads here.
     set(BOARD_TAG "PC2p2")
     set (BUTTER_PSRAM_PINS 8)
+ELSEIF(FRUIT_JAM)
+    # Adafruit Fruit Jam (RP2350B): 16 MB flash on CS0, 8 MB APS6404 PSRAM on QMI CS1 = GPIO47.
+    set(BOARD_TAG "FJp2")
+    set (BUTTER_PSRAM_PINS 47)
 ELSEIF(MURM_WS)
     set(BOARD_TAG "m1p2ws")
     set (BUTTER_PSRAM_PINS 47 19)

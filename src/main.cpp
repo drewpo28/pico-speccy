@@ -1535,6 +1535,18 @@ static void pio_usb_window(bool load) {
 #endif
 
 static bool zero2_pio_usb_host_init() {
+    if (BOARD_IS(FRUIT_JAM)) {
+        // Fruit Jam: enable 5V power to the onboard 2-port USB host hub before enumerating.
+#if defined(USB_HOST_5V_POWER_PIN)
+        const uint pwr_pin = USB_HOST_5V_POWER_PIN;
+#else
+        const uint pwr_pin = 11u;
+#endif
+        gpio_init(pwr_pin);
+        gpio_set_dir(pwr_pin, GPIO_OUT);
+        gpio_put(pwr_pin, 1);
+        sleep_ms(20);
+    }
     int dma_ch = -1;
     for (int ch = NUM_DMA_CHANNELS - 1; ch >= 0; --ch) {
         if (!dma_channel_is_claimed((uint)ch)) { dma_ch = ch; break; }
@@ -1544,9 +1556,10 @@ static bool zero2_pio_usb_host_init() {
         return false;
     }
 
+    const uint dp_pin = BOARD_IS(FRUIT_JAM) ? 1u : (uint)PICO_DEFAULT_PIO_USB_DP_PIN;
     pio_usb_configuration_t cfg = PIO_USB_DEFAULT_CONFIG;
-    cfg.pin_dp     = PICO_DEFAULT_PIO_USB_DP_PIN;
-    cfg.pinout     = PIO_USB_PINOUT_DPDM;          // D- = D+ + 1 = GP29
+    cfg.pin_dp     = dp_pin;
+    cfg.pinout     = PIO_USB_PINOUT_DPDM;          // D- = D+ + 1
     cfg.pio_tx_num = ZERO2_PIO_USB_PIO_NUM;
     cfg.pio_rx_num = ZERO2_PIO_USB_PIO_NUM;
     cfg.tx_ch      = (uint8_t)dma_ch;              // claimed inside pio_usb_bus_init()
@@ -1557,9 +1570,9 @@ static bool zero2_pio_usb_host_init() {
     const bool ok = tuh_init(PICOSPEC_RHPORT_PIO);
     if (ok) usb_pio_frame_start();
     g_pio_usb_live = ok;
-    Debug::log("PIO-USB: rhport=%d pio=%d dp=%d dm=%d dma=%d clk=%u MHz %s",
+    Debug::log("PIO-USB: rhport=%d pio=%d dp=%u dm=%u dma=%d clk=%u MHz %s",
                PICOSPEC_RHPORT_PIO, ZERO2_PIO_USB_PIO_NUM,
-               PICO_DEFAULT_PIO_USB_DP_PIN, PICO_DEFAULT_PIO_USB_DP_PIN + 1,
+               dp_pin, dp_pin + 1u,
                dma_ch, (unsigned)(clock_get_hz(clk_sys) / 1000000u),
                ok ? "OK" : "FAILED");
     return ok;
@@ -1703,8 +1716,8 @@ int main() {
     // setup() runs. clk_sys is already at CPU_MHZ here; a later Config::cpu_mhz
     // switch is handled by pio_usb_host_reclock() below.
     #if defined(PIO_USB_OVERLAY)
-    // Universal image: the port, and the SRAM of its driver, on a ZERO2 only.
-    if (BOARD_IS(ZERO2)) { pio_usb_window(true); zero2_pio_usb_host_init(); }
+    // Universal image: the port, and the SRAM of its driver, on ZERO2 / FRUIT_JAM only.
+    if (BOARD_IS(ZERO2) || BOARD_IS(FRUIT_JAM)) { pio_usb_window(true); zero2_pio_usb_host_init(); }
     else pio_usb_window(false);
     #else
     zero2_pio_usb_host_init();
@@ -1781,7 +1794,7 @@ int main() {
 #endif
 
     #ifdef VGA_HDMI
-    #if defined(PICO_PC2)
+    #if defined(PICO_PC2) || defined(FRUIT_JAM)
     // HDMI-only board: the probe pair (VGA_BASE_PIN, +1) is the LIVE TMDS lane
     // D0+/D0-, and autodetect on it would read the differential pair's bias and
     // could flip the boot into VGA. Skip testPins (linkVGA01 stays 0) —
@@ -1789,7 +1802,7 @@ int main() {
     // board, so the value is never consulted.
     Debug::log("main: testPins skipped (HDMI-only board, lanes in use by HSTX)");
     #else
-    if (BOARD_IS(PICO_PC2)) {   // the universal image on that board: as above
+    if (BOARD_IS(PICO_PC2) || BOARD_IS(FRUIT_JAM)) {   // the universal image on HDMI-only HSTX boards
         Debug::log("main: testPins skipped (HDMI-only board, lanes in use by HSTX)");
     } else {
     Debug::log("main: testPins begin");

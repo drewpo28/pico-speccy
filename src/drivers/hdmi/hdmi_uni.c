@@ -48,9 +48,9 @@ extern uint8_t __sxovl_slot[], __sxovl_p_lma[], __sxovl_x_lma[];
 extern uint8_t __sxovl_p_len[], __sxovl_x_len[];
 
 static void hdmi_uni_load(void) {
-    // the GPIO 12-19 boards: MURM2, PICO_PC (VGA on HSTX too) and PICO_PC2 (HDMI only,
-    // its lane order has no PIO form)
-    const bool hx = VGA_HSTX_RT || BOARD_IS(PICO_PC2);
+    // the GPIO 12-19 boards: MURM2, PICO_PC (VGA on HSTX too), PICO_PC2 and FRUIT_JAM
+    // (HDMI only)
+    const bool hx = VGA_HSTX_RT || BOARD_IS(PICO_PC2) || BOARD_IS(FRUIT_JAM);
     hdmi_backend = hx ? 2 : 0;
     memcpy(__dispovl_slot, hx ? __dispovl_x_lma : __dispovl_p_lma,
            (size_t)(hx ? __dispovl_x_len : __dispovl_p_len));

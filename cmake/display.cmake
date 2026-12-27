@@ -42,7 +42,7 @@ ELSE()
     # this branch — the TFT/TV/SOFTTV displays have no HDMI at all.
     # HDMI_HSTX_ON: 0 PIO, 1 raw serializer, 2 command expander + TMDS encoder.
     IF(HDMI_HSTX STREQUAL "AUTO")
-        IF(PICO_PC OR MURM2 OR PICO_PC2)
+        IF(PICO_PC OR MURM2 OR PICO_PC2 OR FRUIT_JAM)
             # TMDS is the intended back-end; RAW remains an explicit fallback.
             SET(HDMI_HSTX_ON 2)
         ELSE()
@@ -56,10 +56,10 @@ ELSE()
         SET(HDMI_HSTX_ON 0)
     ENDIF()
     IF(HDMI_HSTX_ON)
-        IF(NOT (PICO_PC OR MURM2 OR PICO_PC2))
+        IF(NOT (PICO_PC OR MURM2 OR PICO_PC2 OR FRUIT_JAM))
             message(FATAL_ERROR
                 "HDMI_HSTX needs the display on GPIO 12-19 (HDMI_BASE_PIN=12): "
-                "that is PICO_PC, MURM2 and PICO_PC2 (and their W/WS variants) only")
+                "that is PICO_PC, MURM2, PICO_PC2 and FRUIT_JAM (and their W/WS variants) only")
         ENDIF()
         # PICO_PC2's lane order (clock pair at base+2, in the middle of the data
         # pairs) cannot be expressed by the PIO TMDS program's `out pins,6` —
@@ -80,7 +80,7 @@ ELSE()
         # PICO_PC2 is the exception: HDMI-only, and its lane order (clock in the
         # middle of the data pairs) breaks the VGA_HSTX pin model too — the VGA
         # path stays compiled (PIO, unreachable) and SELECT_VGA is forced false.
-        IF(NOT PICO_PC2)
+        IF(NOT PICO_PC2 AND NOT FRUIT_JAM)
             target_compile_definitions(${PROJECT_NAME} PRIVATE VGA_HSTX=1)
         ENDIF()
         IF(HDMI_HSTX_TRACE)
