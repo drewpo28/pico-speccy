@@ -197,7 +197,7 @@ int sock_recv(int id, uint8_t* buf, size_t maxlen, uint32_t timeout_ms) {
         sleep_ms(5);
     }
 
-    // 3) Small reads (e.g. 1-byte sock_recv_line) refill the local 256-byte cache
+    // 3) Small reads (e.g. 1-byte reads) refill the local 256-byte cache
     if (maxlen < CACHE_SZ) {
         uint16_t want = avail < CACHE_SZ ? avail : (uint16_t)CACHE_SZ;
         const uint16_t got = AirliftSpi::getDataBufTcp(l.esp_sock, l.cache, want);
@@ -221,9 +221,30 @@ int sock_recv(int id, uint8_t* buf, size_t maxlen, uint32_t timeout_ms) {
 
 bool sock_recv_line(int id, char* buf, size_t maxlen, uint32_t timeout_ms) {
     if (!validId(id) || !buf || maxlen < 2) return false;
+    Link& l = L[id];
     size_t n = 0;
+    bool extended = false;
     absolute_time_t dl = make_timeout_time_ms(timeout_ms);
     for (;;) {
+        // Always drain already-cached bytes without letting a short poll deadline
+        // (e.g. Ftpd's 150 ms idle poll) expire mid-line and drop the first byte(s).
+        while (l.cache_pos < l.cache_len) {
+            const uint8_t c = l.cache[l.cache_pos++];
+            if (l.cache_pos == l.cache_len) l.cache_pos = l.cache_len = 0;
+            if (c == '\n') {
+                while (n && buf[n - 1] == '\r') n--;
+                buf[n] = '\0';
+                return true;
+            }
+            if (n + 1 < maxlen) buf[n++] = (char)c;
+            if (!extended) {
+                // Once a line has started, give the rest of it at least 1 s to arrive
+                // so a TCP segment split across a short poll boundary is never truncated.
+                absolute_time_t grace = make_timeout_time_ms(1000);
+                if (absolute_time_diff_us(dl, grace) > 0) dl = grace;
+                extended = true;
+            }
+        }
         const int64_t remain_us = absolute_time_diff_us(get_absolute_time(), dl);
         if (remain_us <= 0) return false;
         uint8_t c;
@@ -235,6 +256,11 @@ bool sock_recv_line(int id, char* buf, size_t maxlen, uint32_t timeout_ms) {
         }
         if (c == '\n') break;
         if (n + 1 < maxlen) buf[n++] = (char)c;
+        if (!extended) {
+            absolute_time_t grace = make_timeout_time_ms(1000);
+            if (absolute_time_diff_us(dl, grace) > 0) dl = grace;
+            extended = true;
+        }
     }
     while (n && buf[n - 1] == '\r') n--;
     buf[n] = '\0';
