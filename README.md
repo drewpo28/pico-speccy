@@ -21,7 +21,7 @@ Board supported:
    Raspberry "Pi Pico 2 W" has the same pins but only 4 MB of flash and no PSRAM: it
    takes the `-4MB` image);
  - Olimex "RP2350pc" (PC2p2) — the RP2350B, 16 MB flash and 8 MB PSRAM are on the
-   board itself; HDMI through HSTX only, ES8311 I2S codec, PWM audio on the jack
+   board itself; HDMI through HSTX only, ES8311 I2S codec (mono), PWM audio on the jack
    (ported from Nicolae Muntean's fork, not tested by us);
  - Adafruit "Fruit Jam" (FJp2) — the RP2350B, 16 MB flash and 8 MB PSRAM (GPIO47)
    are on the board itself; HDMI through HSTX only with HDMI Data Island audio,
@@ -99,7 +99,7 @@ a chip found on GPIO0 takes that pin from ZiFi and the UART console.
 - Quorum (Machine → Quorum): Quorum 64 (TR-DOS and original CP/M ROMs; Alt+F11 → Disk boot (NMI) runs the ROM's disk loader), Quorum 128 / 128+ / 256 and the Quorum 1024 with ROM-MENU V5.0 — port #00 shadow RAM / ROM / write-protect control, the WD1793 on #80-#85, the extended keyboard on #7E, up to 1 MB via #7FFD, the Pentagon raster switched live from #00 on the 1024, and the Gluk clock with CMOS + NVRAM. The **Navigator 256** romset (SpeccyP's NOVA256, 1998) is a Quorum-style machine on a Pentagon 128 base: the NAVIGATOR v5.08 service ROM behind port #00, TR-DOS 6.04T on the stock Beta ports, 256 KB via #7FFD D7 and the D5 lock — no shadow RAM, #80-#85 disk board or #7E keyboard.
 - PK Hobbit (Machine → Hobbit): the InterCompex 48K clone with its shadow ROM and the three firmware dumps as romsets — Hobbit 4.4 (LOGO), Hobbit FORTH and, on 16 MB images, Hobbit 2.9 (TR-DOS 5.03). Configurations via port #0F, the DOS flip-flop and shadow API with its interception addresses, the SYSTEM PAGE and MAGIC OPTION (Alt+F10 opens the shadow menu), VG93 floppy ports in every configuration (menu item 3 boots CP/M from a raw .cpm image, read and write), the #E000 screen, INT and paper timing from the PLM dumps, and the Hobbit keyboard on a PC one: Backspace and arrows are the Hobbit's own keys, Right Alt switches Rus/Lat (punctuation follows it), Shift combinations give the signs, Alt+~ cycles the key modes. .pss snapshots and tape auto-run from F5.
 - Enterprise 64/128 (Machine → Enterprise): EXOS with the Nick video chip (128 colours) and the Dave sound chip (tone channels with distortion, ring modulation and filters, noise, DAC mode, stereo), joysticks on Dave #B6, the FILE: device on the SD card, **EXDOS** with a WD1770 and FAT12 .img disk images, and tape — EPTE and ep128emu .tap images or WAV, the Dave remote and tape feedback, fast load, and tape SAVE to a new .tap in `/pico-speccy/tapes`. .com and .128 programs (F5 browser or Web catalog) start by a typed LOAD; .pss snapshots; F11 is the RESET button (warm start), Alt+F11 offers Soft reset (warm) / Hard reset (cold).
-- Camputers Lynx 48K / 96K / 128K (Machine → Camputers Lynx): Lynx BASIC with the 6845 raster, the keyboard by position, the 6-bit DAC and the joystick sockets; .tap and .tzx tapes with fast load and autostart from F5, SAVE to .tap; FD1793 .ldf disk images in two drive slots (Devices → Lynx drives) with FORMAT, Lynx DOS and CP/M 2.2; .pss snapshots. Options: CAS dashes (the coloured dashes over text while BASIC prints, as on the board) and CRT aspect (pixels 1.25 wide, as on a PAL CRT) (RP2350 only).
+- Camputers Lynx 48K / 96K / 128K (Machine → Camputers Lynx): Lynx BASIC with the 6845 raster, the keyboard by position, the 6-bit DAC and the joystick sockets; .tap and .tzx tapes with fast load and autostart from F5, SAVE to .tap; FD1793 .ldf disk images in two drive slots (Devices → Lynx drives) with FORMAT, Lynx DOS and CP/M 2.2; .pss snapshots. Options: CAS dashes (the coloured dashes over text while BASIC prints, as on the board), CRT aspect (pixels 1.25 wide, as on a PAL CRT) and Devices → Tape → Tape sound (LOAD and SAVE heard in the speaker, off by default as on the real machine) (RP2350 only).
 - eLeMeNt ZX (Machine → eLeMeNt ZX): the FPGA Spectrum with its ZXi register set and the board's eight personalities — ZX Spectrum 48, 128/+2, +2A, Pentagon 128/512/1024/4096 and Didaktik Gama 80 — picked from the menu or the board's own **SetUp** firmware (Alt+F11 → SetUp, or F11 held 1.5 s; the SetUp's options and the emulator's settings follow each other both ways). URAM with the optional 4 MB AA-SRAM, LCU, FastDMA and the Z80 DMA, the HGFX graphics modes (HGFX 1-7, HRC, HRXC, KeyLayer, Radastan, HAM8) drawn on the second core, SoundDMA (8 channels), SID on #6C3B/#6D3B, TurboSound FM, SAA1099 and the DACs, CPU speed modes, the RTC72421, the FlashRAM with its four ROM Areas and the FRAM, and the EXTRA button (Win+F11). divSD with esxDOS (built-in, or the board's MB03+SD build) and "divSD + MB02+" with BS-DOS beside esxDOS; the SetUp and MB03+SD esxDOS are embedded in 16 MB images. Needs a board with at least 4 MB of QSPI (butter) PSRAM (RP2350 only).
 - Pentagon 16-color video mode (Pentagon only): per-pixel 16-color attribute mode toggleable from the OSD Video menu.
 - Profi DS80 512×240 hi-res video mode (Profi only): switchable STD/DS80 output with a dedicated OSD palette option, the #7E palette applied per row on HDMI (the Karabas-Pro Palette Test), the Karabas-Pro DS80 clock (3.0 MHz CPU, 59904 T frame, AY at 1.5 MHz) and Machine → Profi / Karabas → Options → DS80 edges — Timed (the Profi raster) or Black (the Karabas-Pro raster, black around the 720x576 window); CP/M and TR-DOS supported (RP2350 only).
@@ -130,7 +130,7 @@ a chip found on GPIO0 takes that pin from ZiFi and the UART console.
 - HDMI clock drive setting (Video → HDMI → Clock drive): Normal (12 mA, fast edge) or Soft (8 mA, slow edge, less crosstalk on marginal receivers), switchable at runtime (RP2350 only).
 - Capture card compatibility (Video → Capture card compatibility): snaps every palette entry to a level whose doubled HDMI pixel is a single TMDS symbol, so runtime palettes (TS-Conf CRAM, ULA+, Gigascreen blends) come through a USB HDMI grabber without the alternating-column artefact — invisible on a monitor (RP2350 only).
 - HDMI palette: 240 free palette slots for TS-Conf 256c and 222 for eLeMeNt HGFX on both the PIO and the HSTX back-ends; the Profi DS80 row palette also works with Scanlines on.
-- HDMI audio output (RP2350 only): Audio → Audio driver → HDMI. Auto plays the board's analog output (PCM5122 / I2S DAC / PWM) only, on an HDMI display too — a DVI monitor goes dark once audio packets are sent, and the board cannot tell DVI from HDMI.
+- HDMI audio output (RP2350 only): Audio → Audio driver → HDMI. Auto plays the board's analog output (PCM5122 / I2S DAC / PWM) only, on an HDMI display too — a DVI monitor goes dark once audio packets are sent, and the board cannot tell DVI from HDMI. The driver list shows only the outputs the board has: PCM5122 on the Waveshare PiZero, AY 595 on Murmulator 1.x / 2.0, Auto and HDMI alone on the Fruit Jam (where Auto is HDMI).
 - HSTX video back-end on boards with the display on GPIO 12-19 (PICO_PC, PICO_PC_W, MURM2, MURM2_W): HDMI through the RP2350's HSTX serializer and its hardware TMDS encoder instead of PIO (a third of the video DMA, no PIO used), and VGA through the same serializer with per-pixel PWM colour. Shipped as a separate `-HSTX` image for those boards (their plain image uses the PIO path).
 - TV-composite video out.
 - TFT backlight brightness (Video → TFT panel → Brightness): 11 PWM steps on the panel's LED pin, applied live (ILI9341 / ST7789 builds).
@@ -159,7 +159,7 @@ a chip found on GPIO0 takes that pin from ZiFi and the UART console.
 - SounDrive 8-bit stereo DAC emulation: left channel on ports #0F/#1F/#3F, right on #4F/#5F, both on #FB. Own Audio-menu item (Off/On/Auto; Auto enables it on Profi only, where CP/M games stream PCM there).
 - General Sound (GS) emulation: dedicated Z80 with selectable clock (12/13/14/20/24 MHz) on core1 with 2 MB sample RAM, ring-buffered DAC, host→GS FIFO for no-handshake loaders. Auto-enabled on RP2350 boards with butter PSRAM.
 - NeoGS emulation (Audio → General Sound → NeoGS): the NedoPC card with its original firmware 1.11, 512K/2M/4M RAM (2 MB max on TS-Conf, which needs its own 4 MB of the same PSRAM), SD card access through the card's own SPI ports, VS1011-style MP3 decoding (Neo Player Light, Z-Player), ZX-DMA transfers and a selectable card clock (24/20/12/10 MHz). Survives a ZX reset like the real card (RP2350 only).
-- MIDI support: external UART output (AY bit-bang, ShamaZX), a built-in procedural software synthesizer, and a **GM.DLS wavetable synth** that plays a real General MIDI sound bank loaded from SD into PSRAM (built into the 16 MB images) (RP2350 only).
+- MIDI support: external UART output (AY bit-bang, ShamaZX) and a **GM.DLS wavetable synth** that plays a real General MIDI sound bank loaded from SD into PSRAM (built into the 16 MB images) (RP2350 only).
 - Beeper & Mic emulation (Cobra’s Arc).
 - Dual keyboard support: you can connect two devices: first using PS/2 protocol and second using USB at the same time.
 - Dual USB host on Waveshare RP2350-PiZero: the second USB Type-C port (J2) works as an extra USB host via PIO-USB, so two USB devices (e.g. keyboard + gamepad) can be connected without a hub (the `-PIOUSB` image, and the UVp2 16 MB universal image on a PiZero).
@@ -185,7 +185,7 @@ a chip found on GPIO0 takes that pin from ZiFi and the UART console.
 - Z-Controller emulation: raw SD card access via ports #57/#77 (RP2350 only). Z-Controller and esxDOS can run on the same machine as two cards, each on its own medium — the whole card, an MBR/EBR partition 1-8, a start/length window or an image (a window that starts on a partition is given a virtual MBR in front, as Karabas ROMain expects); F2 toggles write protect, F9 edits the window.
 - SD2: volume: the SD card's other partitions show up as `SD2:` in the F5 browser, the per-type file dialogs and the network folder pickers.
 - FDD activity LED indicator and mechanical head click/seek sound emulation (optional, toggled via Betadisk menu).
-- ZiFi WiFi network interface via an ESP-01S module (stock Espressif AT firmware — no reflash) or, on a W module (Pimoroni Pico Plus 2 W: MURM_W / MURM2_W / PICO_DV_W / PICO_PC_W; Waveshare RP2350B-Plus-W: the *_WS builds), the module's on-chip CYW43439 radio (Network → Transport → On-chip WiFi, lwIP on the RP2350, with an emulated ESP8266 AT command set behind the guest NIC): network access for ZX-Spectrum software (e.g. the MRF terminal) through the ZIFI-API FIFO, the 16550 UART window and the ZX-Uno UART window (#FC3B/#FD3B, as used by BridgeZX and the Karabas-Pro net tools), plus an MC146818 RTC (Pentagon "Mr Gluk" TimeKeeper) with SNTP time sync over WiFi; WiFi connect and time sync show the live ESP AT dialog in a scrollable log. The NIC also works with WiFi switched off, as a plain 115200 8N1 serial port the guest owns end to end (an Arduino or any other device on the 16550 window), and Network → Sync at boot turns the boot-time SNTP exchange off so nothing but the join is ever sent on that line (RP2350 only).
+- ZiFi WiFi network interface via an ESP-01S module (stock Espressif AT firmware — no reflash) or, on a W module (Pimoroni Pico Plus 2 W: MURM_W / MURM2_W / PICO_DV_W / PICO_PC_W; Waveshare RP2350B-Plus-W: the *_WS builds), the module's on-chip CYW43439 radio (Network → Transport → On-chip WiFi, lwIP on the RP2350, with an emulated ESP8266 AT command set behind the guest NIC): network access for ZX-Spectrum software (e.g. the MRF terminal) through the ZIFI-API FIFO, the 16550 UART window and the ZX-Uno UART window (#FC3B/#FD3B, as used by BridgeZX and the Karabas-Pro net tools), plus an MC146818 RTC (Pentagon "Mr Gluk" TimeKeeper) with SNTP time sync over WiFi; WiFi connect and time sync show the live ESP AT dialog in a scrollable log. The NIC also works with WiFi switched off, as a plain 115200 8N1 serial port the guest owns end to end (an Arduino or any other device on the 16550 window), and Network → Sync at boot turns the boot-time SNTP exchange off so nothing but the join is ever sent on that line. Network → Transport is Off by default, so no GPIO is taken until a pin pair is picked; a pair that displaces another device of the board says so at every boot (RP2350 only).
 - Unified F5 file browser with a location chooser (RP2350, when WiFi is configured): **Local (SD)**, **Remote (FTP/SFTP)**, **Web Archives** and **Add Remote** — all rendered in the same "Open File" window. **Enter** quick-starts a file (downloads to RAM and runs/mounts; a file already fetched this session is started again without a new download), **F5** saves it to a chosen SD folder; `..`/Backspace go up a level, Esc closes; Esc during a listing, download or connect asks whether to cancel it. Per-source listing cache (with manual F2 refresh) and remembered cursor/last location.
 - Network file transfer (FTP / SFTP / SSH client): saved connections with optional alias and start path (passwords optionally stored, masked entry; TAB reveals); browse / download / upload / copy (recursive) / delete; SSH/SFTP crypto (curve25519, AES-CTR, HMAC-SHA256) runs on the RP2350 via mbedTLS; SFTP host-key trust-on-first-use; selectable ESP-01S UART baud up to 921600. See the [Network wiki page](https://github.com/drewpo28/pico-speccy/wiki/EN-Network).
 - Web Archives: browse and download ZX disk/tape images, ALF cartridges and VGM music packs from online catalogs (Virtual TR-DOS, Spectrum Computing, ZX-Art, ALF, VGMRips, the itch.io Spectrum Next games) over HTTPS straight to SD or RAM — a Next game is unpacked with its folders and launched through NextZXOS; downloaded .vgz tracks are unpacked to .vgm in place, ready for the VGM player plugin. Serverless GitHub-Pages catalog, on-device TLS, Cyrillic titles rendered (RP2350 only).
@@ -295,20 +295,11 @@ Finally, keep in mind that when updating the firmware, you will need to re-flash
 
 The emulator supports MIDI output on RP2350 boards only. Enable it in the OSD menu: **Audio → MIDI**.
 
-Four modes are available:
+Three modes are available:
 
 - **AY** — Decodes bit-bang UART transmitted through AY-3-8912 register 14 (IOPortA, bit 2). Software like [zx-midiplayer](https://github.com/UzixLS/zx-midiplayer) uses this method in "128std" / "TS1" / "TS2" output modes. MIDI bytes are sent to an external synth via UART TX pin at 31250 baud.
 - **ShamaZX** — Emulates the ShamaZX parallel MIDI interface (SAM2695 synth module). Port 0xA0CF is used for TX data, port 0xA1CF for status (bit 6 = busy). This corresponds to the "ShamaZX" output mode in [zx-midiplayer](https://github.com/UzixLS/zx-midiplayer). Output via UART TX pin.
-- **Software** — Built-in software MIDI synthesizer. No external hardware needed — MIDI is synthesized directly on the RP2350 and mixed into the audio output. Supports 16-voice polyphony, General MIDI program changes, velocity, channel volume, expression, pan, and pitch bend. Works with both AY bit-bang and ShamaZX protocols. When Software mode is selected, a **Synth Preset** submenu appears with 8 presets:
-  - **GM** — General MIDI mapping: different waveforms per instrument family (triangle for piano/pipes, saw for strings/bass, square for organs/brass, noise for percussion).
-  - **Piano** — All instruments rendered as triangle wave with natural decay.
-  - **Chiptune** — All square wave with varied duty cycles, no filtering — classic 8-bit sound.
-  - **Strings** — All saw wave, slow attack, long sustain, warm low-pass filter.
-  - **Rock** — Bright and punchy: saw for most instruments, square for organ/brass/reed.
-  - **Organ** — All square wave (75% duty), sustained tone with minimal decay.
-  - **Music Box** — Triangle wave with fast decay and low sustain — delicate and percussive.
-  - **Synth** — All saw wave with medium low-pass filter.
-- **GM.DLS Wavetable** — A fixed-point General MIDI **wavetable** synthesizer that plays a real GM sound bank, for far more realistic instruments than the procedural Software synth. No external hardware. A 16 MB image has a bank built in; otherwise you supply it (`gm_bank.bin`): pack it once on a PC, copy it to the SD card, and select this mode — the bank is loaded from the card into QSPI (butter) PSRAM at every boot, and a bank picked from the Instrument set list loads live. Without butter PSRAM a 4 MB image does not offer this mode. A bank too large for the PSRAM available is refused with a message naming both figures.
+- **GM.DLS Wavetable** — A fixed-point General MIDI **wavetable** synthesizer that plays a real GM sound bank. No external hardware. A 16 MB image has a bank built in; otherwise you supply it (`gm_bank.bin`): pack it once on a PC, copy it to the SD card, and select this mode — the bank is loaded from the card into QSPI (butter) PSRAM at every boot, and a bank picked from the Instrument set list loads live. Without butter PSRAM a 4 MB image does not offer this mode. A bank too large for the PSRAM available is refused with a message naming both figures.
 
 ### GM.DLS instrument bank
 
@@ -325,14 +316,15 @@ The GM.DLS wavetable engine and the `dls_pack` / `gus_pack` conversion tools are
 
 ### MIDI TX Pin Configuration
 
-The MIDI TX pin is configured per board in `CMakeLists.txt` via `MIDI_TX_PIN`. Default values by board:
+The MIDI TX pin is configured per board in `cmake/board-pins.cmake` via `MIDI_TX_PIN`. Default values by board:
 
 | Board | MIDI_TX_PIN |
 |-------|-------------|
 | Murmulator | 22 |
-| Waveshare PiZero | 26 |
-| Pimoroni Pico DV | 21 |
-| Olimex RP2040-PICO-PC | 22 |
+| Waveshare PiZero | 22 |
+| Pimoroni Pico DV | 20 |
+| Olimex RP2040-PICO-PC | 26 (40 with a Waveshare RP2350B-Plus-W) |
+| Adafruit Fruit Jam | 8 (header pin D8) |
 
 **Note:** On Murmulator boards, MIDI TX and real tape input share the same pin (GPIO 22). When MIDI is enabled, real tape loading is disabled. Disable MIDI in the menu to use real tape input.
 
@@ -368,7 +360,7 @@ File access (FTP/SFTP and the online archives) lives in the **F5 file browser** 
 
 In any of these, **Enter** quick-starts a file (download to RAM and run/mount) and **F5** saves it to a chosen SD folder; `..`/Backspace go up, Esc closes.
 
-Wiring is just **4 wires** (TX, RX, GND, 3V3 — TX/RX crossover; EN/RST/GPIO0/GPIO2 left unconnected). Alternatively, the ESP-01S can be connected over USB through a **CH340 / CP210x / FTDI USB-serial dongle** instead of the GPIO UART. Per-board default pins and full details: **[Network wiki page](https://github.com/drewpo28/pico-speccy/wiki/EN-Network)** ([RU](https://github.com/drewpo28/pico-speccy/wiki/Network)).
+Wiring is just **4 wires** (TX, RX, GND, 3V3 — TX/RX crossover; EN/RST/GPIO0/GPIO2 left unconnected). Alternatively, the ESP-01S can be connected over USB through a **CH340 / CP210x / FTDI USB-serial dongle** instead of the GPIO UART. The transport is Off by default: pick the pin pair or the dongle under Network → Transport. Per-board pins and full details: **[Network wiki page](https://github.com/drewpo28/pico-speccy/wiki/EN-Network)** ([RU](https://github.com/drewpo28/pico-speccy/wiki/Network)).
 
 ## How to build
 ### Windows 10+
@@ -424,7 +416,7 @@ Your filesystem tree must be look like:
 
 The debug UART console is no longer a build option: **Debug > UART console** in the
 menu turns on a TX-only 115200 8N1 log (Debug::log and every printf) on the board's
-console pin — MURM1 / PICO_PC / MURM2 / ZERO2 GP0 (UART0), PICO_DV GP20 (UART1).
+console pin — MURM1 / PICO_PC / MURM2 / ZERO2 GP0 (UART0), PICO_DV GP20 (UART1), FRUIT_JAM GP44 (UART0).
 Reboot-class. On MURM1 and PICO_PC the pin is the PS/2 clock, so the keyboard moves
 to GP16/17 (MURM1, which also disables the NESPAD) or GP10/11 (PICO_PC) while the
 console is on; on PICO_DV it takes the WAV input pin. The console yields to ZiFi
