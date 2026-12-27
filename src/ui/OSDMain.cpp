@@ -94,7 +94,7 @@ visit https://zxespectrum.speccy.org/contacto
 #include "speccy/devices/sound/dls_conv.h"
 #include "speccy/devices/zifi/ZiFi.h"
 #include "net/ZiFiAT.h"
-#if PICOSPECCY_WIFI
+#if PICOSPECCY_WIFI || PICOSPECCY_AIRLIFT
 #include "net/AtEmu.h"
 #endif
 #include "drivers/usbhost/UsbMsc.h"
@@ -7706,7 +7706,7 @@ static void buildEmulatorInfoText() {
             pos += infoAppend(buf, pos, bufsz, " ZiFi NIC       : Off\n");
         } else if (Config::zifi_transport == 1) {
             pos += infoAppend(buf, pos, bufsz, " ZiFi NIC       : On (USB-CDC)\n");
-#if PICOSPECCY_WIFI
+#if PICOSPECCY_WIFI || PICOSPECCY_AIRLIFT
         } else if (Config::zifi_transport == 2) {
             char st[40];
             AtEmu::status(st, sizeof st);

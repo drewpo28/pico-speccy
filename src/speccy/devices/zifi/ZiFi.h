@@ -105,7 +105,7 @@ public:
     // a link's ring (stale +IPD frames of a previous connection).
     static bool rxAvailable();
 
-#if PICOSPECCY_WIFI
+#if PICOSPECCY_WIFI || PICOSPECCY_AIRLIFT
     // On-chip-WiFi boards only: the NIC served by the AT emulator (src/net/AtEmu)
     // instead of an ESP on a UART. These are its ends of the two FIFOs.
     static bool     atEmu;                   // the emulator is the far end now

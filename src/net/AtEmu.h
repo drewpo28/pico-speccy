@@ -6,10 +6,10 @@
 // (#xxEF 16550 / ZIFI-API, ZX-UNO #FC3B/#FD3B) and their FIFOs are unchanged —
 // this replaces only the UART at the far end of them.
 //
-// Only built where there is a radio (PICOSPECCY_WIFI); every other board keeps
-// its image, its RAM and its ZiFi code as they were.
+// Only built where there is an on-chip radio (PICOSPECCY_WIFI or PICOSPECCY_AIRLIFT);
+// every other board keeps its image, its RAM and its ZiFi code as they were.
 
-#if PICOSPECCY_WIFI
+#if PICOSPECCY_WIFI || PICOSPECCY_AIRLIFT
 
 namespace AtEmu {
 
@@ -30,4 +30,4 @@ void status(char* out, int cap);
 
 }  // namespace AtEmu
 
-#endif  // PICOSPECCY_WIFI
+#endif  // PICOSPECCY_WIFI || PICOSPECCY_AIRLIFT

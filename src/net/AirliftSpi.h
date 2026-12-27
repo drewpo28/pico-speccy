@@ -77,6 +77,7 @@ bool    setPassphrase(const char* ssid, const char* pass);
 bool    disconnect();
 uint8_t getConnStatus();
 bool    getIpAddr(uint8_t ip[4]);
+bool    getMacAddr(uint8_t mac[6]);
 bool    getCurrentRssi(int32_t& rssi);
 
 // DNS & SNTP time (nina-fw runs background NTP; returns 0 until synced)

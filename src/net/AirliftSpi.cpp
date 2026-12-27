@@ -49,6 +49,7 @@ constexpr uint8_t CMD_SET_NET              = 0x10;
 constexpr uint8_t CMD_SET_PASSPHRASE       = 0x11;
 constexpr uint8_t CMD_GET_CONN_STATUS      = 0x20;
 constexpr uint8_t CMD_GET_IPADDR           = 0x21;
+constexpr uint8_t CMD_GET_MACADDR          = 0x22;
 constexpr uint8_t CMD_GET_CURR_RSSI        = 0x24;
 constexpr uint8_t CMD_SCAN_NETWORKS        = 0x27;
 constexpr uint8_t CMD_START_SERVER_TCP     = 0x28;
@@ -474,6 +475,18 @@ bool getIpAddr(uint8_t ip[4]) {
     };
     if (!transact(CMD_GET_IPADDR, &tx, 1, rx, 3) || rx[0].got != 4) return false;
     return (ip[0] | ip[1] | ip[2] | ip[3]) != 0;
+}
+
+bool getMacAddr(uint8_t mac[6]) {
+    if (!init()) return false;
+    const uint8_t dummy = DUMMY_DATA;
+    TxParam tx = { &dummy, 1 };
+    uint8_t raw[6] = {0};
+    RxParam rx = { raw, 6, 0 };
+    if (!transact(CMD_GET_MACADDR, &tx, 1, &rx, 1) || rx.got != 6) return false;
+    // nina-fw returns the 6 MAC bytes in reverse order (WiFiNINA / adafruit_esp32spi).
+    for (int i = 0; i < 6; i++) mac[i] = raw[5 - i];
+    return true;
 }
 
 bool getCurrentRssi(int32_t& rssi) {
