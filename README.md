@@ -47,7 +47,7 @@ module plugged into the carrier):
 | Murmulator 2.0 + Pi Pico 2 | RP2350A | `-DMURM2=ON` | `m2p2-speccy-VGA-HDMI-<ver>.uf2`, `-VGA-HDMI-HSTX-`, `-TV-SOFT-`, `-ILI9341-`, `-ST7789-` |
 | Olimex RP2040-PICO-PC + Pi Pico 2 | RP2350A | `-DPICO_PC=ON` | `PCp2-speccy-VGA-HDMI-<ver>.uf2`, `-VGA-HDMI-HSTX-16MB-` |
 | Olimex RP2350pc (chip on the board) | RP2350B | `-DPICO_PC2=ON` | `PC2p2-speccy-VGA-HDMI-HSTX-16MB-<ver>.uf2` (HDMI only, 16 MB only) |
-| Adafruit Fruit Jam (chip on the board) | RP2350B | `-DFRUIT_JAM=ON` | `FJp2-speccy-VGA-HDMI-HSTX-16MB-<ver>.uf2` (HDMI video + audio, PIO-USB hub, 16 MB only) |
+| Adafruit Fruit Jam (chip on the board) | RP2350B + ESP32-C6 | `-DFRUIT_JAM=ON` | `FJp2-speccy-VGA-HDMI-HSTX-16MB-<ver>.uf2` (HDMI video + audio, PIO-USB hub, ESP32-C6 AirLift WiFi, 16 MB only) |
 | Pimoroni Pico DV Demo Base + Pi Pico 2 / Pico Plus 2 | RP2350A / RP2350B | `-DPICO_DV=ON` | `DVp2-speccy-VGA-HDMI-<ver>.uf2` |
 | Waveshare RP2350-PiZero | RP2350B | `-DZERO2=ON` | `z0p2-speccy-VGA-HDMI-<ver>.uf2`, `-VGA-HDMI-PIOUSB-` |
 | Murmulator 1.x + Pimoroni Pico Plus 2 W | RP2350B + CYW43439 | `-DMURM_W=ON` | `m1p2w-speccy-VGA-HDMI-16MB-<ver>.uf2` |
@@ -344,7 +344,7 @@ GND          ──────────── GND (e.g. pin 6)
 
 ## Network (ZiFi / ESP-01S)
 
-On RP2350 boards, an **ESP-01S** (ESP8266) module on the UART adds networking. It runs the **stock Espressif AT firmware** — no reflashing needed. On a W module — Pimoroni Pico Plus 2 W (`*p2w` builds) or Waveshare RP2350B-Plus-W (`*p2ws` builds) — the module's own **CYW43439** radio can be used instead — pick **On-chip WiFi (CYW43)** under Network → Transport; the TCP/IP stack then runs on the RP2350, the ZiFi NIC answers the guest with an emulated ESP8266 AT command set, and no ESP module is required. Configured under the OSD **Network** menu:
+On RP2350 boards, an **ESP-01S** (ESP8266) module on the UART adds networking. It runs the **stock Espressif AT firmware** — no reflashing needed. On a W module — Pimoroni Pico Plus 2 W (`*p2w` builds) or Waveshare RP2350B-Plus-W (`*p2ws` builds) — the module's own **CYW43439** radio can be used instead — pick **On-chip WiFi (CYW43)** under Network → Transport; the TCP/IP stack then runs on the RP2350, the ZiFi NIC answers the guest with an emulated ESP8266 AT command set, and no ESP module is required. On the **Adafruit Fruit Jam** (`FJp2` and `UVp2 16 MB`), the onboard **ESP32-C6** coprocessor (stock Adafruit `nina-fw` / AirLift firmware over SPI1 — no reflashing) provides the same on-chip WiFi, SNTP, HTTPS/FTP/SFTP/catalog, FTP server and emulated ZiFi NIC under **On-chip WiFi (ESP32)** (default on `FJp2`). Configured under the OSD **Network** menu:
 
 - **ZiFi NIC** — network interface for ZX-Spectrum software (port `#EF`, 16550-UART window); works with the **MRF** terminal/drivers (<https://zxart.ee/eng/software/prikladnoe-po/mrf/tabs:releases/>).
 - **WiFi** — scan / connect / autoconnect, with the live ESP AT dialog shown in a scrollable log pane; **SNTP** time sync into the RTC (same live log).
@@ -395,7 +395,7 @@ Your filesystem tree must be look like:
 | `-DPICO_PC=ON` | Build for Olimex RP2040-PICO-PC carrier board |
 | `-DPICO_DV=ON` | Build for Pimoroni Pico DV Demo Base |
 | `-DPICO_PC2=ON` | Build for the Olimex RP2350pc (PC2p2): RP2350B, 16 MB flash and 8 MB PSRAM on the board, HDMI through HSTX only (no VGA, no PIO image), ES8311 I2S codec. 16 MB image only. |
-| `-DFRUIT_JAM=ON` | Build for the Adafruit Fruit Jam (FJp2): RP2350B, 16 MB flash and 8 MB PSRAM (GP47), HDMI video + Data Island audio via HSTX (GP12-19), microSD on SPI0 (GP34-36/39), dual USB-A host hub via PIO-USB (GP1/2, 5V en GP11). 16 MB image only (onboard TLV320DAC3100 unused). |
+| `-DFRUIT_JAM=ON` | Build for the Adafruit Fruit Jam (FJp2): RP2350B, 16 MB flash and 8 MB PSRAM (GP47), HDMI video + Data Island audio via HSTX (GP12-19), microSD on SPI0 (GP34-36/39), dual USB-A host hub via PIO-USB (GP1/2, 5V en GP11), and onboard ESP32-C6 AirLift WiFi over SPI1 (GP28/30/31, CS GP46, BUSY GP3, RST GP22). 16 MB image only (onboard TLV320DAC3100 unused). |
 | `-DZERO2=ON` | Build for Waveshare RP2350-PiZero |
 | `-DFLASH_16MB=ON` | 16 MB flash type of the board (`-16MB` in the file name): embeds the ZXM-MoonSound YRW801 ROM (the 4 MB image reads it from SD). Default OFF = the 4 MB image; the WS boards turn it on themselves (`*_W`: OFF = Raspberry Pi Pico 2 W, ON = Pimoroni Pico Plus 2 W). |
 | `-DMURM_W=ON` / `-DMURM2_W=ON` / `-DPICO_DV_W=ON` / `-DPICO_PC_W=ON` | Build for the same carrier + Pimoroni Pico Plus 2 W (m1p2w / m2p2w / DVp2w / PCp2w, on-chip CYW43439 WiFi on GP23/24/25/29, 16 MB flash, 8 MB PSRAM on GPIO47). Every carrier pin stays where it is on the plain board; the LED is on the radio and the GP29 AY clock output is dropped. With `-DFLASH_16MB=OFF` the same option builds the `-4MB` image for a Raspberry Pi Pico 2 W. |
