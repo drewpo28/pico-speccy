@@ -13,14 +13,14 @@
 // The pin is g_board.midi_tx (BoardDesc.h; 4 where the board defines no MIDI_TX_PIN,
 // the fallback this file used to carry).
 
-// Auto-select UART instance based on TX pin (funcsel 2)
-// UART0 TX: GPIO 0, 8, 16, 24, 32, 40
-// UART1 TX: GPIO 4, 12, 20, 28, 36, 44
-// Pattern: (pin / 4) % 2 → 0=UART0, 1=UART1
+// Auto-select UART instance based on TX pin (funcsel 2, or 11 on the +2 pins)
+// UART0 TX: GPIO 0, 2, 12-18, 28-34, 44, 46
+// UART1 TX: GPIO 4-10, 20-26, 36-42      (as BoardPins::uartInstanceForTx)
+// Pattern: ((pin + 4) / 8) % 2 → 0=UART0, 1=UART1
 // Note: only even GPIO can be TX; odd GPIO = RX
 // Forced inline: Midi::send/busy are RAM-resident and must not call into flash.
 static __force_inline uart_inst_t* midi_uart(void) {
-    return ((g_board.midi_tx / 4) % 2 == 0) ? uart0 : uart1;
+    return (((g_board.midi_tx + 4) / 8) % 2 == 0) ? uart0 : uart1;
 }
 #define MIDI_UART (midi_uart())
 

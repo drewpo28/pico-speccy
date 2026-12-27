@@ -458,7 +458,7 @@ static const board_desc_t s_boards[] = {
         .pcm5122_i2s_data = N, .pcm5122_i2s_bck = N, .pcm5122_i2s_lck = N,
         .pcm5122_i2c_sda = N, .pcm5122_i2c_scl = N,
         .codec_pwr = N, .amp_shdn = N, .amp_vol = N,
-        .midi_tx = 4, .load_wav = N,
+        .midi_tx = 8, .load_wav = N,
         .tft_cs = N, .tft_rst = N, .tft_led = N, .tft_dc = N, .tft_data = N, .tft_clk = N,
         .id = BOARD_ID_FRUIT_JAM, .flags = 0,
     },

@@ -1499,6 +1499,7 @@ void Config::loadWifiConfig() {
 }
 
 bool Config::audioDriverOnBoard(uint8_t drv) {
+    if (BOARD_IS(FRUIT_JAM)) return drv == 0 || drv == 4;      // HDMI only: no I2S pins (255), nothing on the PWM ones
     if (drv == 3) return BOARD_IS(MURM1) || BOARD_IS(MURM2);   // AY behind the 595: Murmulator carriers
     if (drv == 5) return BOARD_IS(ZERO2);            // the PCM5122 DAC board
     return true;

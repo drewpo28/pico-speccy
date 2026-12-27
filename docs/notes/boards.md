@@ -315,6 +315,10 @@ soft-knee gain on every board, MIDI soft-sat in the player, yrw801.rom out of gi
 - **Audio > Driver lists only what the board has (2026-12-26; list hw-confirmed on Pico DV, UVp2; other boards NOT hw-tested):** `Config::audioDriverOnBoard`
   shows `PCM5122` on ZERO2 only and `AY 595` on MURM1 / MURM2 only (owner; on PICO_PC2 it drove GPIO 255);
   a stored value the board has not becomes Auto.
+- **Fruit Jam (FJp2, PR #8, merged 2026-12-27; picture, HDMI audio, USB hub, SD, PSRAM hw-confirmed by the PR author on 1.1.7 / 1.1.8, before the two items below):**
+  - Audio > Driver offers Auto / HDMI only: the I2S pins are 255 and the PWM ones (GP42/43) go nowhere. NOT hw-tested.
+  - MIDI OUT is GP8 (UART1 TX, header D8); the GP4 fallback is button 2. `Midi.cpp` took the UART
+    from `(pin / 4) % 2`, wrong for GP8, GP26 (PICO_PC) and GP40 (WS): now `((pin + 4) / 8) % 2`. NOT hw-tested.
 - **I2S divider follows clk_sys (2026-12-26, NOT hw-tested):** `i2s_init` had clkdiv 63 fixed,
   right at 252 MHz only: at 378 / 504 the bit clock ran 1.5x / 2x too fast. Now 63.0 / 94.5 / 126.0.
 - **The ES8311 is mono (2026-12-26, from a user's video):** it plays one I2S side, so with AY

@@ -289,6 +289,9 @@ ELSEIF(FRUIT_JAM)
         PWM_PIN1=43
         BEEPER_PIN=42
 
+        # MIDI OUT: UART1 TX on the free header pin D8 (the GP4 fallback is button 2 here).
+        MIDI_TX_PIN=8
+
         # microSD slot on hardware SPI0 (default SDCARD_SPI_BUS=spi0).
         SDCARD_PIN_SPI0_SCK=34
         SDCARD_PIN_SPI0_MOSI=35
