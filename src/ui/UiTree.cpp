@@ -1140,6 +1140,8 @@ static const Node kLynx[] = {
     // Pixels as wide as on a PAL CRT (1.25 x the line height): the line 5:4 in half pixels,
     // the 48K / 96K then use the 128K's pair mode (Lynx::render48w / render128w).
     NM_BOOL (TXT_MACH_LYNX_CRT, SET_LYNX_CRT,      nullptr),
+    // LOAD and SAVE heard in the speaker (silent on the real machine, and with fast load).
+    NM_BOOL (TXT_MACH_LYNX_TAPESND, SET_LYNX_TAPESND, nullptr),
 };
 #endif
 
@@ -1351,9 +1353,6 @@ static const Node kTape[] = {
     NM_BOOL  (TXT_TAPE_RG,        SET_TAPE_RG,      nullptr),
     NM_BOOL  (TXT_TAPE_AUTOSTART, SET_TAPE_ASTART,  nullptr),
     NM_RADIO (TXT_TAPE_WEAR,      SET_TAPE_WEAR,    opt_tape_wear, nullptr),
-#if LYNX_ROM
-    NM_BOOL  (TXT_TAPE_LYNXSND,   SET_LYNX_TAPESND, p_lynxOn),
-#endif
 };
 
 // Hot keys level verbs.

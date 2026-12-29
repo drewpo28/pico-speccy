@@ -439,7 +439,7 @@ Status, references and the open assumptions: `docs/lynx-plan.md`; hardware: head
   gets the DAC. Do NOT gate the speaker by port 80 d0, though the ROM sets it for BEEP and the schematic shows a mute
   (IC2 pins 11-12, D2, IC1): Lynx Invaders, Pengo and Centipede play with d0 = 0 (host-counted 2026-12-23: 1552,
   12073, 1363 DAC writes), Jynx dropped the same test. The motor gate in `audioTo` stays. NOT hw-tested on a real Lynx.
-  Devices > Tape > Tape sound (`lxTapeSnd`, default off, 2026-12-23) mixes the tape (1/8 of the range, taken at the
+  Machine > Camputers Lynx > Options > Tape sound (`lxTapeSnd`, default off, 2026-12-23; in Devices > Tape until 2026-12-29) mixes the tape (1/8 of the range, taken at the
   guest's own reads of the ear) and SAVE's DAC (1/4) in; silent with fast load. hw-run 2026-12-25 on UVp2w
   (48K, Oh Mummy, the frame's audio buffer read by the probe: ~1 kHz leader, option off = 0); hw-confirmed by ear 2026-12-25 (owner).
 - SAVE bits: a 1 is 2 zeros long on the 48K / 96K, 3 on the 128K.

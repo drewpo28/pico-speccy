@@ -163,7 +163,6 @@
 #define TXT_TAPE_RG         "R.G. ROM timings"
 #define TXT_TAPE_AUTOSTART  "Auto-start"
 #define TXT_TAPE_WEAR       "Tape wear (for fun)"
-#define TXT_TAPE_LYNXSND    "Tape sound"
 
 // ── Joystick / Additional preferences ──────────────────────────────────────────
 #define TXT_JOY_CURSOR_AS   "Keyboard joystick"
@@ -324,6 +323,7 @@
 #define TXT_MACH_OPTS        "Options"
 #define TXT_MACH_LYNX_CAS   "CAS dashes (48K/96K)"
 #define TXT_MACH_LYNX_CRT   "CRT aspect"
+#define TXT_MACH_LYNX_TAPESND "Tape sound"
 #define TXT_MACH_EVO_OPTS    "BaseConf options"
 #define TXT_MACH_EVO_RASTER  "Raster"
 #define TXT_MACH_TSCONF_CLK  "CPU cap"
