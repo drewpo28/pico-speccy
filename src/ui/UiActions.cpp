@@ -2959,7 +2959,7 @@ static uint8_t btTapeInfo(int32_t tag, int line, char* label, char* value) {
         snprintf(b, sizeof(b), "SBC %d.%d kHz", ti.fs / 1000, (ti.fs % 1000) / 100);
         if (field("Codec", b)) return DYN_INFO_FIELD;
         snprintf(b, sizeof(b), "%u..%u", (unsigned)ti.bpMin, (unsigned)ti.bpMax);
-        if (field("Bitpool", b)) return DYN_INFO_FIELD;
+        if (ti.bpMax && field("Bitpool", b)) return DYN_INFO_FIELD;   // 0 = not known (the PC build)
         if (BtHost::tapeState() == BtHost::T_STREAMING) {
             snprintf(b, sizeof(b), "%u%%", (unsigned)ti.peakPct);
             if (field("Level", b)) return DYN_INFO_FIELD;

@@ -26,6 +26,25 @@ from such a restart as it was (maximised, full screen, or its place and size): t
 goes to the new process in `PICOSPECCY_WINDOW="<state> x y w h"` (state bit 0 = maximised,
 bit 1 = full screen), set in `host_restart()`.
 
+Settings > Bluetooth is the PC's own Bluetooth on Linux (`host_bt.cpp` over BlueZ on the
+system D-Bus; built in when libdbus-1-dev is there, the same library rtkit uses). Audio out
+and Input list the devices paired with the PC (headsets / keyboards, mice, pads); Enter
+connects or disconnects one, F8 removes it from the PC (its pairing with the desktop goes
+too), "Add new..." searches, pairs and connects. Pairing is answered by the emulator's
+own agent: it accepts, gives PIN 0000 to a device that asks for one, and shows in the log
+the code a keyboard wants typed. The devices stay the desktop's: a
+connected headset plays through the audio server, a keyboard / mouse / pad comes in
+through SDL, so Audio > Driver shows Bluetooth whenever an audio device is connected to
+the PC. Tape in works too: "Pair new..." makes the
+PC visible under its own Bluetooth name while the page is open, the phone pairs with it
+and plays; the emulator records the phone's PipeWire node (`pw-record --target
+bluez_input.<MAC>.<n>` on a pipe; needs pipewire-bin) and loads from it in real time. The audio server plays the
+phone in the speakers as well. stderr says which source is recorded (`host: BT tape:`).
+A playing phone is a
+PipeWire stream node, not a source: SDL's capture list does not have it. Confirmed
+2026-12-29 (owner: an Android phone, Ubuntu, PipeWire 1.6.2, a tape loaded). On Windows, and without
+libdbus, the pages are empty.
+
 The window has its own File menu: **SD Card Folder...** picks the folder (the choice
 is kept in `~/.config/pico-speccy-host/sd-folder.txt`, `%APPDATA%\pico-speccy-host\`
 on Windows, and applied by restarting; `--root` still wins), **Settings** = F1,

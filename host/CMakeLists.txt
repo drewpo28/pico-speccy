@@ -219,6 +219,10 @@ else()
         target_include_directories(pico-speccy PRIVATE ${DBUS_INCLUDE_DIRS})
         target_link_libraries(pico-speccy PRIVATE ${DBUS_LIBRARIES})
         set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/host_rt.cpp PROPERTIES COMPILE_DEFINITIONS HOST_RTKIT=1)
+        # The Bluetooth menu over the PC's BlueZ (host_bt.cpp).
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/host_bt.cpp PROPERTIES COMPILE_DEFINITIONS HOST_BLUEZ=1)
+        endif()
     endif()
     target_link_options(pico-speccy PRIVATE -no-pie
         -Wl,-Ttext-segment=0x10000000 -Wl,-Tdata=0x20000000)
