@@ -65,14 +65,22 @@ file(GLOB_RECURSE EXT_SRC CONFIGURE_DEPENDS
     ${ROOT}/external/tjpgd/*.c
     ${ROOT}/external/picomp3lib/*.c)
 file(GLOB XMP_SRC CONFIGURE_DEPENDS ${ROOT}/external/libxmp/*.c ${ROOT}/external/libxmp/loaders/*.c)
+if(WIN32)
+    # libxmp's own snprintf (win32.c) is not vendored: use mingw's.
+    set(XMP_WIN_FLAGS "-D__USE_MINGW_ANSI_STDIO=1")
+endif()
 set_source_files_properties(${XMP_SRC} PROPERTIES COMPILE_FLAGS
-    "-DLIBXMP_CORE_PLAYER -DLIBXMP_STATIC -I${ROOT}/external/libxmp -include ${ROOT}/src/player/pp_xmp_alloc.h")
+    "-DLIBXMP_CORE_PLAYER -DLIBXMP_STATIC -I${ROOT}/external/libxmp -include ${ROOT}/src/player/pp_xmp_alloc.h ${XMP_WIN_FLAGS}")
 # mbedTLS for HTTPS (TlsSock) and SSH: the Pico SDK's vendored copy with the
 # firmware's own config, so the host network client is the board's. Without it the
 # client (catalog over HTTPS, FTP, SSH) is left out and only the guest NIC works.
 set(PICO_SDK_PATH "$ENV{PICO_SDK_PATH}" CACHE PATH "Pico SDK (for its mbedTLS)")
 if(NOT PICO_SDK_PATH)
     file(GLOB _sdks "$ENV{HOME}/.pico-sdk/sdk/*")
+    if(NOT _sdks AND DEFINED ENV{USERPROFILE})   # cmd.exe has no HOME
+        file(TO_CMAKE_PATH "$ENV{USERPROFILE}" _profile)
+        file(GLOB _sdks "${_profile}/.pico-sdk/sdk/*")
+    endif()
     if(_sdks)
         list(SORT _sdks)
         list(REVERSE _sdks)

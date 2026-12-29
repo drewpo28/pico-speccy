@@ -43,6 +43,17 @@ Ubuntu (GNOME 50, Wayland session) 2026-11-14, without the gsettings rule.
 
 ### Windows
 
+On Windows itself: `build_all.bat HOST` -> `build-all\host\pico-speccy.exe`, log in
+`build-all\logs\HOST.log`. It needs cmake and ninja (the Pico SDK copies in `.pico-sdk` do) and two
+archives unpacked under `%USERPROFILE%\.pico-speccy-tools`:
+
+- `mingw\mingw64`: winlibs x86_64 **posix** seh UCRT (built with GCC 16.2.0, mingw-w64 14.0.0 r3);
+- `sdl2\SDL2-x.y.z`: `SDL2-devel-x.y.z-mingw.zip` (built with 2.32.10).
+
+`MINGW_BIN` / `SDL2_DIR` point it elsewhere. Built 2026-12-29, NOT run-tested: on that PC a Defender
+ASR rule (01443614-CD74-433A-B99E-2ECDC07BFC25, event 1121, "Permission denied" at start) blocks every
+freshly built .exe; that takes an exclusion from the administrator.
+
 Cross-built from Linux with mingw-w64 (posix threads) and the SDL2 mingw development
 package (`SDL2-devel-2.x-mingw.tar.gz` from libsdl-org/SDL releases):
 

@@ -1,6 +1,15 @@
 @echo off
 setlocal enabledelayedexpansion
 
+:: Background jobs re-enter this file as `build_all.bat :worker TARGET DISPLAY`; the
+:: rest of the settings come from the parent through the environment.
+if "%~1"==":worker" (
+    call :worker %2 %3
+    exit /b
+)
+
+:: `shift` below moves %0 too, so remember the script path now.
+set "SELF=%~f0"
 set "SCRIPT_DIR=%~dp0"
 set "SCRIPT_DIR=%SCRIPT_DIR:~0,-1%"
 
@@ -94,6 +103,33 @@ if "%POSARGS%"=="" (
     set "TARGETS=%POSARGS%"
 )
 
+:: HOST is not a board: it is the SDL2 PC build (host/README.md) in build-all\host,
+:: built before the firmware pairs and never part of "all". Unknown names are an error.
+set "BUILD_HOST=0"
+set "FW_TARGETS="
+for %%T in (%TARGETS%) do (
+    set "KNOWN=0"
+    if /i "%%T"=="HOST" (
+        set "BUILD_HOST=1"
+        set "KNOWN=1"
+    )
+    for %%K in (%ALL_TARGETS% UNIVERSAL UNIVERSAL_W) do if "%%T"=="%%K" (
+        set "FW_TARGETS=!FW_TARGETS! %%T"
+        set "KNOWN=1"
+    )
+    if "!KNOWN!"=="0" (
+        echo Error: unknown target %%T ^(known: %ALL_TARGETS% UNIVERSAL UNIVERSAL_W HOST^)
+        exit /b 1
+    )
+)
+set "TARGETS=%FW_TARGETS%"
+
+if "%BUILD_HOST%"=="1" (
+    call :build_host
+    if errorlevel 1 exit /b 1
+    if not defined TARGETS exit /b 0
+)
+
 :: Build PAIRS list as "TARGET:DISPLAY TARGET:DISPLAY ..."
 set "PAIRS="
 for %%T in (%TARGETS%) do (
@@ -136,7 +172,7 @@ mkdir "%STATE_DIR%"
 if "%CLEAN%"=="1" (
     for %%P in (%PAIRS%) do (
         for /f "tokens=1,2 delims=:" %%A in ("%%P") do (
-            if "%%B"=="VGA_HDMI" ( set "BD=%SCRIPT_DIR%\build-%%A" ) else ( set "BD=%SCRIPT_DIR%\build-%%A-%%B" )
+            if "%%B"=="VGA_HDMI" ( set "BD=%BUILD_ROOT%\%%A" ) else ( set "BD=%BUILD_ROOT%\%%A-%%B" )
             if exist "!BD!" (
                 echo Cleaning !BD! ...
                 rmdir /s /q "!BD!"
@@ -146,24 +182,20 @@ if "%CLEAN%"=="1" (
     echo.
 )
 
+:: Comments inside ( ) blocks must be rem: a :: line there breaks the parser.
 :: Launch pairs with bounded concurrency.
-:: Each background worker is `cmd /c "call %0 :worker TARGET DISPLAY"`.
+:: Each background worker is `build_all.bat :worker TARGET DISPLAY` in a cmd of its own.
 :: We track running count via marker files in %STATE_DIR%.
 set "START_TIME=%TIME%"
 
 for %%P in (%PAIRS%) do (
     for /f "tokens=1,2 delims=:" %%A in ("%%P") do (
-        :wait_slot
-        call :count_running RUNNING
-        if !RUNNING! geq %MAX_PARALLEL% (
-            :: Sleep 1 sec without PowerShell dependency
-            ping -n 2 127.0.0.1 >nul
-            goto wait_slot
-        )
+        call :wait_slot
         echo Starting %%A:%%B ...
-        :: Unique marker per job: %%A-%%B.running
+        rem Unique marker per job: %%A-%%B.running
         type nul > "%STATE_DIR%\%%A-%%B.running"
-        start "" /b cmd /c "call "%~f0" :worker %%A %%B > "%LOG_DIR%\%%A-%%B.log" 2>&1"
+        rem A worker that died before its own marker counts as failed, not as running.
+        start "" /b cmd /c "cmd /c ""%SELF%" :worker %%A %%B" > "%LOG_DIR%\%%A-%%B.log" 2>&1 & if exist "%STATE_DIR%\%%A-%%B.running" ren "%STATE_DIR%\%%A-%%B.running" "%%A-%%B.fail""
     )
 )
 
@@ -192,26 +224,26 @@ for %%F in ("%STATE_DIR%\*.fail") do (
 )
 
 if defined SUCCEEDED (
-    :: Start from a clean firmware dir so it only holds this run's current-version
-    :: uf2s (no stale files from earlier PORT_VERSION/clock builds).
+    rem Start from a clean firmware dir so it only holds this run's current-version
+    rem uf2s (no stale files from earlier PORT_VERSION/clock builds).
     del /q "%OUTPUT_DIR%\*.uf2" 2>nul
     echo Succeeded:!SUCCEEDED!
     for %%E in (!SUCCEEDED!) do (
         set "ENTRY=%%E"
-        :: %%E is "TARGET-DISPLAY"; reconstruct build dir
+        rem %%E is "TARGET-DISPLAY"; reconstruct build dir
         for /f "tokens=1,* delims=-" %%A in ("%%E") do (
             set "T=%%A"
             set "D=%%B"
         )
-        :: Handle TARGET names containing '-' (e.g. MURM_P1-VGA_HDMI has none, but robustness)
+        rem Handle TARGET names containing '-' (e.g. MURM_P1-VGA_HDMI has none, but robustness)
         if "!D!"=="VGA_HDMI" (
-            set "BD=%SCRIPT_DIR%\build-!T!"
+            set "BD=%BUILD_ROOT%\!T!"
         ) else (
-            set "BD=%SCRIPT_DIR%\build-!T!-!D!"
+            set "BD=%BUILD_ROOT%\!T!-!D!"
         )
-        :: Copy only the uf2 from THIS run's CMake config (BUILD_NAME embeds the
-        :: current PORT_VERSION), not every stale *.uf2 left in the bin dir from
-        :: earlier builds with different versions/clocks.
+        rem Copy only the uf2 from THIS run's CMake config (BUILD_NAME embeds the
+        rem current PORT_VERSION), not every stale *.uf2 left in the bin dir from
+        rem earlier builds with different versions/clocks.
         set "BUILD_NAME="
         for /f "tokens=3" %%N in ('findstr /c:"-- BUILD_NAME:" "%LOG_DIR%\!T!-!D!.log" 2^>nul') do set "BUILD_NAME=%%N"
         if not defined BUILD_NAME (
@@ -252,6 +284,51 @@ goto :eof
 :: Helpers
 :::::::::::::::::::::::::::::::::::::::::::::::::::::
 
+:: A goto inside the launch loop would end the loop, hence a subroutine.
+:wait_slot
+call :count_running RUNNING
+if !RUNNING! geq %MAX_PARALLEL% (
+    ping -n 2 127.0.0.1 >nul
+    goto wait_slot
+)
+goto :eof
+
+:: SDL2 PC build. MINGW_BIN / SDL2_DIR override the search in
+:: %USERPROFILE%\.pico-speccy-tools (host/README.md, Windows).
+:build_host
+setlocal enabledelayedexpansion
+set "TOOLS=%USERPROFILE%\.pico-speccy-tools"
+set "HOST_DIR=%SCRIPT_DIR%\build-all\host"
+set "HOST_LOG=%SCRIPT_DIR%\build-all\logs\HOST.log"
+if not defined MINGW_BIN if exist "%TOOLS%\mingw\mingw64\bin\g++.exe" set "MINGW_BIN=%TOOLS%\mingw\mingw64\bin"
+if defined MINGW_BIN set "PATH=!MINGW_BIN!;!PATH!"
+where g++ >nul 2>&1
+if !errorlevel! neq 0 (
+    echo Error: HOST needs mingw-w64 g++ ^(MINGW_BIN or PATH, see host\README.md^)
+    exit /b 1
+)
+if not defined SDL2_DIR for /f "delims=" %%D in ('dir /b /ad /on "%TOOLS%\sdl2" 2^>nul') do (
+    if exist "%TOOLS%\sdl2\%%D\x86_64-w64-mingw32\lib\cmake\SDL2" set "SDL2_DIR=%TOOLS%\sdl2\%%D\x86_64-w64-mingw32\lib\cmake\SDL2"
+)
+if not defined SDL2_DIR (
+    echo Error: HOST needs the SDL2 mingw development package ^(SDL2_DIR, see host\README.md^)
+    exit /b 1
+)
+if "%CLEAN%"=="1" if exist "%HOST_DIR%" rmdir /s /q "%HOST_DIR%"
+if not exist "%SCRIPT_DIR%\build-all\logs" mkdir "%SCRIPT_DIR%\build-all\logs"
+set "H_ARGS=-S "%SCRIPT_DIR%\host" -B "%HOST_DIR%" -G "%CMAKE_GENERATOR%" -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ "-DSDL2_DIR=!SDL2_DIR:\=/!""
+if defined CMAKE_MAKE_PROGRAM set "H_ARGS=!H_ARGS! "-DCMAKE_MAKE_PROGRAM=!CMAKE_MAKE_PROGRAM:\=/!""
+echo === pico-speccy host (PC) build -^> build-all\host ===
+cmake !H_ARGS! >"%HOST_LOG%" 2>&1
+if !errorlevel! equ 0 cmake --build "%HOST_DIR%" --parallel %NUMBER_OF_PROCESSORS% >>"%HOST_LOG%" 2>&1
+if !errorlevel! neq 0 (
+    echo [FAIL] HOST    see %HOST_LOG%
+    findstr /i /c:"error" /c:"undefined reference" "%HOST_LOG%"
+    exit /b 1
+)
+echo [OK]   HOST -^> build-all\host\pico-speccy.exe
+exit /b 0
+
 :count_running
 set /a _CNT=0
 for %%F in ("%STATE_DIR%\*.running") do set /a _CNT+=1
@@ -263,6 +340,7 @@ echo Usage: %~nx0 [--clean] [-j JOBS_PER_BUILD] [-p MAX_PARALLEL] [TARGETS...]
 echo.
 echo Env vars: BUILD_TYPE, MAX_PARALLEL, JOBS_PER_BUILD, CMAKE_GENERATOR
 echo Targets:  MURM MURM2 PICO_PC PICO_DV ZERO2 PICO_PC2 FRUIT_JAM MURM_W MURM2_W PICO_DV_W PICO_PC_W MURM_WS MURM2_WS PICO_DV_WS PICO_PC_WS (default: all)
+echo           HOST = the SDL2 PC build in build-all\host ^(not part of "all"^)
 echo           UNIVERSAL = one image for MURM/MURM2/PICO_PC/PICO_DV/ZERO2 (not part of "all")
 exit /b 0
 
@@ -301,7 +379,7 @@ if exist "%W_BUILD_DIR%\CMakeCache.txt" (
     set "W_EXPECTED=rp2350-arm-s"
     for /f "tokens=2 delims==" %%G in ('findstr /b "PICO_PLATFORM:" "%W_BUILD_DIR%\CMakeCache.txt" 2^>nul') do (
         if not "%%G"=="!W_EXPECTED!" (
-            echo   Platform changed (%%G -^> !W_EXPECTED!), cleaning cache...
+            echo   Platform changed ^(%%G -^> !W_EXPECTED!^), cleaning cache...
             set "W_NEED_CLEAN=1"
         )
     )

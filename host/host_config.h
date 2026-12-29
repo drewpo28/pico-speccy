@@ -118,6 +118,8 @@ struct mallinfo {
 };
 struct mallinfo mallinfo(void);
 void* sbrk(ptrdiff_t inc);
+// Not in the Windows CRT (host_posix_win.cpp).
+int unsetenv(const char* name);
 #ifdef __cplusplus
 }
 #endif

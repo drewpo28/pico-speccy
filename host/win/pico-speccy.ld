@@ -195,6 +195,8 @@ SECTIONS
   PROVIDE (end = .);
   PROVIDE ( _end = .);
    __end__ = .;
+  /* A mingw that links its own default manifest (winlibs, MSYS2) clashes with ours. */
+  /DISCARD/ : { *default-manifest.o(.rsrc .rsrc$*) }
   .rsrc BLOCK(__section_alignment__) : SUBALIGN(4)
   {
     KEEP (*(.rsrc))
