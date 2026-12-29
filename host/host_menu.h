@@ -33,3 +33,4 @@ bool host_menu_take_folder(std::string& out);
 void host_kbdgrab_init(SDL_Window* win);
 void host_kbdgrab_set(SDL_Window* win, bool on);
 bool host_kbdgrab_on();
+bool host_under_wine();   // NumLock events are Wine's own there, not the user's

@@ -129,6 +129,10 @@ void host_menu_init(SDL_Window* win) {
     s_bar = CreateMenu();
     AppendMenuW(s_bar, MF_POPUP, (UINT_PTR)file, L"File");
     SDL_EventState(SDL_SYSWMEVENT, SDL_ENABLE);
+    // A window that starts full screen has no bar; a maximised one keeps its frame.
+    const Uint32 f = SDL_GetWindowFlags(win);
+    if (f & SDL_WINDOW_FULLSCREEN_DESKTOP) return;
+    if (f & SDL_WINDOW_MAXIMIZED) { if (HWND h = hwndOf(win)) SetMenu(h, s_bar); return; }
     setBar(win, s_bar);
 }
 

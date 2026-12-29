@@ -201,6 +201,12 @@ void pcm_setup(int hz) {
     } else SDL_Log("audio: %s", SDL_GetError());
 }
 void pcm_cleanup(void) {}
+// The reboot inside the process (host_reboot.cpp): the callback thread must be gone
+// before the emulator's memory goes back to its start.
+void host_audio_close(void) {
+    if (s_dev) SDL_CloseAudioDevice(s_dev);
+    s_dev = 0;
+}
 void init_sound() { pcm_setup(31250); }
 
 esp_err_t pwm_audio_set_volume(int8_t volume) {

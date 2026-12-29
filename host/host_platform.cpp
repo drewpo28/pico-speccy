@@ -34,11 +34,13 @@ void busy_wait_us(uint64_t us) {
     const uint64_t e = time_us_64() + us;
     while (time_us_64() < e) {}
 }
+void host_park_point(void);   // host_reboot.cpp: an emulator thread stops here when a reboot is on
 void sleep_us(uint64_t us) {
+    host_park_point();
     if (us >= 2000) std::this_thread::sleep_for(std::chrono::microseconds(us));
     else busy_wait_us(us);
 }
-void sleep_ms(uint32_t ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
+void sleep_ms(uint32_t ms) { host_park_point(); std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
 
 // ---- cores -----------------------------------------------------------------------------
 __thread uint32_t host_cpuid = 0;
@@ -117,18 +119,39 @@ uint32_t clock_get_hz(enum clock_index i) {
 }
 bool set_sys_clock_khz(uint32_t khz, bool) { s_sys_hz = khz * 1000u; return true; }
 
-// ---- watchdog: a reboot restarts the process -------------------------------------------
+// ---- watchdog: a reboot restarts the emulator ------------------------------------------
+// Inside the process when host_reboot.cpp took its copy of the memory (the window
+// stays); else the process restarts itself.
 extern char** host_argv;
 void host_sd_flush(void);   // host_disk.cpp
 void host_fatfs_flush_all(void);   // host_fatfs.cpp
+void host_window_keep(void);   // host_main.cpp
+int host_reboot_marked(void);   // host_reboot.cpp
+void host_park(void);
+extern volatile int host_reboot_req;
+#ifdef _WIN32
+extern volatile int host_blank;   // host_main.cpp: the main loop shows black and nothing else
+void host_wait_child_window(intptr_t process);   // host_kbdgrab.cpp
+#endif
 static void host_restart(void) {
     host_fatfs_flush_all();   // buffered writes of files the firmware left open
     host_sd_flush();
-    fprintf(stderr, "host: firmware reboot -> restarting the process\n");
+    host_window_keep();
     fflush(stdout);
+    if (host_reboot_marked()) {
+        fprintf(stderr, "host: firmware reboot -> restarting the emulator in place\n");
+        host_reboot_req = 1;
+        host_park();   // never returns on an emulator thread; the main thread goes back to its loop
+        return;
+    }
+    fprintf(stderr, "host: firmware reboot -> restarting the process\n");
     fflush(stderr);
 #ifdef _WIN32
-    _execv(host_exe_path(), host_argv);   // the CRT starts the new process and exits this one
+    // The window stays up, black, until the new process has its own: without that
+    // the desktop shows through for the time of the restart.
+    host_blank = 1;
+    const intptr_t child = _spawnv(_P_NOWAIT, host_exe_path(), host_argv);
+    if (child != -1) host_wait_child_window(child);
 #else
     execv("/proc/self/exe", host_argv);
 #endif
@@ -139,7 +162,7 @@ void watchdog_enable(uint32_t, bool) { host_restart(); }
 // The warm restart (app/WarmBoot.h): the process restart is the only reboot here.
 extern "C" bool board_warm_boot(void) { return false; }
 extern "C" bool board_soft_boot(void) { return watchdog_caused_reboot(); }
-extern "C" void board_warm_restart(void) { host_restart(); __builtin_unreachable(); }
+extern "C" void board_warm_restart(void) { host_restart(); for (;;) std::this_thread::sleep_for(std::chrono::seconds(1)); }
 
 // ---- flash: writes go straight to the addresses (they sit in writable memory) ----------
 static void flash_unprotect(uint8_t* p, size_t n) {

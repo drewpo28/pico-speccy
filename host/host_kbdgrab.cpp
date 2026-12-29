@@ -44,3 +44,33 @@ void host_kbdgrab_set(SDL_Window* win, bool on) {
     SDL_SetWindowKeyboardGrab(win, on ? SDL_TRUE : SDL_FALSE);
     SDL_SetWindowTitle(win, on ? "pico-speccy  [keyboard grabbed, Ctrl+Alt+G releases]" : "pico-speccy");
 }
+
+// Wine keeps its NumLock in step with the X server by sending a made-up NumLock
+// press before another key (winex11 update_lock_state), and the firmware takes
+// NumLock as the Max speed key. Seen 2026-12-29: a NumLock down/up nobody pressed.
+#ifdef _WIN32
+#include <windows.h>
+bool host_under_wine() {
+    static const bool wine = GetProcAddress(GetModuleHandleA("ntdll.dll"), "wine_get_version") != nullptr;
+    return wine;
+}
+// A restart (host_platform.cpp): returns when the new process shows a window, or
+// after 5 s.
+static BOOL CALLBACK childWindow(HWND h, LPARAM p) {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(h, &pid);
+    if (pid != ((DWORD*)p)[0] || !IsWindowVisible(h)) return TRUE;
+    ((DWORD*)p)[1] = 1;
+    return FALSE;
+}
+extern "C" void host_wait_child_window(intptr_t process) {
+    DWORD st[2] = { GetProcessId((HANDLE)process), 0 };
+    for (int i = 0; i < 250 && !st[1]; i++) {
+        if (WaitForSingleObject((HANDLE)process, 20) != WAIT_TIMEOUT) return;   // it died
+        EnumWindows(childWindow, (LPARAM)st);
+    }
+    Sleep(150);   // its first (black) frame
+}
+#else
+bool host_under_wine() { return false; }
+#endif

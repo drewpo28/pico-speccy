@@ -109,7 +109,7 @@ typedef unsigned int uint;
 // The PSRAM window is one mapping here (an image section, host/win/pico-speccy.ld):
 // its "uncached alias" is the same address.
 #define PSRAM_NC_OFFSET 0u
-// <malloc.h> mallinfo() and sbrk(), answered by host_winheap.c's dlmalloc.
+// <malloc.h> mallinfo() and sbrk(), answered by host_heap.c's dlmalloc.
 #ifdef __cplusplus
 extern "C" {
 #endif

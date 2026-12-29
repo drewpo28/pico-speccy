@@ -40,10 +40,10 @@ extern "C" void* __real_malloc(size_t n) { return malloc(n); }
 extern "C" void __real_free(void* p) { free(p); }
 
 // ---- src/main.cpp ----------------------------------------------------------------------
-// The 8 MB QSPI ("butter") PSRAM of a Pico DV board, at the RP2350's own addresses:
+// The QSPI ("butter") PSRAM, 16 MB as on a Pico Plus 2 (a PC has the memory), at the RP2350's own addresses:
 // cached window 0x11000000 and its uncached alias +0x04000000 (MemESP::butter_nc,
 // the Gigascreen scanline window). Both map the same memory.
-static constexpr size_t HOST_BUTTER = 8u << 20;
+static constexpr size_t HOST_BUTTER = 16u << 20;
 uint8_t* PSRAM_DATA = (uint8_t*)0x11000000;
 __attribute__((constructor)) static void host_butter_map() {
 #ifdef _WIN32
@@ -63,6 +63,8 @@ __attribute__((constructor)) static void host_butter_map() {
     }
 #endif
 }
+// The reboot inside the process: a restarted process found the PSRAM empty.
+void host_butter_clear() { memset((void*)0x11000000, 0, HOST_BUTTER); }
 uint16_t control_bits = 0;
 uint8_t flash_qe = 0;
 uint8_t flash_qe_diag[6];

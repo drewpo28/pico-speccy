@@ -20,8 +20,23 @@ lookup is case-insensitive, like FAT. Each open file keeps a 64 KB buffer
 cost no syscall each (they did: 1-3 MB/s under proot on Android), and what the
 emulator wrote reaches the host file at f_sync / f_close, not at every f_write.
 
-F1 opens the menu, F5 the file browser, F12 "reboots" (restarts the process) —
-the same keys as on the board. The firmware log goes to stderr.
+F1 opens the menu, F5 the file browser, F12 reboots — the same keys as on the
+board. The firmware log goes to stderr.
+
+A firmware reboot (F12, a new SD folder, a settings reboot) runs inside the process:
+the window, its size and the sound connection stay, the picture is black for the
+moment the emulator starts over (`host_reboot.cpp`: the emulator's threads stop, its
+files and sockets are closed, `.data` / `.bss` / the program's own heap go back to
+the copy taken before the first start). For that the program allocates from its own
+heap (`host_heap.c`, dlmalloc at a fixed address; libstdc++ is linked in), apart
+from the libraries'. `PICOSPECCY_REBOOT_EXEC=1` restarts the process instead, as
+before. Linux and Windows (under Wine) run 2026-12-29: reboot loops of 9-11 rounds,
+memory, threads and descriptors steady (measured on Linux); the SD folder switch run
+through `PICOSPECCY_SD_SWITCH=frame:dir` (the pick without its dialog) on both.
+
+The window is kept between runs: position, size, maximised / full screen go to
+`window.txt` beside `sd-folder.txt` (delete it for the default 1280x960).
+`PICOSPECCY_KEYTRACE=1` logs every SDL key event. The PSRAM is 16 MB.
 
 The window has its own File menu: **SD Card Folder...** picks the folder (the choice
 is kept in `~/.config/pico-speccy-host/sd-folder.txt`, `%APPDATA%\pico-speccy-host\`
@@ -71,8 +86,8 @@ manifest). The folder is `%USERPROFILE%\pico-speccy`. What differs from Linux:
   (the write-back relies on POSIX semantics of open files; it is next).
 - Memory layout, which the emulator relies on (ROM below 0x11000000, RAM above):
   `win/pico-speccy.ld` places code and `.rdata` at 0x10000000 and `.data`/`.bss` at
-  0x20000000 with one gap section between them that holds the 8 MB PSRAM window at
-  0x11000000; `host_winheap.c` puts every `malloc`/`new` into a region at
+  0x20000000 with one gap section between them that holds the 16 MB PSRAM window at
+  0x11000000; `host_heap.c` puts every `malloc`/`new` into a region at
   0x30000000 (dlmalloc, `external/dlmalloc`), since the Windows heap lives low.
 - Sockets go through `host_sock.cpp` (Winsock there), file I/O through
   `host_posix.h` / `host_posix_win.cpp`.
