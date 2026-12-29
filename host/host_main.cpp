@@ -80,6 +80,52 @@ static std::mutex s_kmx;
 static std::vector<hid_keyboard_report_t> s_reports;
 static hid_keyboard_report_t s_cur = {}, s_prev = {};
 
+// The PC's mouse as the machine's, while it is grabbed (Ctrl+Alt+M): what mouse_apply()
+// does on the board (src/drivers/usbhost/hid_app.cpp, not built here). dx / dy are
+// counts, right / down positive; wheel in notches, up positive.
+static void mouse_event(bool bl, bool br, bool bm, int dx, int dy, int wheel) {
+    static int32_t fracX = 0, fracY = 0;
+    static int autoSwap = -1;   // Swap buttons = Auto: the first button pressed alone is left
+    ESPectrum::mouseSeen = true;
+    if (Config::mouse_swap == 2 && autoSwap < 0 && bl != br) autoSwap = bl ? 1 : 0;
+    if (Config::mouse_swap == 1 || (Config::mouse_swap == 2 && autoSwap == 1)) std::swap(bl, br);
+    ESPectrum::mouseButtonL = bl;
+    ESPectrum::mouseButtonR = br;
+    ESPectrum::mouseButtonM = bm;
+    fracX += dx * (int32_t)Config::mouse_sens;   // Q8, the remainder is kept
+    fracY += dy * (int32_t)Config::mouse_sens;
+    const int32_t sx = fracX >> 8, sy = fracY >> 8;
+    fracX -= sx << 8;
+    fracY -= sy << 8;
+    ESPectrum::mouseX += sx;
+    ESPectrum::mouseY -= sy;
+    ESPectrum::mouseWheel += (uint8_t)wheel;
+    ESPectrum::mouseDX += dx;
+    ESPectrum::mouseDY += dy;
+}
+// A grabbed mouse's event; false = not one (or the mouse is the desktop's).
+static bool mouse_sdl_event(const SDL_Event& e) {
+    static bool bl = false, br = false, bm = false;
+    if (!host_mousegrab_on()) {
+        if (bl || br || bm) { bl = br = bm = false; mouse_event(false, false, false, 0, 0, 0); }
+        return false;
+    }
+    switch (e.type) {
+    case SDL_MOUSEMOTION: mouse_event(bl, br, bm, e.motion.xrel, e.motion.yrel, 0); return true;
+    case SDL_MOUSEBUTTONDOWN:
+    case SDL_MOUSEBUTTONUP: {
+        const bool d = e.type == SDL_MOUSEBUTTONDOWN;
+        if (e.button.button == SDL_BUTTON_LEFT) bl = d;
+        else if (e.button.button == SDL_BUTTON_RIGHT) br = d;
+        else if (e.button.button == SDL_BUTTON_MIDDLE) bm = d;
+        mouse_event(bl, br, bm, 0, 0, 0);
+        return true;
+    }
+    case SDL_MOUSEWHEEL: mouse_event(bl, br, bm, 0, 0, e.wheel.y); return true;
+    default: return false;
+    }
+}
+
 static void key_event(SDL_Scancode sc, bool down) {
     uint8_t bit = 0;
     switch (sc) {
@@ -1057,6 +1103,7 @@ int main(int argc, char** argv) {
     while (!s_quit) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
+            if (mouse_sdl_event(e)) continue;   // a grabbed mouse is the machine's, not the menu bar's
             bool eaten = false;
             switch (host_menu_event(win, ren, e, eaten)) {
             case HOST_MENU_SD_FOLDER: host_menu_pick_folder(win, host_root); break;
@@ -1070,6 +1117,7 @@ int main(int argc, char** argv) {
                 f1Release = SDL_GetTicks() + 100;
                 break;
             case HOST_MENU_GRAB: host_kbdgrab_set(win, !host_kbdgrab_on()); break;
+            case HOST_MENU_GRAB_MOUSE: host_mousegrab_set(win, !host_mousegrab_on()); break;
             case HOST_MENU_EXIT: s_quit = true; break;
             default: break;
             }
@@ -1084,7 +1132,7 @@ int main(int argc, char** argv) {
             else if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && !e.key.repeat) {
                 // Alt+Enter toggles full screen; that Enter (down and up) never reaches
                 // the emulator. The Alt itself has already gone through as usual.
-                static bool enterEaten = false, gEaten = false;
+                static bool enterEaten = false, gEaten = false, mEaten = false;
                 const SDL_Scancode sc = e.key.keysym.scancode;
                 const bool enter = sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER;
                 if (enter && e.type == SDL_KEYDOWN && (e.key.keysym.mod & KMOD_ALT)) {
@@ -1101,6 +1149,13 @@ int main(int argc, char** argv) {
                     gEaten = true;
                 } else if (sc == SDL_SCANCODE_G && e.type == SDL_KEYUP && gEaten) {
                     gEaten = false;
+                } else if (sc == SDL_SCANCODE_M && e.type == SDL_KEYDOWN && (e.key.keysym.mod & KMOD_CTRL) &&
+                           (e.key.keysym.mod & KMOD_ALT)) {
+                    // Ctrl+Alt+M gives the mouse to the emulated machine (and takes it back).
+                    host_mousegrab_set(win, !host_mousegrab_on());
+                    mEaten = true;
+                } else if (sc == SDL_SCANCODE_M && e.type == SDL_KEYUP && mEaten) {
+                    mEaten = false;
                 } else key_event(sc, e.type == SDL_KEYDOWN);
             }
         }

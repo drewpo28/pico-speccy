@@ -33,7 +33,13 @@ static void announceXwaylandGrab(SDL_Window* win) {
 static void announceXwaylandGrab(SDL_Window*) {}
 #endif
 
-static bool s_grab = false;
+static bool s_grab = false, s_mouse = false;
+static void showTitle(SDL_Window* win) {
+    SDL_SetWindowTitle(win,
+        s_grab && s_mouse ? "pico-speccy  [keyboard + mouse grabbed, Ctrl+Alt+G / Ctrl+Alt+M release]" :
+        s_grab            ? "pico-speccy  [keyboard grabbed, Ctrl+Alt+G releases]" :
+        s_mouse           ? "pico-speccy  [mouse grabbed, Ctrl+Alt+M releases]" : "pico-speccy");
+}
 
 void host_kbdgrab_init(SDL_Window* win) { announceXwaylandGrab(win); }
 
@@ -42,5 +48,15 @@ bool host_kbdgrab_on() { return s_grab; }
 void host_kbdgrab_set(SDL_Window* win, bool on) {
     s_grab = on;
     SDL_SetWindowKeyboardGrab(win, on ? SDL_TRUE : SDL_FALSE);
-    SDL_SetWindowTitle(win, on ? "pico-speccy  [keyboard grabbed, Ctrl+Alt+G releases]" : "pico-speccy");
+    showTitle(win);
+}
+
+// The mouse: grabbed, the pointer is hidden and held in the window and its relative
+// motion is the emulated machine's mouse (host_main.cpp); released, it is the desktop's.
+bool host_mousegrab_on() { return s_mouse; }
+
+void host_mousegrab_set(SDL_Window* win, bool on) {
+    if (SDL_SetRelativeMouseMode(on ? SDL_TRUE : SDL_FALSE) != 0 && on) return;
+    s_mouse = on;
+    showTitle(win);
 }

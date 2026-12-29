@@ -11,6 +11,7 @@ enum HostMenuCmd {
     HOST_MENU_SD_PICKED,   // the folder dialog returned: host_menu_take_folder()
     HOST_MENU_SETTINGS,
     HOST_MENU_GRAB,        // toggle the keyboard grab (host_kbdgrab.cpp)
+    HOST_MENU_GRAB_MOUSE,  // toggle the mouse grab
     HOST_MENU_EXIT,
 };
 
@@ -33,3 +34,6 @@ bool host_menu_take_folder(std::string& out);
 void host_kbdgrab_init(SDL_Window* win);
 void host_kbdgrab_set(SDL_Window* win, bool on);
 bool host_kbdgrab_on();
+// Mouse grab (Ctrl+Alt+M): the mouse drives the emulated machine's.
+void host_mousegrab_set(SDL_Window* win, bool on);
+bool host_mousegrab_on();

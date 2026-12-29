@@ -63,6 +63,11 @@ hand: `gsettings set org.gnome.mutter.wayland xwayland-grab-access-rules
 "['pico-speccy']"`. Ctrl+Alt+F1..F12 (VT switch) cannot be grabbed. Confirmed on
 Ubuntu (GNOME 50, Wayland session) 2026-11-14, without the gsettings rule.
 
+**Ctrl+Alt+M** (or File > Grab Mouse) gives the PC's mouse to the emulated machine
+(Kempston / serial mouse; the Devices > Mouse settings apply): the pointer is hidden and
+held in the window, and the same keys give it back. Until then the mouse is the
+desktop's and the machine sees none.
+
 ### Windows
 
 Cross-built from Linux with mingw-w64 (posix threads) and the SDL2 mingw development

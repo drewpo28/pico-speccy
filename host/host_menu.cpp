@@ -172,6 +172,7 @@ const Item kItems[] = {
     {nullptr,             "",   HOST_MENU_NONE},       // separator
     {"Settings",          "F1", HOST_MENU_SETTINGS},
     {"Grab Keyboard",     "Ctrl+Alt+G", HOST_MENU_GRAB},
+    {"Grab Mouse",        "Ctrl+Alt+M", HOST_MENU_GRAB_MOUSE},
     {nullptr,             "",   HOST_MENU_NONE},
     {"Exit",              "",   HOST_MENU_EXIT},
 };
