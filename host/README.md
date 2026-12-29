@@ -21,7 +21,10 @@ cost no syscall each (they did: 1-3 MB/s under proot on Android), and what the
 emulator wrote reaches the host file at f_sync / f_close, not at every f_write.
 
 F1 opens the menu, F5 the file browser, F12 "reboots" (restarts the process) —
-the same keys as on the board. The firmware log goes to stderr.
+the same keys as on the board. The firmware log goes to stderr. The window comes back
+from such a restart as it was (maximised, full screen, or its place and size): the state
+goes to the new process in `PICOSPECCY_WINDOW="<state> x y w h"` (state bit 0 = maximised,
+bit 1 = full screen), set in `host_restart()`.
 
 The window has its own File menu: **SD Card Folder...** picks the folder (the choice
 is kept in `~/.config/pico-speccy-host/sd-folder.txt`, `%APPDATA%\pico-speccy-host\`

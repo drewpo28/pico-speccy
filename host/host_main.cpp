@@ -944,6 +944,47 @@ static void switchSdFolder(const std::string& dir) {
     watchdog_reboot(0, 0, 0);
 }
 
+// ---- Window state across a restart --------------------------------------------------
+// A firmware reboot is a process restart (host_platform.cpp), so the new process would
+// open the default window. The state goes over in the environment: "<state> x y w h",
+// state bit 0 = maximised, bit 1 = full screen; the geometry is the plain window's and
+// is taken only while the window is plain (a maximised one reports the screen's).
+static const char kWinEnv[] = "PICOSPECCY_WINDOW";
+static std::atomic<int> s_winState{0}, s_winX{0}, s_winY{0}, s_winW{0}, s_winH{0};
+static void noteWindow(SDL_Window* win) {
+    const uint32_t f = SDL_GetWindowFlags(win);
+    const int st = ((f & SDL_WINDOW_MAXIMIZED) ? 1 : 0) | ((f & SDL_WINDOW_FULLSCREEN_DESKTOP) ? 2 : 0);
+    s_winState = st;
+    if (st || (f & SDL_WINDOW_MINIMIZED)) return;
+    int x, y, w, h;
+    SDL_GetWindowPosition(win, &x, &y);
+    SDL_GetWindowSize(win, &w, &h);
+#ifndef _WIN32
+    // X11 reports the client area's corner but places a new window by its frame's:
+    // without this the window went down by a title bar at every restart.
+    int top = 0, left = 0;
+    if (SDL_GetWindowBordersSize(win, &top, &left, nullptr, nullptr) == 0) { x -= left; y -= top; }
+#endif
+    s_winX = x; s_winY = y; s_winW = w; s_winH = h;
+}
+// Called by host_restart(), from whichever thread reboots: only the atomics are read.
+extern "C" void host_window_export(void) {
+    char buf[80];
+    snprintf(buf, sizeof buf, "%d %d %d %d %d", s_winState.load(), s_winX.load(), s_winY.load(),
+             s_winW.load(), s_winH.load());
+#ifdef _WIN32
+    _putenv_s(kWinEnv, buf);
+#else
+    setenv(kWinEnv, buf, 1);
+#endif
+}
+static void setFullscreen(SDL_Window* win, bool on) {
+    if (on) host_menu_fullscreen(win, true);
+    SDL_SetWindowFullscreen(win, on ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+    if (!on) host_menu_fullscreen(win, false);
+    SDL_ShowCursor(on ? SDL_DISABLE : SDL_ENABLE);
+}
+
 int main(int argc, char** argv) {
     host_argv = argv;
     for (int i = 1; i < argc; i++) {
@@ -978,14 +1019,24 @@ int main(int argc, char** argv) {
         fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return 1;
     }
-    SDL_Window* win = SDL_CreateWindow("pico-speccy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                       640 * 2, 480 * 2, SDL_WINDOW_RESIZABLE);
+    int wst = 0, wx = SDL_WINDOWPOS_CENTERED, wy = SDL_WINDOWPOS_CENTERED, ww = 640 * 2, wh = 480 * 2;
+    if (const char* ws = getenv(kWinEnv)) {   // the window of the process this one replaced
+        int st, x, y, w, h;
+        if (sscanf(ws, "%d %d %d %d %d", &st, &x, &y, &w, &h) == 5) {
+            wst = st & 3;
+            if (w >= 160 && h >= 120) { wx = x; wy = y; ww = w; wh = h; }
+        }
+    }
+    SDL_Window* win = SDL_CreateWindow("pico-speccy", wx, wy, ww, wh,
+                                       SDL_WINDOW_RESIZABLE | ((wst & 1) ? SDL_WINDOW_MAXIMIZED : 0));
+    if (win) { s_winState = wst; s_winX = wx; s_winY = wy; s_winW = ww; s_winH = wh; }
     SDL_Renderer* ren = win ? SDL_CreateRenderer(win, -1, SDL_RENDERER_PRESENTVSYNC) : nullptr;
     if (!ren && win) ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
     if (!ren) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
     host_menu_init(win);
     host_kbdgrab_init(win);
+    if (wst & 2) setFullscreen(win, true);
     // The grab starts with the first focus (PICOSPECCY_NOGRAB=1: only on Ctrl+Alt+G).
     bool grabPending = !getenv("PICOSPECCY_NOGRAB");
     {   // the monitor's refresh, until the presents measure it (V-Sync on)
@@ -1024,6 +1075,7 @@ int main(int argc, char** argv) {
             }
             if (eaten) continue;
             host_pads_event(e);
+            if (e.type == SDL_WINDOWEVENT) noteWindow(win);
             if (e.type == SDL_QUIT) s_quit = true;
             else if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED && grabPending) {
                 grabPending = false;
@@ -1036,11 +1088,8 @@ int main(int argc, char** argv) {
                 const SDL_Scancode sc = e.key.keysym.scancode;
                 const bool enter = sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER;
                 if (enter && e.type == SDL_KEYDOWN && (e.key.keysym.mod & KMOD_ALT)) {
-                    const bool fs = SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN_DESKTOP;
-                    if (!fs) host_menu_fullscreen(win, true);
-                    SDL_SetWindowFullscreen(win, fs ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
-                    if (fs) host_menu_fullscreen(win, false);
-                    SDL_ShowCursor(fs ? SDL_ENABLE : SDL_DISABLE);
+                    setFullscreen(win, !(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN_DESKTOP));
+                    noteWindow(win);
                     enterEaten = true;
                 } else if (enter && e.type == SDL_KEYUP && enterEaten) {
                     enterEaten = false;
