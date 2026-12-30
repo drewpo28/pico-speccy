@@ -49,10 +49,10 @@ void elmFastSlotsUpdate();   // Video.cpp: g_z80_rd_fast / g_z80_wr_fast from th
 
 namespace Elm {
 
-// Core stamp 2026-10-12, the revision the Reference describes. Binary fields, the
+// Core stamp 2026-12-03 (sprites, Copper, HW scroll), the revision the Reference describes. Binary fields, the
 // year as two digits: NETHER.COD builds year<<9 | month<<5 | day from them and wants
 // at least #32CB = 25/06/11.
-static const uint8_t kStampYear = 26, kStampMonth = 10, kStampDay = 12;
+static const uint8_t kStampYear = 26, kStampMonth = 12, kStampDay = 3;
 static const uint8_t kInterfaceId = 0xE1;     // "hE1 for eLeMeNt ZX, board v1.x"
 
 // ElmTail.h. The donor tag is ESPectrum's: the ZX page bits 5 and 7. Asked for at the
@@ -181,13 +181,25 @@ static void framCount(uint16_t off) {
 uint16_t slotPage[8];                 // HGFX Area: its 8K step in the Zone
 volatile uint8_t g_elm_split;         // chunky windows across the SRAM half's edge + the ROM wait slots (Element.h)
 static uint8_t s_chunkSplit;          // the chunky half of it (remap)
+static uint8_t s_winRd;               // slots with an open sprite / Copper window: its reads serve the device's memory (windowsRebuildNow)
+static uint8_t winRead(uint16_t a, bool* hit);
 volatile uint8_t g_elm_chunkSplit;    // s_chunkSplit for the eLeMeNt loop's LCU read (Z80_JLS.cpp elmLcuRd)
 static uint8_t s_romWaitSlots;        // the ROM wait half (romWaitUpdate)
 static uint8_t s_romWaitMode;         // e_030 05 / 07 asks for the ROM wait (cpuSpeed)
 uint8_t  g_elm_romWait;               // ... AND the ROM is under #0000 now (romWaitUpdate)
 uint8_t  g_elm_lowRam;                // Element.h: RAM under #0000 (romWaitUpdate)
 uint32_t g_elm_stretchK, g_elm_stretchFrac, g_elm_stretchDebt, g_elm_shT;
+#if HOST_BUILD
+static unsigned s_winStat[3];             // window reads, reads beside a window in its slot, window table rebuilds
+#endif
 static __attribute__((noinline)) uint8_t splitReadCold(uint16_t a) {
+    if ((s_winRd >> (a >> 13)) & 1) {
+        bool hit; const uint8_t v = winRead(a, &hit);
+#if HOST_BUILD
+        s_winStat[hit ? 0 : 1]++;
+#endif
+        if (hit) return v;
+    }
     if (!((s_chunkSplit >> (a >> 13)) & 1)) return MemESP::readbyte(a);   // after the wait: BP / divMMC / overlay / accessor
 #if HOST_BUILD
     static uint32_t n; if (++n == 1 || n == 1000 || n == 100000) Debug::log("[ELM] split window reads: %u", (unsigned)n);
@@ -199,7 +211,7 @@ static __attribute__((noinline)) uint8_t splitReadCold(uint16_t a) {
 // (with MemESP::readbyte emitted out of line, also flash) that was a cold call a pixel (hw 2026-11-22).
 ELM_OVL_CODE uint8_t splitRead(uint16_t a) {
     const uint32_t slot = a >> 13;
-    if ((s_chunkSplit >> slot) & 1) return splitReadCold(a);
+    if (((s_chunkSplit | s_winRd) >> slot) & 1) return splitReadCold(a);
     // The OverClock ROM wait: the funnel's own tail after this gate (CPU.cpp gsDmaPeek8).
     VIDEO::Draw(1, false);
     if (g_ngs_zxdma && a < 0x4000 && !MemESP::page0ram && !MemESP::newSRAM && !MemESP::divmmc_mapped)
@@ -210,7 +222,7 @@ ELM_OVL_CODE uint8_t splitRead(uint16_t a) {
         return splitReadCold(a);
     return p[a & 0x1FFF];
 }
-static inline bool isSplit(uint16_t a) { return (s_chunkSplit >> (a >> 13)) & 1; }
+static inline bool isSplit(uint16_t a) { return ((s_chunkSplit | s_winRd) >> (a >> 13)) & 1; }
 uint8_t* wrKind;
 volatile uint8_t g_elm_rdmask = 0xFF, g_elm_wrmask = 0xFF;   // everything generic until the first remap
 static uint8_t s_vramSlots;
@@ -246,7 +258,7 @@ static void romWaitUpdate(bool masks) {
         (s_active & 1) ? "URAM" : "legacy", (unsigned)MemESP::page0ram);
 #endif
     if (!masks) return;
-    g_elm_split = s_chunkSplit | s_romWaitSlots;
+    g_elm_split = s_chunkSplit | s_romWaitSlots | s_winRd;
     elmMasksUpdate();
 }
 static const uint8_t s_vramHi0 = 0x40;
@@ -286,6 +298,9 @@ static void windowsRefresh() {
 }
 static void memset8wrap(uint8_t* w, uint8_t first, int n, uint8_t kind) { for (int i = 0; i < n; i++) w[(uint8_t)(first + i)] = kind; }
 static void windowsRebuildNow() {
+#if HOST_BUILD
+    s_winStat[2]++;
+#endif
     uint8_t* w = s_r->win;
     memset(w, 0, 256);
     // HGFX modes only: under HRC / HRXC #4000-#7BFF is their screen, plain RAM, and the
@@ -323,6 +338,14 @@ static void windowsRebuildNow() {
         if (!(sp & 0x10)) memset8wrap(w, s_r->g[0x074], 3, W_SPR_PAL);
         if (!(sp & 0x80)) w[s_r->g[0x071]] = W_SPR_REG;
     }
+    // "All windows are read by the FPGA (RAM below is hidden)": the slots of an open
+    // sprite window read through splitRead -> winRead. PF2027 clears its table with
+    // LD (HL),0 / LDIR; with the RAM below read back the table filled with code bytes.
+    {
+        uint8_t rd = 0;
+        for (int i = 0; i < 256; i++) if (w[i] >= W_SPR_REG) rd |= (uint8_t)(1u << (i >> 5));
+        if (rd != s_winRd) { s_winRd = rd; g_elm_split = s_chunkSplit | s_romWaitSlots | s_winRd; VIDEO::tsFastMemRecalc(); }
+    }
     bool any = false;
     for (int i = 0; i < 256 && !any; i++) any = w[i] != 0;
     if (any) g_atm_ro |= GM_ELM; else g_atm_ro &= (uint8_t)~GM_ELM;
@@ -334,6 +357,18 @@ static void windowsRebuildNow() {
     if (s_active & 1) g_atm_ro &= (uint8_t)~1; else g_atm_ro |= 1;
     readHookUpdate();
     elmMasksUpdate();
+}
+
+static uint8_t winRead(uint16_t a, bool* hit) {
+    *hit = true;
+    switch (s_r->win[a >> 8]) {
+    case W_SPR_REG: return ElmSprite::read(ElmSprite::K_REG, (uint8_t)a);
+    case W_SPR_SDT: return ElmSprite::read(ElmSprite::K_SDT, (uint16_t)(a - ((uint16_t)s_r->g[0x072] << 8)));
+    case W_SPR_PAT: return ElmSprite::read(ElmSprite::K_PAT, (uint16_t)(a - ((uint16_t)s_r->g[0x073] << 8)));
+    case W_SPR_PAL: return ElmSprite::read(ElmSprite::K_PAL, (uint16_t)(a - ((uint16_t)s_r->g[0x074] << 8)));
+    }
+    *hit = false;
+    return 0;
 }
 
 // The HGFX COPY read latch: on while the VRAM window is mapped and the mode is COPY,
@@ -354,7 +389,7 @@ static void readHookUpdate() {
     if (was != on) elmMasksUpdate();
     if (was != on || wasFast != fast) VIDEO::tsFastMemRecalc();
 }
-bool fastReadOk() { return s_rdFast; }
+bool fastReadOk() { return s_rdFast && !s_winRd; }   // a readable device window: Z80Ops::peek8 must reach the funnel (gsDmaPeek8 -> splitRead)
 void memRead(uint16_t a) {
     if (s_r->win[a >> 8] != W_VRAM) return;
     s_rdOff = (uint16_t)(a - ((uint16_t)s_r->g[0x021] << 8));
@@ -1314,7 +1349,7 @@ void remap() {
     s_chunkSplit = split;
     g_elm_chunkSplit = split;
     romWaitUpdate(false);
-    g_elm_split = split | s_romWaitSlots;
+    g_elm_split = split | s_romWaitSlots | s_winRd;
     if (Hgfx::g_cowOn) Hgfx::cowMark();  // the pair frame's captured screen in its new slots (the rebuild wiped the marks)
     elmMasksUpdate();
     Hgfx::direct(hg != 0);
@@ -1373,12 +1408,21 @@ void frameEnd() {
     if (Hgfx::mode == 2 && VIDEO::grmem != s_hrxcSrc) hrxcLatch();
     Hgfx::hrxcTable = s_r->hrxc;
     Hgfx::frameEnd();
+    // The collisions are the hardware's in every video mode; on the plain ZX screen the
+    // engine does not draw, so nothing else latches the table (the sprites themselves
+    // are not shown there yet).
+    if ((s_r->g[0x070] & 1) && !Hgfx::extraLive()) ElmSprite::latch(48);
+    ElmSprite::frameEnd();
     hrxcLatch();                          // the next frame starts with the table as it is now
 #if HOST_BUILD
     {   // PICOSPECCY_SPRDUMP=n: the sprite state at the n-th frame of this machine
         static int at = -2, f;
         if (at == -2) { const char* e = getenv("PICOSPECCY_SPRDUMP"); at = e ? atoi(e) : -1; }
-        if (at >= 0 && ++f == at) ElmSprite::dump(s_r->g[0x070]);
+        if (at >= 0 && ++f == at) {
+            ElmSprite::dump(s_r->g[0x070]);
+            fprintf(stderr, "[SPR] window reads %u, beside a window %u, window rebuilds %u, g71-74 %02X %02X %02X %02X\n",
+                    s_winStat[0], s_winStat[1], s_winStat[2], s_r->g[0x071], s_r->g[0x072], s_r->g[0x073], s_r->g[0x074]);
+        }
     }
 #endif
     ElmSdma::frameEnd(ESPectrum::samplesPerFrame);
@@ -1464,7 +1508,18 @@ bool memWriteCold(uint16_t a, uint8_t v) {
         return false;
     // The sprite windows hide the RAM below: the store never lands there.
     case W_SPR_REG: ElmSprite::write(ElmSprite::K_REG, (uint8_t)a, v); return true;
-    case W_SPR_SDT: ElmSprite::write(ElmSprite::K_SDT, (uint16_t)(a - ((uint16_t)s_r->g[0x072] << 8)), v); return true;
+    case W_SPR_SDT:
+#if HOST_BUILD
+        { static int n = -1; if (n < 0) { const char* e = getenv("PICOSPECCY_SPRLOG"); n = e ? atoi(e) : 0; }
+          if (n > 0) { n--; Debug::log("[SPRW] sdt %04X=%02X pc=%04X sp=%04X", a, v, Z80::getRegPC(), Z80::getRegSP()); } }
+#endif
+        {
+            // The beam's row in the 288-row HDMI area: the ZX paper starts 48 rows inside it.
+            const int pl = VIDEO::tStatesPerLine ? VIDEO::tStatesPerLine : 224;
+            const int row = (int)((CPU::tstates >> ESPectrum::multiplicator) / pl) - (VIDEO::tStatesScreen + pl / 2) / pl + 48;
+            ElmSprite::sdtWrite((uint16_t)(a - ((uint16_t)s_r->g[0x072] << 8)), v, row);
+        }
+        return true;
     case W_SPR_PAT: ElmSprite::write(ElmSprite::K_PAT, (uint16_t)(a - ((uint16_t)s_r->g[0x073] << 8)), v); return true;
     case W_SPR_PAL: ElmSprite::write(ElmSprite::K_PAL, (uint16_t)(a - ((uint16_t)s_r->g[0x074] << 8)), v); return true;
     case W_SDMA:
@@ -1916,7 +1971,7 @@ void reset() {
     // 64 ms, core0 samples in splitRead -> chunkyReadByte). remap() is the one other writer.
     if (s_chunkSplit) Debug::log("[ELM] reset: split chunky windows %02X dropped", (unsigned)s_chunkSplit);
     s_chunkSplit = 0; g_elm_chunkSplit = 0;
-    g_elm_split = s_romWaitSlots;
+    g_elm_split = s_romWaitSlots | s_winRd;
     elmMasksUpdate();
     s_gamaPage = 0;
     s_p4k1FFD = s_p4kDFFD = s_p4kFDFD = s_p4k7FFD = 0;
@@ -1980,6 +2035,17 @@ void reset() {
     } else {
         memcpy(s_r->e, s_keep, sizeof s_keep);
         framCount(0x1FF4);            // Reset
+        // ... but not the divSD interface a program switched off for itself: WOLF2026 runs
+        // with e_zxi_001 = 00, and after F11 out of it the machine came up without esxDOS -
+        // no NMI menu until F12 (owner on hw 2026-12-30). The saved setting comes back; the
+        // SetUp's own exit keeps what it wrote.
+        if (!s_fromSetup && ElmFlash::ensure()) {
+            const uint8_t* f = ElmFlash::fram();
+            if (f[0x000] <= 9 && f[0x001] != 0xFF && s_r->e[0x001] != f[0x001]) {
+                Debug::log("[ELM] reset: e_zxi_001 %02X -> %02X (the saved divSD setting)", s_r->e[0x001], f[0x001]);
+                s_r->e[0x001] = f[0x001];
+            }
+        }
     }
     if (s_setupBoot) { s_setupBoot = false; s_setupRom = true; }
 #if HOST_BUILD
@@ -2226,7 +2292,7 @@ static void cpuSpeed(uint8_t sel, bool quiet) {
 
 void leave() {
     Hgfx::arenaFree();
-    g_elm_split = s_chunkSplit = s_romWaitSlots = 0;
+    g_elm_split = s_chunkSplit = s_romWaitSlots = s_winRd = 0;
     g_elm_chunkSplit = 0;
     g_elm_romWait = s_romWaitMode = 0;
     g_elm_stretchK = g_elm_stretchFrac = g_elm_stretchDebt = 0;

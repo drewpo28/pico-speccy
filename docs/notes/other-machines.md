@@ -2325,6 +2325,134 @@ rowPump removed) are worth it. Done here, all in `ElmHgfx.cpp`:
   Regression of cause 1 on the bench, 2026-12-30: TETRIS (photo + play), FDMATEST (planets), AWORLD (title, menu;
   its 24-bit transfers start by `h00`) as before.
 
+**Core 20261203 (`UPDATE20261203.ZIP`: "Sprites / Copper / HW Scroll") and PF2027 (2026-12-30, host bench, NOT hw-tested).**
+The pack changes only the FPGA bitstreams and `ElCoreUp.tap` (v1.9); the SetUp (20260406) and the flashers are
+byte-identical to `UPDATE20261012`, so the embedded SetUp / esxDOS stay. Copies: `debug/element/UPDATE20261203.ZIP`,
+`ElementZX-ProgRef-20261230.txt` (+ `.html`), `ElementZX-CoreHistory-20261203.txt`. PF2027 (Lanex, `Demos/PF2027`, a
+ray tracer that draws a 360 x 288 HAM8 picture pixel by pixel, a six-digit sprite counter of the pixels left at the
+bottom) is the test title; what it needed:
+  1. **Core stamp 26/12/03** (`kStampYear/Month/Day`): the APP launcher compares e_zxi_0FC-0FE with the package's
+     date (header #1A, here #3583) and answers "Element ZX needs to be updated".
+  2. **128 free Protect pages** (package header #1C): on personality 07 without AA-SRAM `g_zxi_011/012` say 64 and
+     the launcher answers "Out of Memory" - the Reference's table, not a bug; a <= 512 KB personality or AA-SRAM runs it.
+  3. **A READ of an open sprite window returns the sprite memory** (Reference: "All windows are read by the FPGA
+     (RAM below is hidden)"). PF2027 clears its table with `LD (HL),0 : LDIR`; with the RAM below read back the
+     table filled with code bytes (128 garbage sprites, a flat pink screen). `s_winRd` = the slots holding an open
+     sprite window, OR-ed into `g_elm_split`: the loop's fast read mask drops the slot, `Z80Ops::peek8` reaches
+     `gsDmaPeek8` -> `Elm::splitRead` -> `splitReadCold` -> `winRead` (no new test in shared code);
+     `fastReadOk()` is false while a window is open (the >= #4000 direct read level would bypass the funnel), and
+     `isSplit()` counts the slots so the DMA / FastDMA reads follow. Cost: every read of that 8K slot goes the
+     generic way WHILE a window is open (PF2027 / WOLF open one for a few stores; a program that keeps a window
+     open over its code would be slow - not seen).
+  4. **HAM8 in HGFX 7 (mode 09, 360 x 288 x 256)**: the full-screen branch of `renderFrame` had no HAM (flat
+     colour); now `hamLine` over the whole 360-pixel row (`hamFull`), `hamSample` walks 360 pixels there. Sprites
+     over a HAM picture take the picture's slots (bin table or cube, nearest; the map lives in `Hot::line2`).
+     The flash `hamLine` path, not `hamRowFast`: speed on the board NOT measured.
+  5. **Sprite origin in the full-screen modes**: Parameters bit 4 = 0 (HDMI corner) is the picture's corner there,
+     no 52 / 48 offset (`ElmSprite::frame(..., fullScreen)`; PF2027's counter sat 48 rows high). SCION uses bit 4 = 1.
+  6. **Collisions** (`ElmSprite` `collide`, at `latch()`): Status h0F bit 0, map h10-h1F, entry h0D = the lowest
+     index hit; one-way mask & group, rectangles in sprite units (zoom, WorkingWindow with Parameters bit 0),
+     per pixel when either sprite has transparency. Skipped while no visible sprite has both group and mask.
+     Latched on the plain ZX screen too (`Elm::frameEnd`, `Hgfx::extraLive`). Bench test: a BASIC tape
+     (two 8 x 8 sprites, group 1 mask 2 / group 2) prints 1 1 1 overlapping, 0 0 apart, in mode 0 and mode 3.
+  PF2027 pace on the bench: ~1.3-1.5 pixels a frame, the whole picture ~25 min.
+  7. **Sprites over the ZX screen (mode 00) and over the border.** While a sprite is visible (`ElmSprite::visible`,
+     held 50 frames) the engine takes the plain ZX screen (`want` in `Hgfx::frameEnd`, the KeyLayer path's `zxLine`
+     without a second screen), so the picture is drawn at the frame end, not by the beam; the sprite colours get the
+     free slots (`spriteMap` with no picture claims). `spriteBorder`: a framebuffer row outside the 256 x 192
+     picture (and the picture rows' left / right parts) that has, or just lost, a sprite is filled with the frame's
+     border colour (`VIDEO::brd`) and the sprites drawn over it - mode 00 and the windowed HGFX modes; skipped while
+     no sprite reaches out of the picture (`ElmSprite::outside`: WOLF2026 pays nothing). Lost on those rows:
+     beam-exact border stripes (the Reference says as much for mode 00). A border repaint by the generic video
+     (colour change) wipes the sprites until the next draw: `brd` is compared every draw. Bench: a BASIC tape with
+     four 16 x 16 sprites (picture, border corner, across the edge, bottom right), moved and switched off -
+     drawn, erased, extra video off again. Colours follow `g_zxi_002` bit 2 like the HGFX table (default BGR).
+     NOT hw-tested: the flicker of a border sprite while the border colour changes every frame.
+  PF2027 sets its own clock (`e_zxi_030` = 03, then 05) - the ~1.4 pixels a frame are the demo's pace at 28 MHz.
+  8. **The sprite table by lines (multiplexing).** Reference: "The table is read on every line, so it can be
+     changed mid-frame". `ElmSprite::sdtWrite(off, v, row)`: `row` = the beam's row in the 288-row HDMI area
+     (`Element.cpp` W_SPR_SDT: line - paper line + 48). A write above the picture goes to `sdt` and `sdt0` (the
+     table at the first visible line), one below it only to `sdt`, one inside it into a log (1024 events, chained
+     per entry; an overflow shows the frame's end table). `latch(pictRow)` makes VERSIONS of an entry with the
+     rows they hold (`Vis::r0/r1`, up to 255 a frame; `frame()` clips the rows, `collide` tests only versions that
+     share rows); `ElmSprite::frameEnd()` starts the next log. **Deviation, on purpose:** an entry is split at
+     the write's row only when the sprite it held is already drawn, whole, above the beam (the multiplex case);
+     a write to an entry the beam is inside of, or has not reached, changes the whole frame's sprite as before the
+     log. The hardware would tear there; SCION, WOLF2026 and PF2027 all write the table at any beam row (PF2027:
+     1 640 of 2 000 frames) and on this emulator's timing a strict split is a risk for nothing. Bench: one sprite,
+     Y rewritten by a Z80 loop at beam line 150 (`g_zxi_01E`) - shown twice, at 60 and 140; a second, static sprite
+     stays. Not modelled: X / pattern changes inside a sprite's rows, the registers (h00-h0E) by lines.
+  9. **DISPLAY_MODE (HGFX register h20, with `g_zxi_020` bit 6).** `d_w / d_h / d_stride / d_bpp / d_b1` + `s_dm`
+     = the display's geometry (table `kGeo`), the engine keeps `s_w ...` and `mode`. `dispWant()` = h20 when
+     mode >= 3, bit 6 set and h20 in 03-09, else the mode; `dispRefresh()` (frame end, core1 drained) takes a
+     change: SRAM row arenas off (they are laid out by the engine's mode; `h1Manage` / `sramPromote` stay off while
+     the two differ), palette + full draw. `renderFrame`'s HGFX part shadows the geometry names with the display's;
+     the pair-frame choice, the 512-mode histogram, `paletteHist`, `hamSample`, the indexed border follow `s_dm`.
+     h20 with bit 6 clear is ignored (the byte is stored). **Frame-level:** "from the next line" (a mode split down
+     the screen) needs the Copper / eINT. Bench: `PICOSPECCY_ELM_DISPMODE=<3-9>` shows any program through another
+     mode - WOLF2026 (mode 03 memory) as 04 = two rows side by side, 96 rows a buffer, as 09 = the 256-stride
+     picture on a 360 stride; a BASIC tape (mode 03, POKE 23328 with and without `OUT g_zxi_020,64`) logs
+     `[ELM] HGFX display mode N` only with bit 6 and only for 03-09. No program that uses h20 is known.
+  10. **The HAM palette of a picture that stands** (`hamProgram`, all HAM titles). PF2027 changes a pixel a frame,
+     so every timer pass (25 frames; 75 when the machine is behind, as PF2027 on the board always is) cut a
+     slightly different histogram and, sticky, moved live slots: every ~1.5 s a patch went to wrong colours until a
+     later pass put it back (hw video 2026-12-30: pink dither on the red ball), each pass 5-12 ms of core0 and a
+     full draw. Now a 64-bin signature of the sampled histogram is compared with the one the palette was last
+     dealt from: under 2 % of the pixels moved and the last pass exact = no pass; a pass after >= 10 skipped ones
+     (slow drift), or the first still one after a sticky pass, deals exact. Bench (PF2027, 3 000 frames): 106
+     passes -> 6. +131 B .bss. A video moves more than 2 % in half a second: sticky passes as before (PF2026 /
+     HAMCOLOR / HGFXHAM8 NOT re-run).
+  11. **Sprites over the HRC / HRXC pair frame.** A framebuffer byte there is two picture pixels of the frame's 16
+     colours, and a sprite unit at scale 2x is one byte: after `pairRowFast` a row that has a sprite is read back,
+     `ElmSprite::row` draws over it and `outDirect` stores it (`over()` in `renderFrame`, in the copy-on-write loop
+     too). The sprite colour -> the nearest of the 16 pair colours (`Hot::pal`, the ZX colours with `s_zxPair`), as
+     the pair (c, c) of the shared table (`Hot::line2` = the map, built per drawn frame). A sprite change makes the
+     pair frame stale (`ElmSprite::changed`), so the "nothing changed" skip does not hold the old sprites;
+     `spriteBorder` takes the map as a parameter and serves the pair border. Limits: with X scale 1x (the
+     Reference's recommendation for HRC / HRXC) two sprite units share a byte and the even one is shown; in HRXC
+     the 16 colours are dealt from the PICTURE's histogram, so a sprite colour the picture does not use goes to the
+     nearest one that it does (bench: a red sprite over a green / grey picture is black).
+     **The pair frames of HGFX 2-5** (mode 04 as text, 05, 06, 07) the same way: `outPairSpr` instead of `outPair`
+     on a row with a sprite (pair bytes into `Hot::slots`, `ElmSprite::row`, `outDirect`), the map in the tail of
+     `Hot::slots` (`pairSpriteMap`), `spriteBorder` with it for the 512-pixel modes. Modes 05-07 give every table
+     colour a pair slot, so a sprite colour that is in the table is exact (bench, mode 07 and 05); mode 04 deals
+     12 colours from the picture's histogram, as HRXC does (bench: black on a one-colour picture). Bench: the
+     four-sprite tape with the colour table at #A000 and the registers at #A800, modes 04 / 05 / 07; all four in
+     07, erased after the switch-off. Bench: the four-sprite BASIC tape in mode 01 and 02 (windows
+     moved to #C000 / #B000: the defaults sit on the HRXC table at #7C00) - picture, border, across the edge,
+     erased after the switch-off; ELTHRXC.TAP identical to the build before. No RAM change.
+  12. **Wrong sprite colours after F11** (owner on hw 2026-12-30: "the palette is not reset, strange colours
+     between games or in the same one, SCION"). `Hot::slotCol` is the cache of what the video palette holds;
+     `VIDEO::applyPalette` (a reset out of the extra video, the Video menu) rewrites all 240 slots with the base
+     cube and `Hgfx::paletteLost` made `paletteProgram` write every PICTURE slot again, but `spriteMap`'s `own`
+     skips a slot whose cached colour is the one asked for - a sprite colour that the next program sets to the
+     same value in the same slot was never written. Read on the board over SWD (ezx1203e, after F11 from SCION,
+     mode 0): 59 slots claimed by the sprites, all 59 with SCION's colours in `slotCol` and the cube in the HDMI
+     `palette` table. Fix: `s_slotsForeign`, set by everybody who writes slots past the cache (`reset`,
+     `paletteLost`, the live switch, the pair palette, HAM, Radastan); the next deal fills `slotCol` with #FFFFFFFF
+     first, so every slot is written. The bench does NOT show the fault (SCION fades its palette in, every slot
+     gets another value on the way): SCION -> F11 -> SCION is the same picture before and after the fix.
+     hw-confirmed 2026-12-30 (UVp2w `ezx1203f`, owner: SCION ok).
+  13. **No NMI menu after F11 out of WOLF2026** (owner on hw 2026-12-30, F12 cured it). A warm reset keeps
+     `e_zxi_000-03F` as the program left them (`s_keep`), and WOLF2026 runs with `e_zxi_001 = 00` (no divSD memory
+     interface): `g_elm_nodiv` stayed 1, the machine came up as a plain 48K without esxDOS. A reset that is not the
+     SetUp's exit now takes `e_zxi_001` back from the FRAM's saved byte (`[ELM] reset: e_zxi_001 00 -> 01`, seen on
+     the bench: WOLF2026, F11). The other registers are kept as before. What the real board does with a register a
+     program changed is not in the Reference. hw-confirmed 2026-12-30 (UVp2w `ezx1203f`, owner: WOLF2026 ok).
+  Measured on the bench for the board's "FPS a little under 48.8, IDL to -1000" on PF2027: no HALT (28 MHz, busy the
+  whole frame), ~4.5 window-table rebuilds and ~1 window read a frame (the windows are opened for a few stores),
+  so the read path is not it; the palette passes above were the avoidable part. RAM of the round (`nm -S`, UVp2w
+  16 MB): +157 B .data/.bss, no RAM function grew.
+  SCION on the bench shows a single frame now and then with the playfield in other colours and vertical stripes
+  around it (3-5 of 265 sampled, the same frame numbers before and after this round, `debug/ezx-bench/pico-speccy-pf`
+  = the build before it): not from items 8-10; whether the board shows it is NOT checked.
+  **Not done:** the Copper (`g_zxi_078-07A`: the Reference lists the instructions but NOT their operand bit
+  layout - only "opcode in bits 31:28" and MOVE's bit 27; nothing to implement from, no program uses it yet),
+  eINT delivery (#07 collision, #08 Copper INT, video lines, timers: needs mid-frame interrupts with a vector, a
+  sliced loop like TS-Conf's), DISPLAY_MODE "from the next line", sprite colours in the pair palette of HRXC / HGFX 2
+  (dealt from the picture alone).
+
+
 ## ZX Interface 2 cartridges on the 48K (`src/speccy/machines/If2.*`, 2026-10-15, hw-confirmed DVp2: owner "работает" on `debug/DVp2-if2-1.0.10`, not itemised)
 
 A `.rom`/`.bin` of at most 16 KB (F5, zip, Web catalog, Devices > ZX Interface 2; under Machine until 2026-12-20)

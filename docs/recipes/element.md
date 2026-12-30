@@ -28,6 +28,7 @@ root (the card has them). The owner's software: `~/pico-speccy/E/<DIR>` (a copy 
 | LIMSHOWM | launcher | NeoGS on | pictures change, GS found |
 | TETRIS, HOLYTOW2, MAGMAGIC, SLAMTRIS, HE2025 | launcher | - | reach the menu / play |
 | SCION (`Games/SCION`) | launcher, `SCION.BAS`, a link to the folder in the root | - | title at frame ~1600; `Return` / `Space` from 2500 start a game: playfield scrolls, ship + enemies + HUD are sprites |
+| PF2027 (`Demos/PF2027`) | launcher, `PF2027.BAS`; a link to the folder in the root | 128 free URAM pages: FRAM byte 0 = 05 (or AA-SRAM) in a PRIVATE copy of `roms/element`, else "Out of Memory"; core stamp >= 26/12/03 | from frame ~1200 a HAM8 picture grows from the top (sky, then the logo), ~1.4 pixels a frame; six sprite digits at the bottom centre count down from 103680 |
 | WOLF2026 (`Games/WOLF2026`) | launcher, `WOLF.BAS`; a link to the folder in the root (`GO TO "/!4TEST/..."` answers Invalid PATH) | owner's FRAM as is; ~45 emulated FPS headless, so the title is at frame ~2500, menu ~3000: `Return` at 3000 / 3300 / 3600 = New Game, episode, difficulty | test screen, menu, the level (3D view moves on Q / O); sprites (digits, weapon) are not drawn yet; frame numbers drift between runs |
 
 The 46-entry sweep and its results: `docs/notes/other-machines.md`, "Demos + Games sweep".
@@ -44,7 +45,12 @@ link with a copy first, the original is the owner's card) and patch `fram.bin`. 
 ## Meters
 
 - `PICOSPECCY_FDDUMP=<file>` the Z80's 64K at the first zero-length 24-bit FastDMA; `PICOSPECCY_ELM_STRIDECHK=1` checks the strided FastDMA path against the per-byte one (`[STRIDECHK]`); `PICOSPECCY_SPRDUMP=<frame>`
-  the sprite registers and table.
+  the sprite registers and table; `PICOSPECCY_SPRLOG=<n>` the first n writes into the sprite table window with PC (`[SPRW]`). `PICOSPECCY_SPRDUMP` also prints the per-line
+  table counters (frames with versions, events, overflows) and the window reads / rebuilds.
+  `PICOSPECCY_ELM_DISPMODE=<3-9>`: any HGFX program shown through another display mode (DISPLAY_MODE h20 without
+  the program setting it). `PICOSPECCY_HAMLOG=1`: every HAM palette pass, and `picture stands ... passes skipped`.
+  Beam-synchronised sprite test from BASIC: POKE a loop `HALT / LD (sdt+4),y1 / wait g_zxi_01E >= line / LD (sdt+4),y2 / JR`
+  (ports #7C3B select, #7D3B data) and `RANDOMIZE USR` it.
 - `PICOSPECCY_ELMLOG=1` every eLeMeNt port write; `PICOSPECCY_ELM_CHECK=1` byte runs
   against the per-byte engine (`[ELMCHK]`); `PICOSPECCY_ELMPAL=1` slot counts.
 - HAM: `PICOSPECCY_HAMLOG=1`, `PICOSPECCY_HAMDUMP=<dir>`, `PICOSPECCY_HAM_K=<n>`,

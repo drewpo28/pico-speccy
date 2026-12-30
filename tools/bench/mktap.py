@@ -11,7 +11,7 @@ A number that BASIC must evaluate needs its hidden form: write it as {#15619}.
 import re, sys
 TOK = {'RND': 0xA5, 'USR': 0xC0, 'CODE': 0xAF, 'LINE': 0xCA, 'OUT': 0xDF, 'CLEAR': 0xFD, 'GO TO': 0xEC,
        'LOAD': 0xEF, 'RANDOMIZE': 0xF9, 'REM': 0xEA, 'RUN': 0xF7, 'PRINT': 0xF5, 'PAUSE': 0xF2,
-       'POKE': 0xF4, 'BORDER': 0xE7, 'CLS': 0xFB, 'LET': 0xF1, 'SAVE': 0xF8, 'CAT': 0xCF}
+       'POKE': 0xF4, 'PEEK': 0xBE, 'FOR': 0xEB, 'TO': 0xCC, 'NEXT': 0xF3, 'BORDER': 0xE7, 'CLS': 0xFB, 'LET': 0xF1, 'SAVE': 0xF8, 'CAT': 0xCF}
 def enc(t):
     out = b''
     for part in re.split(r'(\{[^}]*\})', t):

@@ -116,6 +116,7 @@ void    direct(bool on, bool now = false);   // chunky windows mapped: no queue,
 void    core1Pump();          // core1 loop, while g_elm_c1_live
 bool    c1QueueEmpty();       // core1 loop: nothing queued (an idle-throttled NeoGS runs only then)
 void    frameEnd();           // EndFrame: mode change, palette, the picture
+bool    extraLive();          // the engine draws the screen (HRC / HRXC / HGFX / KeyLayer / Radastan)
 void    repaint();            // the same, machine stopped
 void    paletteLost();        // applyPalette rewrote the slots
 uint8_t pairBorder(uint8_t zx);   // a ZX colour in the live pair frame

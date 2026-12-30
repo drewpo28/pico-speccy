@@ -326,6 +326,7 @@ static uint16_t s_bOff;
 static uint8_t s_bLen;
 static bool s_bRead;
 static bool s_live, s_palDirty, s_palAll;
+static bool s_slotsForeign = true;       // the video palette was written past slotCol (see spriteMap)
 // Anything the picture depends on was written since the last frame was posted. A frame
 // with nothing new is not drawn again where the picture is HGFX alone (no ZX layer under
 // it, no HAM, no pair frame): Another World shows a new picture every third frame and
@@ -397,6 +398,44 @@ static void hamLiveSlots(bool* live) {    // live[k]: a drawn pixel maps to slot
 }
 static uint32_t s_b1 = BUF1;
 static void sramOff(bool keep);
+// DISPLAY_MODE (h20, with g_zxi_020 bit 6): the mode the DISPLAY reads the memory by,
+// HGFX 03-09; drawing, windows and interrupts stay on g_zxi_001's. d_*: the display's
+// geometry, the engine's own (s_w ...) unless h20 says otherwise. Changed at the frame
+// end with the drawing core drained (dispRefresh); "from the next line" needs the Copper.
+static uint8_t s_h20, s_dm;
+static int d_w = WIDTH, d_h = HEIGHT, d_stride = WIDTH, d_bpp = 8;
+static uint32_t d_b1 = BUF1;
+struct Geo { uint16_t w, h; uint8_t bpp; bool two; };
+static const Geo kGeo[10] = {
+    { 256, 192, 8, true },  { 256, 192, 8, true },  { 256, 192, 8, true },
+    { 256, 192, 8, true },                         // 3 HGFX 1
+    { 512, 192, 8, false },                        // 4 HGFX 2
+    { 512, 384, 4, false },                        // 5 HGFX 3
+    { 720, 546, 2, false },                        // 6 HGFX 4
+    { 720, 576, 2, false },                        // 7 HGFX 5
+    { 360, 288, 4, true },                         // 8 HGFX 6
+    { 360, 288, 8, false },                        // 9 HGFX 7
+};
+static inline uint8_t dispWant() {
+#if HOST_BUILD
+    // Bench: PICOSPECCY_ELM_DISPMODE=<3-9> shows any HGFX program through another display mode.
+    static int force = -1;
+    if (force < 0) { const char* e = getenv("PICOSPECCY_ELM_DISPMODE"); force = e ? atoi(e) : 0; }
+    if (force >= 3 && force <= 9 && mode >= 3) return (uint8_t)force;
+#endif
+    return mode >= 3 && (g20 & 0x40) && s_h20 >= 3 && s_h20 <= 9 ? s_h20 : mode;
+}
+static void dispSet(uint8_t m) {
+    const Geo& g = kGeo[m < 10 ? m : 0];
+    d_w = g.w; d_h = g.h; d_bpp = g.bpp; d_stride = g.w * g.bpp / 8; d_b1 = g.two ? BUF1 : 0;
+    s_dm = m;
+}
+static inline const uint8_t* dispBuf(int n) { return s_buf + (n ? d_b1 : 0); }
+static inline uint8_t pxGetD(const uint8_t* row, int x) {
+    if (d_bpp == 8) return row[x];
+    if (d_bpp == 4) return (row[x >> 1] >> (x & 1 ? 0 : 4)) & 15;
+    return (row[x >> 2] >> (6 - (x & 3) * 2)) & 3;
+}
 
 // 6144 bytes in every mode (HGFX-4EN: "enough for half of the HiRes screen only ... we
 // help ourselves with an offset"). Sized by the mode it covered #4000-#9FFF in HGFX 3,
@@ -418,20 +457,11 @@ void setMode(uint8_t m) {
     if (m && s_buf) memset(s_buf, 0, BUF_SIZE);
     s_fullDraw = true; dirtyAll();
     mode = m;
-    static const struct { uint16_t w, h; uint8_t bpp; bool two; } k[10] = {
-        { 256, 192, 8, true },  { 256, 192, 8, true },  { 256, 192, 8, true },
-        { 256, 192, 8, true },                         // 3 HGFX 1
-        { 512, 192, 8, false },                        // 4 HGFX 2
-        { 512, 384, 4, false },                        // 5 HGFX 3
-        { 720, 546, 2, false },                        // 6 HGFX 4
-        { 720, 576, 2, false },                        // 7 HGFX 5
-        { 360, 288, 4, true },                         // 8 HGFX 6
-        { 360, 288, 8, false },                        // 9 HGFX 7
-    };
-    const auto& g = k[m < 10 ? m : 0];
+    const Geo& g = kGeo[m < 10 ? m : 0];
     s_w = g.w; s_h = g.h; s_bpp = g.bpp;
     s_stride = g.w * g.bpp / 8;
     s_b1 = g.two ? BUF1 : 0;
+    dispSet(dispWant());
     if (h1Was) Elm::remap();          // a window may have pointed into the freed SRAM half
 }
 
@@ -602,7 +632,7 @@ static void arenaLendTick() {
     if (GS::shLent()) { s_arenaLentLog = true; Debug::log("[ELM] HGFX arena lent to the NeoGS page cache (%u B)", (unsigned)s_arenaSize); }
 }
 static void h1Manage() {
-    const bool want = s_direct && mode == 3 && s_buf && s_b1 == BUF1 && s_bpp == 8 && s_w == WIDTH && s_h == HEIGHT &&
+    const bool want = s_direct && mode == 3 && s_dm == mode && s_buf && s_b1 == BUF1 && s_bpp == 8 && s_w == WIDTH && s_h == HEIGHT &&
                       s_stride == WIDTH && !s_sramOn[0] && !s_sramOn[1];
     if (!want) { if (s_h1) { h1Off(true, s_direct ? "mode" : "windows gone"); Elm::remap(); } return; }
     const int n = s_h1Pref >= 0 ? s_h1Pref : (s_r[REG_VP] & 1);
@@ -638,7 +668,7 @@ static void h1Manage() {
     Debug::log("[ELM] HGFX buffer %d #%04X..#%04X in SRAM (the arena)", n, (unsigned)(s_h1Base - (n ? BUF1 : 0)), (unsigned)(s_h1Base - (n ? BUF1 : 0) + s_h1Size));
 }
 static void sramPromote() {
-    if (s_direct || s_h1 || s_gigaArenaRows || !s_buf || s_bpp != 8 || s_w != WIDTH || s_h != HEIGHT || !s_b1) return;
+    if (s_direct || s_h1 || s_gigaArenaRows || s_dm != mode || !s_buf || s_bpp != 8 || s_w != WIDTH || s_h != HEIGHT || !s_b1) return;
     if (s_sramRetry) { s_sramRetry--; return; }
     if ((int)s_sramOn[0] + (int)s_sramOn[1] >= SRAM_MAX) return;
     const int n = s_sramOn[0] ? 1 : s_sramOn[1] ? 0 : s_use[1] > s_use[0];
@@ -893,11 +923,12 @@ void reset() {
     s_hamHold = 0; s_hamLate = 0; s_hamCubeOn = false;
     if (s_buf) memset(s_buf, 0, BUF_SIZE);
     s_fullDraw = true; dirtyAll();
-    mode = 0; g20 = 0; s_e20 = 0; rgbOrder = false;
+    mode = 0; g20 = 0; s_e20 = 0; rgbOrder = false; s_h20 = 0; dispSet(0);
     memset(s_r, 0, sizeof(s_r));
     s_r[REG_MASK] = 0xFF;
     memcpy(s_e, s_r, sizeof(s_e));
     g_busyUntil = 0;
+    s_slotsForeign = true;
     if (was) { s_live = false; VIDEO::paper_hold = false; VIDEO::applyPalette(); }
 }
 
@@ -1332,8 +1363,9 @@ void setG20(uint8_t v) {
 // and the scroll area W x H (0 = the whole mode), words. Read by the display: the area's
 // pixel (x, y) comes from ((x + SCROLL_X) mod W, (y + SCROLL_Y) mod H), what is outside
 // stays. Not queued (nothing draws by them); renderFrame takes them once a frame. SCION
-// scrolls its playfield this way. 8 bpp modes only; DISPLAY_MODE (h20) is not done.
+// scrolls its playfield this way. 8 bpp modes only. h20 = DISPLAY_MODE (dispRefresh).
 static void scrollReg(uint8_t r, uint8_t v) {
+    if (r == 0x20) { if (s_h20 != v) { s_h20 = v; s_fbDirty = true; } return; }
     if (r < 0x18 || r > 0x1F || s_scroll[r - 0x18] == v) return;
     s_scroll[r - 0x18] = v;
     s_fbDirty = true; s_fullDraw = true;
@@ -1343,7 +1375,7 @@ static void scrollReg(uint8_t r, uint8_t v) {
 static const uint8_t* scrollLine(const uint8_t* own, const uint8_t* src, int sx, int w, uint8_t* out) {
     memcpy(out, src + sx, (size_t)(w - sx));
     if (sx) memcpy(out + w - sx, src, (size_t)sx);
-    if (w < s_w) memcpy(out + w, own + w, (size_t)(s_w - w));
+    if (w < d_w) memcpy(out + w, own + w, (size_t)(d_w - w));
     return out;
 }
 
@@ -1642,10 +1674,10 @@ static inline bool indexedBorder();
 static void paletteHist(uint32_t* hist) {
     memset(hist, 0, 256 * sizeof(uint32_t));
     if (s_buf) {
-        const uint8_t* buf = bufN(s_r[REG_VP] & 1);
-        for (int y = 0; y < s_h; y += 8) {
-            const uint8_t* row = buf + (uint32_t)y * s_stride;
-            for (int x = 0; x < s_w; x += 3) hist[pxGet(row, x)]++;
+        const uint8_t* buf = dispBuf(s_r[REG_VP] & 1);
+        for (int y = 0; y < d_h; y += 8) {
+            const uint8_t* row = buf + (uint32_t)y * d_stride;
+            for (int x = 0; x < d_w; x += 3) hist[pxGetD(row, x)]++;
         }
     }
     if (indexedBorder()) hist[VIDEO::borderColor & 7] += 2000;   // a third of the area
@@ -1719,6 +1751,12 @@ static void paletteOverflow(const uint8_t* rep, Take take) {
 // colours, and the playfield's shadow edges showed the turret green until the redraw
 // caught up (hw 2026-12-30, 40 FPS).
 static uint32_t s_sprPalGen = ~0u;
+// s_slotsForeign: slotCol is a cache of what the video palette holds, and only paletteProgram / spriteMap
+// keep it. Anybody else who writes the slots (VIDEO::applyPalette at a reset or on leaving
+// the extra video, the pair palette, HAM, the cube, Radastan) sets this, and the next deal
+// forgets the cache. Without it spriteMap's `own` skipped the write of every colour the
+// sprites had before: after F11 the same game got the ZX palette's colours in its sprite
+// slots - SCION's playfield is sprites (owner on hw 2026-12-30).
 static bool spriteMap() {
     Hot* H = s_hot;
     const uint8_t* sp = ElmSprite::palette();
@@ -2163,7 +2201,7 @@ static inline bool indexedBorder() { return s_live && s_hot && mode >= 3 && (g20
 
 uint8_t pairBorder(uint8_t zx) {
     if (!s_hot) return zx;
-    if (indexedBorder() && !s_zxPair) return s_hot->pidx[(zx & 7) & (mode >= 6 && mode <= 7 ? 3 : 7)];
+    if (indexedBorder() && !s_zxPair) return s_hot->pidx[(zx & 7) & (s_dm >= 6 && s_dm <= 7 ? 3 : 7)];
     if (!s_zxPair) return s_hot->zxp[zx & 15];
     return zx & 15;
 }
@@ -2813,10 +2851,11 @@ template <class F> static inline __attribute__((always_inline)) void hamSample(i
         // PSRAM per table pixel: the histogram was 1.3-1.4 ms of PF2026's re-check, hw 2026-11-24).
         uint32_t ct[64];
         for (int i = 0; i < 64; i++) ct[i] = tableRgb(s_col + i * 3);
-        for (int y = 0; y < s_h; y += 4) {
-            const uint8_t* p = rowOf(n0, y);
+        const int w = d_bpp == 8 && d_w == 360 ? 360 : WIDTH;   // HGFX 7 (PF2027: HAM8 on 360x288)
+        for (int y = 0; y < d_h; y += 4) {
+            const uint8_t* p = s_dm == mode ? rowOf(n0, y) : dispBuf(n0) + (uint32_t)y * d_stride;
             uint32_t c = 0;
-            for (int x = 0; x < WIDTH; x++) {
+            for (int x = 0; x < w; x++) {
                 const uint32_t b = p[x], v = (b & 0x3F) << 2;
                 switch (b >> 6) {
                 case 0:  c = ct[b & 0x3F];                break;
@@ -2885,6 +2924,39 @@ static bool hamProgram(bool force, bool exact) {
     int n = 0;
     for (int b = 0; b < HAM_BINS; b++) n += h[b] != 0;
     if (!n) return false;
+    // A picture that stands, or grows by a pixel a frame (PF2027's ray tracer: an hour for
+    // 103 680 pixels): the timer pass saw a histogram a few pixels off the last one, cut it
+    // a little differently and, sticky, moved live slots under colours still on screen -
+    // every 1.5 s a patch of the red ball went pink until a later pass put it back (hw
+    // video 2026-12-30), and each pass was 5-12 ms of core0 plus a full draw. The picture's
+    // signature (64 coarse bins of the sampled histogram) against the one the palette was
+    // last dealt from: under 2 % of the pixels moved = the palette stands, no pass; and a
+    // pass that comes after 5 s of those (the drift added up) deals exact, as for a slide.
+    // A video moves more than that between two passes and stays sticky, as before.
+    static uint16_t s_sig[64];
+    static bool s_sigExact;              // the last dealt pass was exact (nothing left to settle)
+    static uint8_t s_sigSkips;           // passes skipped since
+    uint16_t sig[64] = { 0 };
+    uint32_t tot = 0, moved2 = 0;
+    for (int b = 0; b < HAM_BINS; b++) if (h[b]) {
+        uint16_t& q = sig[((b >> 10) & 3) << 4 | ((b >> 6) & 3) << 2 | ((b >> 2) & 3)];
+        const uint32_t v = (uint32_t)q + h[b];
+        q = (uint16_t)(v > 0xFFFF ? 0xFFFF : v);
+        tot += h[b];
+    }
+    for (int i = 0; i < 64; i++) moved2 += (uint32_t)(sig[i] > s_sig[i] ? sig[i] - s_sig[i] : s_sig[i] - sig[i]);   // each moved pixel counts twice
+    const bool still = moved2 * 25 < tot;
+    if (!force && s_ham->n && still) {
+        if (s_sigExact) {
+            if (s_sigSkips < 255) s_sigSkips++;
+#if HOST_BUILD
+            if (getenv("PICOSPECCY_HAMLOG") && !(s_sigSkips & 15)) Debug::log("[ELM] HAM check: picture stands (%u of %u moved), %u passes skipped", (unsigned)(moved2 / 2), (unsigned)tot, s_sigSkips);
+#endif
+            s_hamWrote = false;
+            return true;
+        }
+        exact = true;                    // settled after a sticky pass
+    } else if (!force && s_ham->n && s_sigSkips >= 10) exact = true;   // slow drift, not a video
 #if HOST_BUILD
     // bench: the screen's true HAM colours (every row, R G B bytes) whenever the picture
     // changes, for tools/ham_quant_model.py (what the slots / the bin table / the dither cost).
@@ -3077,6 +3149,7 @@ static bool hamProgram(bool force, bool exact) {
     const uint32_t stickUse = stick;
 #endif
     s_palSum = sum; s_palNb = nb;
+    memcpy(s_sig, sig, sizeof s_sig); s_sigExact = stickUse == 0; s_sigSkips = 0;
     for (int i = 0; i < nb; i++) {
         const int j = ord[i];
         // Near enough to a slot we have (live or not): that slot serves the colour.
@@ -3135,11 +3208,11 @@ static void cubeProgram() {
 
 static bool wantPairFor2() {             // HGFX 2: text or a picture (owner's rule)
     uint32_t* hist = s_hot->hist; memset(hist, 0, 256 * sizeof(uint32_t));
-    const uint8_t* buf = bufN(s_r[REG_VP] & 1);
+    const uint8_t* buf = dispBuf(s_r[REG_VP] & 1);
     uint32_t total = 0;
-    for (int y = 0; y < s_h; y += 8) {
-        const uint8_t* p = buf + (uint32_t)y * s_stride;
-        for (int x = 0; x < s_w; x += 3) { hist[p[x]]++; total++; }
+    for (int y = 0; y < d_h; y += 8) {
+        const uint8_t* p = buf + (uint32_t)y * d_stride;
+        for (int x = 0; x < d_w; x += 3) { hist[p[x]]++; total++; }
     }
     uint32_t top = 0;
     for (int i = 0; i < 16; i++) {
@@ -3393,7 +3466,79 @@ ELM_HOT static uint32_t pairSig(const uint8_t* scr, const uint8_t* scr2, bool id
     return h;
 }
 
-static void displayLatch() { memcpy(s_scrollL, s_scroll, sizeof s_scrollL); ElmSprite::latch(); }
+static void displayLatch() {
+    memcpy(s_scrollL, s_scroll, sizeof s_scrollL);
+    ElmSprite::latch(mode >= 3 && d_w >= 360 && d_w != 512 ? 0 : 48);
+}
+
+// Sprites on the border of a 256 x 192 picture (Reference: "drawn over the whole visible
+// HDMI area, the border included; the border counts as background index 0"). The border
+// itself is the generic video's (VIDEO::brd, repainted only when it changes): a row with
+// a sprite - or one a sprite left - gets its border part again in the frame's border
+// colour, then the sprites. Beam-exact border stripes are lost on those rows only.
+// all: every such row (a full draw, or the border was repainted under the sprites).
+// Sprite colours on a pair frame: the nearest of its 16 colours, as the pair (c, c), which
+// every pair table keeps where the shared one has it.
+static void pairSpriteMap(uint8_t* out) {
+    const uint8_t* sp = ElmSprite::palette();
+    const uint8_t* same = &VIDEO::profi_pair_lookup[0][0];
+    for (int i = 0; i < 256; i++) {
+        const uint32_t c = tableRgb(sp + i * 3);
+        uint32_t bd = ~0u; int b = 0;
+        for (int k = 0; k < 16; k++) {
+            const uint32_t d = dist(s_zxPair ? VIDEO::zxRgb((uint8_t)k) : s_hot->pal[k], c);
+            if (d < bd) { bd = d; b = k; }
+        }
+        out[i] = same[b * 17];
+    }
+}
+// outPair with the sprites over the row: the pair bytes first (Hot::slots), then the
+// sprites, a framebuffer byte a sprite pixel. fx: the row's first byte in the frame.
+ELM_ROW static void outPairSpr(int fy, int x0, const uint8_t* l, int bytes, const uint8_t* cmap) {
+    if (!ElmSprite::rowOn(fy)) { outPair(fy, x0, l, bytes); return; }
+    uint8_t* o = s_hot->slots;
+    const uint8_t* lut = &VIDEO::profi_pair_lookup[0][0];
+    for (int x = 0; x < bytes; x++) o[x] = lut[l[x * 2] * 16 + l[x * 2 + 1]];
+    ElmSprite::row(x0, fy, o, nullptr, bytes, cmap);
+    outDirect(fy, x0, o, bytes);
+}
+
+static void spriteBorder(int x0, int y0, bool all, const uint8_t* cmap = nullptr) {
+    Hot* H = s_hot;
+    if (!cmap) cmap = H->sprMap;
+    // Nothing on the border now and nothing left there by the last frame: WOLF2026's
+    // sprites all sit in the picture, and its rows are not touched here.
+    static bool s_was;
+    const bool out = ElmSprite::outside(x0, y0, WIDTH, HEIGHT);
+    if (!out && !s_was) return;
+    if (out != s_was) all = true;
+    s_was = out;
+    const int xres = VIDEO::vga.xres, yres = VIDEO::vga.yres;
+    static uint32_t s_brdSeen;
+    const uint32_t brd = VIDEO::brd;
+    if (brd != s_brdSeen) { s_brdSeen = brd; all = true; }
+    const uint8_t bc = (uint8_t)brd;
+    const int xr = x0 + WIDTH, nr = (xres - xr) & ~3, nl = x0 & ~3;
+    for (int r = 0; r < yres && r < 320; r++) {
+        if (!(all ? ElmSprite::rowHas(r) : ElmSprite::rowNeeds(r))) continue;
+        if (r < y0 || r >= y0 + HEIGHT) {
+            memset(H->slots, bc, (size_t)xres);
+            ElmSprite::row(0, r, H->slots, nullptr, xres, cmap);
+            outDirect(r, 0, H->slots, xres & ~3);
+            continue;
+        }
+        if (nl > 0) {
+            memset(H->slots, bc, (size_t)nl);
+            ElmSprite::row(0, r, H->slots, nullptr, nl, cmap);
+            outDirect(r, 0, H->slots, nl);
+        }
+        if (nr > 0) {
+            memset(H->slots, bc, (size_t)nr);
+            ElmSprite::row(xr, r, H->slots, nullptr, nr, cmap);
+            outDirect(r, xr, H->slots, nr);
+        }
+    }
+}
 
 static void renderFrame() {
     const int xres = VIDEO::vga.xres, yres = VIDEO::vga.yres, x0 = (xres - WIDTH) / 2, y0 = VIDEO::screenTopRows();
@@ -3437,6 +3582,12 @@ static void renderFrame() {
             const bool cow = g_cowOn && s_cowBase[0];                 // copy-on-write capture (cowBegin)
             const uint8_t* top = cow ? s_cowBase[0] : s_drawTop ? s_drawTop : zx0;   // the frame end's screens
             const uint8_t* bot = cow ? s_cowBase[1] : s_drawTop ? s_drawBot : keyBottom;
+            // The hardware sprites over the pair frame: a framebuffer byte is two picture
+            // pixels of the frame's 16 colours, and a sprite unit at scale 2x is that byte -
+            // the sprite's colour goes to the nearest of the 16, as the pair (c, c), which
+            // every pair table keeps where the shared one has it. Hot::line2 = the map.
+            const bool spr = ElmSprite::frame(x0, y0, false);
+            if (spr && ElmSprite::changed()) s_pairStale = true;
             const uint32_t sig = cow ? pairSigCow(idx, lut, x0, y0) : pairSig(top, bot, idx, lut, x0, y0);
             static uint32_t s_sig; static uint8_t s_clean;
             enum { PAIR_CLEAN = 9 };
@@ -3455,11 +3606,22 @@ static void renderFrame() {
             s_sig = sig; s_clean = 0; s_pairStale = false;
             { uint32_t m = 0; for (uint8_t c = 0; c < 32; c++) if (keyIs(c)) m |= 1u << c; s_keyMask = m; }
             if (idx && s_cnt2) memset(s_cnt2, 0, 8192);   // the census of THIS draw (pairLutUpdate)
+            if (spr) pairSpriteMap(H->line2);
+            const auto over = [&](int y) {
+                const int fy = y0 + y;
+                if (!spr || !ElmSprite::rowOn(fy)) return;
+                const uint8_t* fb = VIDEO::vga.frameBuffer[fy] + x0;
+                for (int x = 0; x < WIDTH; x++) H->line[x] = fb[x ^ 2];
+                ElmSprite::row(x0, fy, H->line, nullptr, WIDTH, H->line2);
+                outDirect(fy, x0, H->line, WIDTH);
+            };
             if (!cow) {
-                for (int y = 0; y < HEIGHT; y++)
+                for (int y = 0; y < HEIGHT; y++) {
                     pairRowFast(top + (uint32_t)y * 64, top + 0x3000 + (y >> 2) * 64,
                                 bot ? bot + (uint32_t)y * 64 : nullptr, bot ? bot + 0x3000 + (y >> 2) * 64 : nullptr,
                                 idx, lut, y0 + y, x0);
+                    over(y);
+                }
             } else {
                 const uint8_t* st = s_snap; const uint8_t* sb = s_snap + SNAP_BYTES;
                 for (int y = 0; y < HEIGHT; y++) {
@@ -3482,20 +3644,34 @@ static void renderFrame() {
                         }
                         break;
                     }
+                    over(y);
                 }
             }
+            if (spr) spriteBorder(x0, y0, true, H->line2);
         }
         return;
     }
-    if (!mode) {                         // KeyLayer over the ZX screen
+    if (!mode) {                         // KeyLayer over the ZX screen, and / or the sprites over it
+        const bool spr0 = ElmSprite::frame(x0, y0, false);
         for (int y = 0; y < HEIGHT; y++) {
             zxLine(zx0, y, H->line);
-            zxLine(keyBottom, y, H->line2);
-            for (int x = 0; x < WIDTH; x++) if (keyIs(H->line[x])) H->line[x] = H->line2[x];
+            if (keyBottom) {
+                zxLine(keyBottom, y, H->line2);
+                for (int x = 0; x < WIDTH; x++) if (keyIs(H->line[x])) H->line[x] = H->line2[x];
+            }
+            if (spr0) ElmSprite::row(x0, y0 + y, H->line, nullptr, WIDTH, H->sprMap);
             outDirect(y0 + y, x0, H->line, WIDTH);
         }
+        if (spr0) spriteBorder(x0, y0, true);
         return;
     }
+    // From here down the names are the DISPLAY's geometry (DISPLAY_MODE): the engine's
+    // own while h20 is off.
+    const bool dOwn = s_dm == mode;
+    const int s_w = d_w, s_h = d_h, s_stride = d_stride, s_bpp = d_bpp;
+    const auto bufN = [](int n) -> const uint8_t* { return dispBuf(n); };
+    const auto rowAbs = [s_stride](int n, int y) -> uint32_t { return (n ? d_b1 : 0) + (uint32_t)y * (uint32_t)s_stride; };
+    const auto rowOf = [&](int n, int y) -> const uint8_t* { return dOwn ? Hgfx::rowOf(n, y) : s_buf + rowAbs(n, y); };
     const uint8_t live0 = s_liveShown;
     int shown = live0 & 0x80 ? live0 & 1 : s_e[REG_VP] & 1;
     const uint8_t* buf = bufN(shown);
@@ -3513,7 +3689,7 @@ static void renderFrame() {
     // Dirty rows (s_dirty): the rows below are drawn only where the engine stored since
     // the last draw, unless the draw is full. The key is everything the row -> picture
     // mapping depends on besides the palette (that sets s_fullDraw itself).
-    const uint32_t key = (uint32_t)shown | (uint32_t)feature << 8 | (uint32_t)s_e20 << 16 | (uint32_t)mode << 24;
+    const uint32_t key = (uint32_t)shown | (uint32_t)feature << 8 | (uint32_t)s_e20 << 16 | (uint32_t)s_dm << 24;
     bool full = __atomic_exchange_n(&s_fullDraw, false, __ATOMIC_ACQ_REL);
     if (key != s_drawKey || under || ++s_partialDraws >= 10) full = true;
     if (full) { s_partialDraws = 0; s_drawKey = key; }
@@ -3537,13 +3713,32 @@ static void renderFrame() {
     s_drawnBytes = 0;
     // The hardware sprites over the picture's rows; a row they sit on (or left) is drawn
     // when they changed, dirty or not.
-    const bool spr = !s_pair && feature != 2 && ElmSprite::frame(fullScreen ? (xres - 360) / 2 : x0, fullScreen ? (yres - 288) / 2 : y0);
+    // HAM8 on the 360 x 288 mode (HGFX 7; PF2027, core 20261203): the row through hamLine.
+    const bool hamFull = fullScreen && feature == 2 && s_bpp == 8 && s_w == 360;
+    const bool spr = (feature != 2 || hamFull) && ElmSprite::frame(fullScreen ? (xres - 360) / 2 : x0, fullScreen ? (yres - 288) / 2 : y0, fullScreen);
     // The display scroll (scrollReg), 8 bpp pictures of up to 360 px.
     int scW = s_scrollL[4] | s_scrollL[5] << 8, scH = s_scrollL[6] | s_scrollL[7] << 8;
     if (!scW || scW > s_w) scW = s_w;
     if (!scH || scH > s_h) scH = s_h;
     const int scX = (s_scrollL[0] | s_scrollL[1] << 8) % scW, scY = (s_scrollL[2] | s_scrollL[3] << 8) % scH;
     const bool scroll = (scX || scY) && s_bpp == 8 && s_w <= 360 && feature != 1;
+    // Sprites over a HAM picture: their colours on the picture's own slots (the bin table
+    // or the cube), nearest. H->line2 holds the map; the HAM rows do not use it.
+    // On a pair frame (HGFX 2 as text, 3, 4, 5): Hot::slots' tail holds the map, its head
+    // is the row's scratch (outPairSpr, spriteBorder; a row is at most 360 bytes).
+    uint8_t* const pmap = H->slots + sizeof H->slots - 256;
+    if (spr && s_pair) pairSpriteMap(pmap);
+    if (spr && hamFull && !s_pair) {
+        const uint8_t* sp = ElmSprite::palette();
+        for (int i = 0; i < 256; i++) {
+            const uint32_t c = tableRgb(sp + i * 3);
+            if (!s_ham || !s_ham->n) { H->line2[i] = cubeSlot(c, 0, 0); continue; }
+            const uint32_t b = rgbBin((int)(c >> 16), (int)((c >> 8) & 255), (int)(c & 255));
+            uint8_t v = s_ham->lut[b];
+            if (v == 0xFF) v = s_ham->lut[b] = hamNearest(b);
+            H->line2[i] = v;
+        }
+    }
     if (fullScreen) {
         // 360x288 and the PAL modes fill the framebuffer; a smaller one shows the middle.
         const int rows = s_h > 300 ? yres : s_h > yres ? yres : s_h;
@@ -3559,13 +3754,23 @@ static void renderFrame() {
             const uint32_t srow2 = scRow ? (srow + (uint32_t)scY) % (uint32_t)scH : srow;
             if (!full && !rowDirty(rowAbs(shown, (int)srow)) && !(scRow && rowDirty(rowAbs(shown, (int)srow2))) &&
                 !(spr && ElmSprite::rowNeeds(r))) continue;
+            if (hamFull) {
+                // The whole row from its first pixel (a HAM pixel depends on the one to its left).
+                const uint8_t* hp = scRow ? scrollLine(p, buf + srow2 * s_stride, scX, scW, H->line + 360) : p;
+                const int skip = (360 - xres) / 2;
+                s_drawnBytes += (uint32_t)s_stride;
+                hamLine(hp, 360, r, H->slots);
+                if (spr) ElmSprite::row(0, r, H->slots + skip, nullptr, xres, H->line2);
+                outDirect(r, 0, H->slots + skip, xres);
+                continue;
+            }
             if (scRow) p = scrollLine(p, buf + srow2 * s_stride, scX, scW, H->line2);
             s_drawnBytes += (uint32_t)s_stride;
             if (s_w == 720) {
                 const int skip = (720 - xres * 2) / 2;
                 if (s_pair) {
                     mapLinePx(p, skip, 1, H->pidx, H->line, xres * 2);
-                    outPair(r, 0, H->line, xres);
+                    if (spr) outPairSpr(r, 0, H->line, xres, pmap); else outPair(r, 0, H->line, xres);
                 } else {
                     mapLinePx(p, skip, 2, H->map, H->slots, xres);
                     if (spr) ElmSprite::row(0, r, H->slots, nullptr, xres, H->sprMap);
@@ -3596,7 +3801,7 @@ static void renderFrame() {
         if (s_bpp != 8) {                // HGFX 3: 16 colours, every second row of 384
             if (s_pair) {
                 mapLinePx(p, 0, 1, H->pidx, H->line, 512);
-                outPair(y0 + y, x0, H->line, WIDTH);
+                if (spr) outPairSpr(y0 + y, x0, H->line, WIDTH, pmap); else outPair(y0 + y, x0, H->line, WIDTH);
             } else {
                 mapLinePx(p, 0, 2, H->map, H->slots, WIDTH);
                 if (spr) ElmSprite::row(x0, y0 + y, H->slots, nullptr, WIDTH, H->sprMap);
@@ -3608,7 +3813,7 @@ static void renderFrame() {
             memcpy(H->line2, p, WIDTH * 2);
             if (feature == 1) fillLine(H->line2, 512);
             mapLine8(H->line2, H->pidx, H->line, 512);
-            outPair(y0 + y, x0, H->line, WIDTH);
+            if (spr) outPairSpr(y0 + y, x0, H->line, WIDTH, pmap); else outPair(y0 + y, x0, H->line, WIDTH);
             continue;
         }
         const uint8_t* q = p;
@@ -3658,6 +3863,7 @@ static void renderFrame() {
         if (spr) ElmSprite::row(x0, y0 + y, H->slots, q, WIDTH, H->sprMap);
         outDirect(y0 + y, x0, H->slots, WIDTH);
     }
+    if (spr && s_w <= 512) spriteBorder(x0, y0, full, s_pair ? pmap : nullptr);
     if (flipped) s_fullDraw = true;      // the rows above are the old buffer's
 }
 
@@ -3674,14 +3880,31 @@ static __attribute__((noinline)) void drawFrame() {
 #endif
 }
 
+// DISPLAY_MODE as this frame end has it (core0): a change waits for the drawing core, gives
+// the SRAM row arenas back (they are laid out by the engine's mode) and asks for the
+// palette and a full draw, as a mode change does.
+static void dispRefresh() {
+    const uint8_t w = dispWant();
+    if (w == s_dm) return;
+    drain();
+    if (w != mode) {
+        sramOff(true);
+        if (s_h1) { h1Off(true, "display mode"); Elm::remap(); }
+    }
+    Debug::log("[ELM] HGFX display mode %u (g_zxi_001 = %u, h20 = %02X)", w, mode, s_h20);
+    dispSet(w);
+    s_palDirty = true; s_palAll = true; s_fbDirty = true; s_fullDraw = true;
+}
+
 // The palette a frame needs, or a change of output.
 static void frameSetup() {
     uint32_t* rgb = s_hot->rgb; uint32_t* hist = s_hot->hist;   // wantPairFor2 uses hist first, done by then
+    dispRefresh();
     const bool hr = mode == 1 || mode == 2;
-    bool wantPair = (hr && !hrcGiga()) || mode == 5 || mode == 6 || mode == 7;
+    bool wantPair = (hr && !hrcGiga()) || s_dm == 5 || s_dm == 6 || s_dm == 7;
     if (!hrcGiga()) s_gigaPrev = false;
     else hrcZxFill();                    // core1 idle here (frameEnd / repaint drained)
-    if (mode == 4) {
+    if (s_dm == 4) {
         if (s_pairHold) s_pairHold--;
         else { wantPair = wantPairFor2(); s_pairWant2 = wantPair; s_pairHold = 25; }
         wantPair = s_pairWant2;
@@ -3724,18 +3947,19 @@ static void frameSetup() {
             if (keyBottom) hist[keyColour & 31] = 0;   // the key is never seen
             if (s_snapWant) { s_snapWant = false; s_snapPosted = pairSnapPost(); }   // the screens are read: core1 copies now
         } else {
-            n = mode == 4 ? 256 : mode == 5 ? 16 : 4;
+            n = s_dm == 4 ? 256 : s_dm == 5 ? 16 : 4;
             for (int i = 0; i < n; i++) { rgb[i] = tableRgb(s_col + i * 3); hist[i] = (uint32_t)(n - i); }
-            if (mode == 4) {
-                const uint8_t* buf = bufN(s_r[REG_VP] & 1);
+            if (s_dm == 4) {
+                const uint8_t* buf = dispBuf(s_r[REG_VP] & 1);
                 memset(hist, 0, 256 * sizeof(uint32_t));
-                for (int y = 0; y < s_h; y += 8) for (int x = 0; x < s_w; x += 3) hist[buf[(uint32_t)y * s_stride + x]]++;
+                for (int y = 0; y < d_h; y += 8) for (int x = 0; x < d_w; x += 3) hist[buf[(uint32_t)y * d_stride + x]]++;
                 // The indexed border is a third of the picture's area and needs its own
                 // colour among the 12 (the samples above are 4104).
                 if (indexedBorder()) hist[VIDEO::borderColor & 7] += 2000;
             }
         }
         pairPalette(hist, rgb, n);
+        s_slotsForeign = true;
         s_fullDraw = true;                   // pidx may have moved: every pair row again
         if (s_pair) { for (int i = 0; i < 16; i++) {
             uint32_t bd = ~0u; const uint32_t z = VIDEO::zxRgb((uint8_t)i);
@@ -3744,6 +3968,7 @@ static void frameSetup() {
     }
     if (s_pair) { pairOff(); s_palDirty = true; s_palAll = true; s_fullDraw = true; }
     if (radastan && !mode) {
+        s_slotsForeign = true;
         for (int i = 0; i < 16; i++) {
             const uint8_t g = VIDEO::ulaplus_palette[radBank * 16 + i];
             const uint32_t r3 = (g >> 2) & 7, g3 = g >> 5, b2 = g & 3;
@@ -3753,6 +3978,7 @@ static void frameSetup() {
     }
     if (hrcGiga() || (mode >= 3 && s_r[REG_FEATURE] == 2)) {   // HAM, HRC mixed: a palette of the picture, refreshed twice a second
         const bool need = s_palDirty || !s_palValid;
+        s_slotsForeign = true;
         // Twice a second while the machine keeps up. Behind (the frame that just ended
         // was late, or the next one is a skip) the re-check WAITS for a frame with slack:
         // it is 5-12 ms of core0 (plus the drain of core1's last draw) and, when slots
@@ -3816,10 +4042,21 @@ static void frameSetup() {
         } else s_hamHold--;                  // never 0 here: 0 took one of the branches above
         return;
     }
+    if (s_slotsForeign && s_hot) {
+        s_slotsForeign = false;
+        memset(s_hot->slotCol, 0xFF, sizeof s_hot->slotCol);   // no 24-bit colour: every slot is written
+        s_palDirty = true;
+    }
     if (s_palDirty || !s_palValid) {
         s_palDirty = false; s_palValid = true;
         s_palRecheck = 0;
         if (mode) { paletteProgram(s_palAll); s_palAll = false; s_fullDraw = true; spriteMap(); }
+        else {                               // the ZX screen with sprites: every slot is theirs
+            for (int k = 0; k < PAL_K; k++) if (s_hot->claim[k] != 2) s_hot->claim[k] = 0;
+            spriteMap();
+        }
+    } else if (!mode && s_sprPalGen != ElmSprite::palGen()) {
+        spriteMap();
     } else if (mode && s_palOver && ++s_palRecheck >= 25) {
         // Over the slots: the picture decides who has one, and it is drawn after its
         // palette came. Slots move only when the picture's colours moved.
@@ -3901,11 +4138,16 @@ static void frameEndBody() {
     // PERF-A und=, clamp ~40). setAhead returns at once while the value holds.
     gsAhead(true);
     if (s_direct && !s_directWant && s_directHold && !--s_directHold) s_direct = false;
-    const bool want = (mode >= 1 || keyBottom || radastan) && ensure();
+    // Sprites over the plain ZX screen: the engine draws it (zxLine) while a sprite is
+    // visible, and for a second after the last one left.
+    static uint8_t s_sprHold;
+    if (ElmSprite::visible()) s_sprHold = 50; else if (s_sprHold) s_sprHold--;
+    const bool want = (mode >= 1 || keyBottom || radastan || s_sprHold) && ensure();
     if (want != s_live) {
         s_live = want;
         VIDEO::paper_hold = want;
         s_palDirty = true; s_palValid = false; s_palAll = true;
+        s_slotsForeign = true;
         if (!want) {
             // The 48 KB go back to the heap the moment the program leaves the extra
             // video; a return to it earns them again through the lag rule.
@@ -3965,7 +4207,7 @@ static void frameEndBody() {
         if (!s_c1Drawing && !s_pairGo) supersede = true;
         else s_c0Hold = false;
     }
-    if (!supersede && (s_pair || mode == 4 || hrcGiga())) drain();   // the pair tables are rewritten under the frame; the HRC mix shares scratch
+    if (!supersede && (s_pair || s_dm == 4 || hrcGiga())) drain();   // the pair tables are rewritten under the frame; the HRC mix shares scratch
     gigaArenaManage();
     if (g_cowOn && (supersede || s_drawDone == s_drawPosted)) cowEnd();   // its draw is done (or held off and re-dealt)
     if (s_cowBackoff) s_cowBackoff--;
@@ -4048,7 +4290,7 @@ static void frameEndBody() {
     }
     {
         const bool alone = mode >= 3 && !s_pair && s_r[REG_FEATURE] != 2 &&
-                           ((s_w >= 360 && s_w != 512) || (g20 & 4));
+                           ((d_w >= 360 && d_w != 512) || (g20 & 4));
         { static uint32_t sprGen; const uint32_t g = ElmSprite::gen(); if (g != sprGen) { sprGen = g; s_fbDirty = true; } }
         if (alone && !s_fbDirty && s_cleanRun < 9) { s_cleanRun++; runFlush(); return; }
         s_fbDirty = false; s_cleanRun = 0;
@@ -4273,6 +4515,7 @@ posted:
 #endif
 }
 
+bool extraLive() { return s_live; }
 void repaint() { if (s_live) { drain(); s_pairStale = true; s_fullDraw = true; frameSetup(); displayLatch(); renderFrame(); } }
 
 // core1: a bounded batch, then back to the loop for the other pumps.
@@ -4435,7 +4678,7 @@ ELM_HOT void core1Pump() {
 #endif
 }
 void paletteLost() {
-    s_palDirty = true; s_palAll = true; s_fullDraw = true;
+    s_palDirty = true; s_palAll = true; s_fullDraw = true; s_slotsForeign = true;
     // HAM / HRC mixed: hamProgram writes only colours its slot cache (s_ham->rgb) does not
     // hold, so slots rewritten under it (VIDEO::applyPalette - the menu's Video > Palette
     // preview hands its slots back that way) stayed the G3R3B2 ramp: PF2026 in wrong
