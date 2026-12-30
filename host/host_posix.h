@@ -31,6 +31,8 @@ int host_disk_space(const char* path, uint64_t* total, uint64_t* avail);
 int host_set_mtime(const char* path, time_t t);
 // rename() that replaces an existing target, as POSIX rename does.
 int host_rename_replace(const char* from, const char* to);
+// Prints the caller's return addresses to stderr (for addr2line; the image has no ASLR).
+void host_backtrace_stderr(void);
 // The running .exe's path.
 const char* host_exe_path(void);
 // Makes [p, p+n) of the image readable and writable (committing it if needed).

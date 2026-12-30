@@ -37,3 +37,4 @@ bool host_kbdgrab_on();
 // Mouse grab (Ctrl+Alt+M): the mouse drives the emulated machine's.
 void host_mousegrab_set(SDL_Window* win, bool on);
 bool host_mousegrab_on();
+bool host_under_wine();   // NumLock events are Wine's own there, not the user's

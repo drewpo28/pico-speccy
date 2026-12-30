@@ -102,11 +102,11 @@ SECTIONS
   }
   /* pico-speccy: everything above is "flash" (below 0x11000000), everything from
      .data on is "SRAM" (0x20000000). The gap is one uninitialized section, so the
-     image stays contiguous; the 8 MB butter PSRAM at 0x11000000 lives inside it. */
+     image stays contiguous; the 16 MB butter PSRAM at 0x11000000 lives inside it. */
   __host_pad_start__ = ALIGN(__section_alignment__) ;
   .hpad __host_pad_start__ :
   {
-    /* host_winheap.c puts a tiny uninitialized ("bw") input section here, which
+    /* host_heap.c puts a tiny uninitialized ("bw") input section here, which
        gives the output section the BSS/read/write characteristics Windows wants. */
     *(.hpad)
     . = 0x20000000 - __host_pad_start__ ;
@@ -195,6 +195,8 @@ SECTIONS
   PROVIDE (end = .);
   PROVIDE ( _end = .);
    __end__ = .;
+  /* A mingw that links its own default manifest (winlibs, MSYS2) clashes with ours. */
+  /DISCARD/ : { *default-manifest.o(.rsrc .rsrc$*) }
   .rsrc BLOCK(__section_alignment__) : SUBALIGN(4)
   {
     KEEP (*(.rsrc))

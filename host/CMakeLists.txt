@@ -65,14 +65,22 @@ file(GLOB_RECURSE EXT_SRC CONFIGURE_DEPENDS
     ${ROOT}/external/tjpgd/*.c
     ${ROOT}/external/picomp3lib/*.c)
 file(GLOB XMP_SRC CONFIGURE_DEPENDS ${ROOT}/external/libxmp/*.c ${ROOT}/external/libxmp/loaders/*.c)
+if(WIN32)
+    # libxmp's own snprintf (win32.c) is not vendored: use mingw's.
+    set(XMP_WIN_FLAGS "-D__USE_MINGW_ANSI_STDIO=1")
+endif()
 set_source_files_properties(${XMP_SRC} PROPERTIES COMPILE_FLAGS
-    "-DLIBXMP_CORE_PLAYER -DLIBXMP_STATIC -I${ROOT}/external/libxmp -include ${ROOT}/src/player/pp_xmp_alloc.h")
+    "-DLIBXMP_CORE_PLAYER -DLIBXMP_STATIC -I${ROOT}/external/libxmp -include ${ROOT}/src/player/pp_xmp_alloc.h ${XMP_WIN_FLAGS}")
 # mbedTLS for HTTPS (TlsSock) and SSH: the Pico SDK's vendored copy with the
 # firmware's own config, so the host network client is the board's. Without it the
 # client (catalog over HTTPS, FTP, SSH) is left out and only the guest NIC works.
 set(PICO_SDK_PATH "$ENV{PICO_SDK_PATH}" CACHE PATH "Pico SDK (for its mbedTLS)")
 if(NOT PICO_SDK_PATH)
     file(GLOB _sdks "$ENV{HOME}/.pico-sdk/sdk/*")
+    if(NOT _sdks AND DEFINED ENV{USERPROFILE})   # cmd.exe has no HOME
+        file(TO_CMAKE_PATH "$ENV{USERPROFILE}" _profile)
+        file(GLOB _sdks "${_profile}/.pico-sdk/sdk/*")
+    endif()
     if(_sdks)
         list(SORT _sdks)
         list(REVERSE _sdks)
@@ -190,7 +198,7 @@ set_target_properties(pico-speccy PROPERTIES POSITION_INDEPENDENT_CODE OFF)
 if(WIN32)
     # PE: image base 0x10000000 without ASLR, sections laid out by win/pico-speccy.ld
     # (code + .rdata, then a gap holding the PSRAM window, then .data/.bss at
-    # 0x20000000); the heap is host_winheap.c's region at 0x30000000. The mingw
+    # 0x20000000); the heap is host_heap.c's region at 0x30000000. The mingw
     # runtime is linked in, so the .exe needs only SDL2.dll beside it.
     target_link_libraries(pico-speccy PRIVATE ${SDL2_LIBRARIES} ws2_32 iphlpapi winmm ole32 uuid)
     target_link_options(pico-speccy PRIVATE
@@ -224,7 +232,17 @@ else()
             set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/host_bt.cpp PROPERTIES COMPILE_DEFINITIONS HOST_BLUEZ=1)
         endif()
     endif()
+    # libstdc++ linked in and no archive symbol exported: the program's allocations all
+    # come from its own heap (host_heap.c), which the reboot inside the process puts
+    # back, and the libraries keep theirs (host_reboot.cpp).
     target_link_options(pico-speccy PRIVATE -no-pie
-        -Wl,-Ttext-segment=0x10000000 -Wl,-Tdata=0x20000000)
+        -Wl,-Ttext-segment=0x10000000 -Wl,-Tdata=0x20000000
+        -static-libstdc++ -static-libgcc -Wl,--exclude-libs,ALL
+        -Wl,--wrap=inotify_init1)
+    target_include_directories(pico-speccy PRIVATE ${ROOT}/external)
 endif()
+# The reboot inside the process tracks the program's own threads and files (host_reboot.cpp).
+target_link_options(pico-speccy PRIVATE
+    -Wl,--wrap=pthread_create -Wl,--wrap=open -Wl,--wrap=close -Wl,--wrap=fopen -Wl,--wrap=fclose
+    -Wl,--wrap=opendir -Wl,--wrap=closedir)
 target_link_directories(pico-speccy PRIVATE ${SDL2_LIBRARY_DIRS})

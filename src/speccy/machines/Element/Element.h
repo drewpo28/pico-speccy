@@ -14,7 +14,7 @@
 namespace Elm {
 
 enum { EK_NONE = 0, EK_TAKEN, EK_RESET, EK_SETUP };   // extraKey's answers (below)
-enum { WK_VRAM = 1, WK_REG = 2, WK_LCU = 5, WK_CHUNKY = 6, WK_COW = 13 };   // wrKind of the HGFX VRAM / register / LCU / chunky windows; the pair frame's captured screen (Hgfx::cowWrite)
+enum { WK_VRAM = 1, WK_REG = 2, WK_LCU = 5, WK_CHUNKY = 6, WK_LCU2 = 8, WK_COW = 13 };   // wrKind of the HGFX VRAM / register / LCU / chunky windows; the pair frame's captured screen (Hgfx::cowWrite)
 
 #if !ELEMENT_ZX
 // 4 MB images: no eLeMeNt (cmake/board.cmake, Element*.cpp not built). The callers in
@@ -128,6 +128,7 @@ bool memWriteCold(uint16_t address, uint8_t v);   // memWrite's flash part (memW
 extern volatile uint8_t g_elm_hgfxSlots;      // the chunky (HGFX Area) 8K slots
 extern uint8_t s_gIdx;                       // the g file index (#7C3B) behind #7D3B reads
 extern uint8_t* lcuRegs;                      // the LCU block (8K, registers at its start) once mapped
+extern uint8_t lcu2Regs[0x40];                // the LCU2 block (ElmLcu::SIZE)
 void masksRefresh();                          // the eLeMeNt loop's slot masks again after a wrKind change (Hgfx's COW)
 extern const uint8_t* vramHi;                 // g_zxi_021: the VRAM window's high address byte
 extern uint16_t slotPage[8];                  // chunky window: its 8K step per slot
@@ -200,7 +201,7 @@ static inline bool isPort(uint16_t address) {
     const uint8_t lo = (uint8_t)address;
     return lo == 0x3B || (lo & 0x9F) == 0x07 || (lo & 0xDF) == 0x53 ||
            (lo & 0x8F) == 0x0F || lo == 0x2B || (address & 0xF0FF) == 0x0003 ||
-           (address & 0xFEFF) == 0x9EFD || address == 0xEFF7 ||
+           (address & 0xFEFF) == 0x9EFD || address == 0xEFF7 || (address & 0x3FFF) == 0x3EDF ||   // #FEDF / #3EDF: K-Mouse detection
            (lo == 0xFD && ((address >> 8) == 0x7F || (address >> 8) == 0x1F || (address >> 8) == 0xDF || (address >> 8) == 0xFD));
 }
 #endif // ELEMENT_ZX

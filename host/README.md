@@ -20,11 +20,23 @@ lookup is case-insensitive, like FAT. Each open file keeps a 64 KB buffer
 cost no syscall each (they did: 1-3 MB/s under proot on Android), and what the
 emulator wrote reaches the host file at f_sync / f_close, not at every f_write.
 
-F1 opens the menu, F5 the file browser, F12 "reboots" (restarts the process) —
-the same keys as on the board. The firmware log goes to stderr. The window comes back
-from such a restart as it was (maximised, full screen, or its place and size): the state
-goes to the new process in `PICOSPECCY_WINDOW="<state> x y w h"` (state bit 0 = maximised,
-bit 1 = full screen), set in `host_restart()`.
+F1 opens the menu, F5 the file browser, F12 reboots — the same keys as on the
+board. The firmware log goes to stderr.
+
+A firmware reboot (F12, a new SD folder, a settings reboot) runs inside the process:
+the window, its size and the sound connection stay, the picture is black for the
+moment the emulator starts over (`host_reboot.cpp`: the emulator's threads stop, its
+files and sockets are closed, `.data` / `.bss` / the program's own heap go back to
+the copy taken before the first start). For that the program allocates from its own
+heap (`host_heap.c`, dlmalloc at a fixed address; libstdc++ is linked in), apart
+from the libraries'. `PICOSPECCY_REBOOT_EXEC=1` restarts the process instead, as
+before. Linux and Windows (under Wine) run 2026-12-29: reboot loops of 9-11 rounds,
+memory, threads and descriptors steady (measured on Linux); the SD folder switch run
+through `PICOSPECCY_SD_SWITCH=frame:dir` (the pick without its dialog) on both.
+
+The window is kept between runs: position, size, maximised / full screen go to
+`window.txt` beside `sd-folder.txt` (delete it for the default 1280x960).
+`PICOSPECCY_KEYTRACE=1` logs every SDL key event. The PSRAM is 16 MB.
 
 Settings > Bluetooth is the PC's own Bluetooth on Linux (`host_bt.cpp` over BlueZ on the
 system D-Bus; built in when libdbus-1-dev is there, the same library rtkit uses). Audio out
@@ -70,6 +82,17 @@ desktop's and the machine sees none.
 
 ### Windows
 
+On Windows itself: `build_all.bat HOST` -> `build-all\host\pico-speccy.exe`, log in
+`build-all\logs\HOST.log`. It needs cmake and ninja (the Pico SDK copies in `.pico-sdk` do) and two
+archives unpacked under `%USERPROFILE%\.pico-speccy-tools`:
+
+- `mingw\mingw64`: winlibs x86_64 **posix** seh UCRT (built with GCC 16.2.0, mingw-w64 14.0.0 r3);
+- `sdl2\SDL2-x.y.z`: `SDL2-devel-x.y.z-mingw.zip` (built with 2.32.10).
+
+`MINGW_BIN` / `SDL2_DIR` point it elsewhere. Built 2026-12-29, NOT run-tested: on that PC a Defender
+ASR rule (01443614-CD74-433A-B99E-2ECDC07BFC25, event 1121, "Permission denied" at start) blocks every
+freshly built .exe; that takes an exclusion from the administrator.
+
 Cross-built from Linux with mingw-w64 (posix threads) and the SDL2 mingw development
 package (`SDL2-devel-2.x-mingw.tar.gz` from libsdl-org/SDL releases):
 
@@ -87,8 +110,8 @@ manifest). The folder is `%USERPROFILE%\pico-speccy`. What differs from Linux:
   (the write-back relies on POSIX semantics of open files; it is next).
 - Memory layout, which the emulator relies on (ROM below 0x11000000, RAM above):
   `win/pico-speccy.ld` places code and `.rdata` at 0x10000000 and `.data`/`.bss` at
-  0x20000000 with one gap section between them that holds the 8 MB PSRAM window at
-  0x11000000; `host_winheap.c` puts every `malloc`/`new` into a region at
+  0x20000000 with one gap section between them that holds the 16 MB PSRAM window at
+  0x11000000; `host_heap.c` puts every `malloc`/`new` into a region at
   0x30000000 (dlmalloc, `external/dlmalloc`), since the Windows heap lives low.
 - Sockets go through `host_sock.cpp` (Winsock there), file I/O through
   `host_posix.h` / `host_posix_win.cpp`.
@@ -193,6 +216,7 @@ CONTENT from DIR; without it the mount answers "no FAT file system".
 * Coverage twin: `cmake -S host -B build-all/host-cov -G Ninja -DCMAKE_C_FLAGS="--coverage -DHOST_COVERAGE"
   -DCMAKE_CXX_FLAGS="--coverage -DHOST_COVERAGE"`; the exit path calls `__gcov_dump()` (it leaves through
   `_exit`), so stop it with SIGTERM (`timeout -s TERM`), not SIGKILL, and read the counts with `gcov -j`.
+* `PICOSPECCY_MOUSE=1` a mouse counts as connected (presence tests; it never moves).
 * `PICOSPECCY_MEMDUMP=file.bin:N` writes the Z80's 64K address space (current paging)
   at the N-th presented frame, on the same clock: for code a ROM unpacks into RAM
   (Karabas ROMain's menu), then `tools/z80disasm.py file.bin --raw --org 0`.

@@ -213,6 +213,9 @@ public:
 #if LYNX_ROM
     static void lynxFrameLoop(uint64_t loop_t0, bool pbbp, int nbp); // Camputers Lynx frame (flash, CPU.cpp)
 #endif
+#if ELEMENT_ZX
+    static void elmEintFrameLoop(uint64_t loop_t0, bool pbbp, int nbp); // eLeMeNt ZX frame with eINT on (flash, CPU.cpp)
+#endif
     static void samFrameLoop(uint64_t loop_t0, bool pbbp, int nbp, uint32_t zifi_pump_due); // SAM Coupe frame (flash, CPU.cpp) // Next frame rest, in the .nxovl window (CPU.cpp)
     template <bool NEXT> static void frameRest(uint64_t loop_t0, bool pbbp, int nbp, uint32_t zifi_pump_due);
 

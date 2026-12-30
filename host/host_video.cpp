@@ -40,7 +40,11 @@ volatile bool profi_ds80_active = false;
 }
 // Bench probe (PICOSPECCY_SLOTWATCH=1): a write into the eLeMeNt HGFX slots (16..231)
 // from anything but VIDEO::elmPaletteSet while the extra video is live.
+#ifdef _WIN32
+#include "host_posix.h"
+#else
 #include <execinfo.h>
+#endif
 #include <cstdio>
 volatile bool host_slot_guard = false;   // ElmHgfx: s_live
 volatile bool host_slot_elm = false;     // VIDEO::elmPaletteSet is writing
@@ -52,8 +56,12 @@ static void slotWatch(uint8_t i, uint32_t c) {
     if (host_palette[i] == (c & 0x00ffffff)) return;
     n++;
     fprintf(stderr, "[SLOTWATCH] frame %u slot %u %06X -> %06X\n", (unsigned)host_frames.load(), i, host_palette[i], c & 0x00ffffff);
+#ifdef _WIN32
+    host_backtrace_stderr();
+#else
     void* bt[8]; const int k = backtrace(bt, 8);
     backtrace_symbols_fd(bt, k, 2);
+#endif
 }
 extern "C" {
 void graphics_set_palette(uint8_t i, uint32_t c) { slotWatch(i, c); host_palette[i] = c & 0x00ffffff; }

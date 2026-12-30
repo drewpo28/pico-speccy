@@ -1966,9 +1966,35 @@ ELM_OVL_CODE __attribute__((noinline)) void elmRegStore(uint32_t a, uint32_t v) 
     *mem_desc_t::bank_dirty[slot] = true;
     MemESP::ramCurrent[slot][a & 0x1FFF] = (uint8_t)v;
 }
-ELM_OVL_CODE __attribute__((noinline)) void elmLcuStore(uint32_t a, uint32_t v) {
-    const uint32_t off = a & 0x1FFF;
-    if (off < ElmLcu::SIZE) ElmLcu::write(Elm::lcuRegs, (uint8_t)off, (uint8_t)v);
+// One body for both blocks: r = the LCU page (off = the slot offset) or the LCU2 block.
+ELM_OVL_CODE __attribute__((noinline)) void elmLcuCalc(uint8_t* r, uint32_t off, uint32_t v) {
+    if (off < ElmLcu::SIZE) ElmLcu::write(r, (uint8_t)off, (uint8_t)v);
+}
+static inline void elmLcuStore(uint32_t a, uint32_t v) { elmLcuCalc(Elm::lcuRegs, a & 0x1FFF, v); }
+// LCU2 (W_LCU2, the block over RAM at g_zxi_061): a member or an M byte. The generic
+// chain was poke8 -> elmPoke8Slow -> poke8_cold -> Elm::memWrite -> memWriteCold (flash)
+// with every gate before it failing first - PF2027's ray maths, ~20 % of core0 between
+// them (hw PC profile 2026-12-30, ezx1203i). The same result: +3 T, the block, then the
+// byte and the results into the page under the window (reads are plain memory). Only over
+// a plain store (Elm's wrSlot rules; below #4000 URAM Zone 0 as RAM with no divMMC page,
+// WOLF2026's window is #2900), not across a line tick, not under COW;
+// CMD and the rest of the window keep the generic chain.
+ELM_OVL_CODE static bool elmLcu2WrOk(uint32_t t, uint32_t a) {   // in the window: out of line it would be 140 B of shared RAM
+    if (!Elm::wrKind || Elm::wrKind[a >> 8] != Elm::WK_LCU2 || (a & 0xFF) >= ElmLcu::Q) return false;
+    if (a < 0x4000 && (Elm::g_elm_lowRam != 1 || MemESP::divmmc_mapped)) return false;   // elmPlainWrOk's rule
+    const uint32_t slot = a >> 13;
+    return t + 3 < VIDEO::ts_line_t && !Hgfx::g_cowOn && !Config::numMemWriteBP
+        && !((MemESP::wr_overlay_mask >> slot) & 1) && (uintptr_t)MemESP::ramCurrent[slot] >= 0x11000000u;
+}
+ELM_OVL_CODE __attribute__((noinline)) void elmLcu2Store(uint32_t a, uint32_t v) {
+    const uint32_t off = a & 0xFF, slot = a >> 13;
+    uint8_t* const r = Elm::lcu2Regs;
+    elmLcuCalc(r, off, v);
+    uint8_t* const p = MemESP::ramCurrent[slot] + (a & 0x1F00);
+    p[off] = (uint8_t)v;
+    memcpy(p + ElmLcu::M, r + ElmLcu::M, 16);        // M Q R
+    memcpy(p + ElmLcu::CPLZ, r + ElmLcu::CPLZ, 12);  // CPLZ SUB
+    *mem_desc_t::bank_dirty[slot] = true;
 }
 // -1: not an LCU read this path may take; else the extra wait T.
 static inline int elmLcuRdWait(uint32_t t, uint32_t a) {
@@ -2001,10 +2027,29 @@ ELM_OVL_CODE __attribute__((noinline)) uint32_t elmPeek16Slow(uint32_t t, uint32
     CPU::tstates = t;
     return Z80Ops::peek16((uint16_t)address);
 }
+// The HGFX chunky window (W_CHUNKY): poke8 -> poke8_cold -> Elm::memWrite ->
+// Hgfx::chunkyWrite with three gates before it, ~12 % of core0 around the store itself on
+// WOLF2026, which draws its walls a pixel at a time (hw PC profile 2026-12-30, wolf5). The
+// same result: +3 T, chunkyWrite, nothing in the RAM below (memWrite returns true). Not
+// across a line tick, not under the COW capture; below #4000 the generic chain (divMMC).
+static inline bool elmChunkWrOk(uint32_t t, uint32_t a) {
+    return a >= 0x4000 && Elm::wrKind && Elm::wrKind[a >> 8] == Elm::WK_CHUNKY
+        && t + 3 < VIDEO::ts_line_t && !Hgfx::g_cowOn;
+}
 ELM_OVL_CODE __attribute__((noinline)) void elmPoke8Slow(uint32_t t, uint32_t pc, uint32_t address, uint32_t value) {
+    if (elmChunkWrOk(t, address)) {
+        CPU::tstates = t + 3;
+        Hgfx::chunkyWrite(Elm::slotPage[address >> 13] * 0x2000u + (address & 0x1FFF), (uint8_t)value);
+        return;
+    }
     if (elmLcuWrOk(t, address)) {
         CPU::tstates = t + 3;
         elmLcuStore(address, value);
+        return;
+    }
+    if (elmLcu2WrOk(t, address)) {
+        CPU::tstates = t + 3;
+        elmLcu2Store(address, value);
         return;
     }
     if (elmRegWrOk(t, address)) {
@@ -2026,6 +2071,7 @@ ELM_OVL_CODE __attribute__((noinline)) void elmPoke16Slow(uint32_t t, uint32_t p
         const uint16_t a = (uint16_t)(address + i);
         const uint8_t v = (uint8_t)(value >> (8 * i));
         if (elmLcuWrOk(CPU::tstates, a)) { CPU::tstates += 3; elmLcuStore(a, v); }
+        else if (elmLcu2WrOk(CPU::tstates, a)) { CPU::tstates += 3; elmLcu2Store(a, v); }
         else if (elmRegWrOk(CPU::tstates, a)) { CPU::tstates += 3; elmRegStore(a, v); }
         else if (elmPlainWrOk(CPU::tstates, a)) { CPU::tstates += 3; elmPlainStore(a, v); }
         else Z80Ops::poke8(a, v);

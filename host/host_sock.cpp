@@ -66,15 +66,25 @@ bool hs_resolve(const char* host, uint32_t& ip) {
     return true;
 }
 
+// The sockets in use, for the reboot inside the process (host_reboot.cpp): the
+// emulator that opened them is gone by then.
+static int s_open[64];
+static void track(int fd) { for (int& v : s_open) if (!v) { v = fd + 1; return; } }
+static void untrack(int fd) { for (int& v : s_open) if (v == fd + 1) v = 0; }
+extern "C" void hs_close_all(void) {
+    for (int& v : s_open) if (v) { CLOSEFN(v - 1); v = 0; }
+}
+
 int hs_tcp(bool nodelay) {
     const int fd = (int)socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return -1;
+    track(fd);
     if (nodelay) { int one = 1; setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, SOCKOPT(&one), sizeof one); }
     nonBlock(fd);
     return fd;
 }
 
-void hs_close(int fd) { if (fd >= 0) CLOSEFN(fd); }
+void hs_close(int fd) { if (fd >= 0) { untrack(fd); CLOSEFN(fd); } }
 
 int hs_connect(int fd, uint32_t ip, uint16_t port) {
     sockaddr_in sa{};
@@ -139,6 +149,7 @@ int hs_listen(uint16_t port, int& out) {
     }
     if (listen(fd, 1) != 0) { CLOSEFN(fd); return HS_ERR; }
     nonBlock(fd);
+    track(fd);
     out = fd;
     return HS_OK;
 }
@@ -146,6 +157,7 @@ int hs_listen(uint16_t port, int& out) {
 int hs_accept(int lfd) {
     const int fd = (int)accept(lfd, nullptr, nullptr);
     if (fd < 0) return -1;
+    track(fd);
     nonBlock(fd);
     int one = 1;
     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, SOCKOPT(&one), sizeof one);

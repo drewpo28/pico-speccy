@@ -92,6 +92,8 @@ void    arenaClaimEarly();      // ESPectrum::setup after the FB, eLeMeNt boots:
 void    arenaFree();            // another machine: give it back
 bool    chunkyStale();          // chunkyRead sent buffer 1 back to PSRAM: Elm::remap maps every slot again
 void    chunkyWrite(uint32_t off, uint8_t v);
+void    liveShown(bool on, uint8_t vp);   // Elm: VP stored, with / without a chunky window mapped
+bool    chunkyStride(uint32_t dOff, int32_t sOff, uint8_t fv, uint32_t step, uint32_t n);   // FastDMA: a strided fill / copy inside the window
 void    chunkyWriteRun(uint32_t off, const uint8_t* p, uint32_t n);   // n chunkyWrite calls in a row
 void    chunkyWriteRows(const uint32_t* offs, const uint8_t* p, uint32_t len, uint32_t n);   // the FastDMA blit: n rows of len at offs[]
 #if HOST_BUILD
@@ -114,6 +116,7 @@ void    direct(bool on, bool now = false);   // chunky windows mapped: no queue,
 void    core1Pump();          // core1 loop, while g_elm_c1_live
 bool    c1QueueEmpty();       // core1 loop: nothing queued (an idle-throttled NeoGS runs only then)
 void    frameEnd();           // EndFrame: mode change, palette, the picture
+bool    extraLive();          // the engine draws the screen (HRC / HRXC / HGFX / KeyLayer / Radastan)
 void    repaint();            // the same, machine stopped
 void    paletteLost();        // applyPalette rewrote the slots
 uint8_t pairBorder(uint8_t zx);   // a ZX colour in the live pair frame

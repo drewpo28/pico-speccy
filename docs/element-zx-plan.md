@@ -9,7 +9,7 @@
 |---|---|---|
 | Programmer's Reference, актуальный | Google Doc `1NJB_z3zVorTfmEj2JAS3QtAx_zbpkdCAAptHSnOOzkU`, скачивается через `/export?format=txt` | **Главный источник.** Описывает HGFX 5-7, eINT, LCU2, FDMA24, 8 каналов SoundDMA |
 | Programmer's Reference v1.28 (2024-05) | element.zxfiles.net/prog/ | Устарел, дальше не использовать |
-| История ядра | Google Doc `1wJZE9nAooqIM4KUVAjAsJzBz177NhNZfGVUUXSLqC9s` | Последнее ядро 20261012; ядра Au и RCX |
+| История ядра | Google Doc `1wJZE9nAooqIM4KUVAjAsJzBz177NhNZfGVUUXSLqC9s` | Последнее ядро 20261203 (Sprites / Copper / HW Scroll); ядра Au и RCX. Разбор: `docs/notes/other-machines.md`, "Core 20261203" |
 | Графические форматы | element.zxfiles.net/DOCS/ELZXMB/ELMB-GFX.TXT | Rev5, 2025-04 |
 | HGFX, вводный курс | /DOCS/HGFX/HGFX-1EN…6EN.TXT | Семантика планара |
 | HGFX, вики | wiki.ilnx.cz/doku.php/hgfx:start, `hgfx:porty_registry`, `hgfx:ink_attr_copy` (добавить `?do=export_raw`) | Самое точное описание INK/COPY/ATTR. На чешском |

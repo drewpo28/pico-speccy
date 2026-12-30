@@ -2182,6 +2182,368 @@ rowPump removed) are worth it. Done here, all in `ElmHgfx.cpp`:
   обнаружено" on `debug/DVp2w-paceall-1.1.3`, build 21:06:29; machines not itemised):** the `isElm` condition
   dropped, V-Sync off only.
 
+- **SCION (`Games/SCION`, HGFX 7 = mode 9, 360 x 288 x 8 bpp): "sprites are missing" (owner 2026-12-30;
+  hw-confirmed 2026-12-30 on UVp2w, see the end of this item).** Three things, none of them in our eLeMeNt before:
+  the sprite draw (WOLF2026 item 4 below; here 4 bpp, `h00 = 1D`: WorkingWindow 240 x 288 at x 60, behind
+  background, zoom); **pattern banks 4-7** (`g_zxi_070 = F3`, bit 1: pattern addresses #8000+; the hardware
+  keeps them in the ZX screen memory, here 32 KB more of `Buffer::palloc`, taken on the first write); and the
+  **HGFX display scroll, registers h18-h1F** (SCROLL_X / _Y, area W x H): they are past `REG_COUNT`, the writes
+  were dropped and the playfield stood 44 pixels left of its sprites and never moved. `scrollReg` keeps them
+  (not queued: the display reads them), `renderFrame` takes them once a frame and reads the area's rows
+  through `scrollLine` (8 bpp pictures up to 360 px; a change = a full draw). Not done: DISPLAY_MODE (h20),
+  scroll in the 4 / 2 bpp modes. Bench: title logo whole, playfield centred and scrolling, ship, enemies, HUD.
+  **On the board (wolf8, UVp2w 504 MHz, 2026-12-30): the game runs, sprites and scroll are right, but 40-42 FPS
+  with IDL -4000 and bright green edges on the playfield's shadows after a few seconds.** Both from one fact
+  the SPRDUMP showed: the whole playfield is sprites (0 / 1 = 184 x 204 + the wrapped rest, 4 bpp, behind
+  background; 4 = the 56 x 224 left panel), ~55 K sprite pixels a frame, redrawn every frame. Profile: core1
+  `ElmSprite::row` 34.6 % (79 cycles a pixel: per-pixel shifts, a bank test, flags), core0 waits for the draw
+  (`timer_time_us_64` + `Hgfx::frameEnd` + `loop` ~75 %, the Z80 5.5 %: TST 71700 = 3.5 MHz).
+  Fix 1 (`rowFast`): unit scale, no zoom, the row inside one pattern half = a pointer walk with the 4 bpp /
+  transparency / behind-background flags folded out (8 instances of one template). Fix 2, the green: the game
+  cycles sprite palette entries (the turrets blink red / green, that is the game's own), `spriteMap` dealt the
+  free slots in table order on every palette write, so every colour after the changed one moved to another
+  slot; the slots are what the screen shows NOW, the framebuffer a frame or two behind at 40 FPS = old pixels
+  in new colours. A sprite colour that owns a slot now keeps it (`Hot::sprK`) and changes in place; the
+  picture's deal leaves the sprites' slots alone (`claim == 2`) until it runs out of free ones. `claim` is
+  zeroed at the allocation now (the per-deal memset is gone; garbage there painted the border olive on the
+  bench). The bench never showed the green (its draw is never late). `debug/UVp2w-scion1-1.1.9`: **hw-confirmed 2026-12-30
+  (owner, UVp2w 504 MHz): 50 FPS, the green is gone**; core0 waits in `frameEnd` 3.7 % (was 23.5 %), core1
+  `ElmSprite::row` 27.4 %.
+- **WOLF2026 (Wolfenstein 3D, DRcon 2026): garbage after its "W3D for eZX" test screen (2026-12-30, host-tested,
+  NOT hw-tested; `debug/UVp2w-wolf8-1.1.9`).** Four separate causes, found in this order on the bench.
+  1. **FastDMA: only `h00` starts a transfer.** The game writes `h10 = 03` (24-bit, source URAM) FIRST and
+     `h11..h19` after it; `fdmaWrite` also started on a write to `h10` (an older Reference said "a write to h10
+     starts"), so the transfer ran on stale registers: length 0 = 4 MB, URAM -> Z80 #0000, over the whole Z80 space
+     and the game's own code in Zone 0. The machine ended in the 128K ROM's menu wait with HGFX still on = the
+     "garbage". The Reference now says "Write to the h10 register only selects the 24-bit transfer, it does not
+     start it". Finder: the `[FDMA]` line with `len=400000`, then `PICOSPECCY_FDDUMP=file` (the Z80's 64K at the
+     first zero-length 24-bit transfer + PC).
+  2. **`e_zxi_001` written by a program is not a setting.** The game runs with `e_zxi_001 = 00` (divSD off) and
+     writes 01 only around its esxDOS calls. `eWrite` sent every write to `divsdWanted` -> `Config::esxdos` ->
+     the NVS: the boot after a WOLF run came up WITHOUT esxDOS (128K menu, `C Nonsense in BASIC` from the
+     launcher), one more reset brought it back from the FRAM. Now only the SetUp's write (`s_setupLive`) reaches
+     the NVS; a program's 00 / 03 takes the divSD entry points off the bus at once (`g_elm_nodiv`), until the reset.
+  3. **Hardware sprites (g_zxi_070..074), a core feature newer than our eLeMeNt.** The game sets registers #9F00,
+     table #9800, patterns #A000, palette #A000 and opens one window at a time by clearing a bit of `g_zxi_070`
+     (B1 table, 71 registers, D1 patterns, E1 palette). A window hides the RAM below; without it the palette
+     fade wrote 768 bytes over the game's code at #A000-#A2FF, and `CALL #A00C` slid down the zeros into the
+     level-end routine: black screen, key waits, no level load. **Stage 1 (`ElmSprite.*`): the four windows and
+     their memory, on top of every slot kind** (the table sits over a write-protected URAM page, layout 22: under
+     `W_PROTECT` its writes were swallowed). Assumptions the Reference does not settle: the windows exist only
+     with bit 0 (sprites on) - `g_zxi_070` defaults to 00 and older programs keep RAM at #6100-#8CFF; on an
+     overlap the smaller window wins. **Not done: the sprites are not drawn, a READ of a window returns the RAM
+     below, pattern banks 4-7, collisions, the Copper (g_zxi_078+).** With stage 1 the game loads a level and
+     plays (3D view, status bar frame); what WOLF draws with sprites is missing: status-bar digits, face, weapon
+     icon, keys, crosshair, the weapon in hand (31 entries; registers `h00 = 1C`: scale 2x2, origin = the mode
+     picture, so one sprite pixel = one picture pixel; 8 bpp, flags 01 / 11 transparency / 31 zoom 2x).
+     `PICOSPECCY_SPRDUMP=<frame>` prints the registers and the table.
+  4. **Stage 2, the draw (2026-12-30, host-tested, NOT hw-tested).** `ElmSprite::frame()` takes the visible
+     entries once a frame (on the rendering core), `row()` lays them over one framebuffer row of palette slots,
+     called from `Hgfx::renderFrame` before `outDirect` (the windowed 8 bpp / 4 bpp rows and the full-screen
+     360 / 720 rows). Geometry: one sprite unit = `scale` HDMI pixels, the framebuffer pixel is two of them, so
+     scale 2x = 1 fb pixel and 1x = every second unit; origin = the picture's corner or the HDMI area's (52 / 48
+     fb pixels out). Done: 8 bpp and 4 bpp (+ colour offset), transparency, mirror X / Y, zoom 2x, behind
+     background (against the picture's index), WorkingWindow clip and origin, index order. **Colours:** the
+     sprite palette goes to palette slots after the picture's (`spriteMap`: an equal colour shares the slot, then
+     free slots, then the nearest), re-dealt after every `paletteProgram` and after a sprite palette write.
+     **Rows:** a row with a sprite (now or in the last drawn frame) is redrawn when `ElmSprite::gen()` moved, so
+     the dirty-row draw keeps working; the sprite writes also break the clean-frame skip. **Not done:** sprites
+     over the border and over the ZX / HRC / HRXC / HAM pictures, a window READ, collisions (h0F, h10-h1F, eINT
+     #07), per-line table changes, the Copper. WOLF2026 on the bench: digits, face, weapon icon, crosshair and
+     the gun in hand are there.
+  5. **Speed (owner: slow on the DV board).** PC profile over OpenOCD of the 09:33 build in a level, core0 100 %
+     busy: `exec_nocheck_elm` 22.9 %, `Elm::fdmaRun` 18.1 %, `Hgfx::chunkyWrite` 7.1 %, `chunkyWriteRun` 5.9 %,
+     `MemESP::readbyte` / `writebyte` 6.3 %, `Elm::memWrite` 3.0 %, `memcpy` 2.6 %, the per-byte bus chain
+     (`poke8_cold`, `elmPoke8Slow`, `busWrite`, `dstOff`, `fdWrite`, `rdByte`) ~8 %. The game clears its view with
+     FastDMA fills of every second byte (`par 22 len #1000 db 1 ds 1`, six bands) and doubles the pixels with a
+     copy even column -> odd (`par 03 len #1000 sb 1 ss 1 db 1 ds 1`), both ends in the chunky window: ~12
+     transfers a game frame, each 4096 one-byte pieces through the whole piece loop. Now `fdmaStride` (flash,
+     one call a transfer) -> `Hgfx::chunkyStride`: one loop over the HGFX buffer, the per-byte order kept; it
+     declines (piece loop) on the buffer wrap, an SRAM-half edge, a span outside one chunky slot or over another
+     window. Bench check `PICOSPECCY_ELM_STRIDECHK=1`: 7168 transfers, 0 bad bytes. **The gain is NOT measured:**
+     profile again after flashing (`tools/ocd_pcsample.py`, before = the numbers above). Left as is: the
+     32-byte 24-bit URAM -> #F100 texture fetches (one piece each already) and the Z80's own per-pixel stores.
+  6. **wolf3 on the board (owner flashed it 2026-12-30).** PC profile, core0, in a level: `Elm::fdmaRun` gone
+     from the list (was 18.1 %), `Hgfx::chunkyStride` [flash] 5.8 %, `exec_nocheck_elm` 35.6 % (was 22.9 %: the
+     Z80 gets the time), `chunkyWrite` 6.5 %, `MemESP::writebyte` 3.9 %, `Elm::remap` 3.1 % + `elmMasksUpdate`
+     2.8 % (page switching), `poke8_cold` 2.9 %; `ESPectrum::loop` 1.6 %, so core0 is still full. FPS not read.
+     Owner: **"the picture blinks in places"**. Taken as the sprite table being read by the drawing core while
+     the program already rebuilds it for the next frame (NOT proven on hw): now `ElmSprite::latch()` and the
+     scroll registers are taken on core0 at the frame end that posts the draw (`displayLatch`, the drawing core
+     is idle there), wolf4. If it still blinks: ask where (sprites or the 3D view) before the next fix.
+  7. **wolf4 on the board: the blinking stayed, and it was not the sprites** (owner's capture
+     `debug/2026-12-30 10-47-38.mp4`, frame by frame: for ONE frame the lower rows of the 3D view show the
+     floor colour in every second column, ~1 frame in 10). The game has two buffers (VP 06 / 01 alternate): it
+     draws the hidden one, flips bit 0 and starts on the other at once - the strided fill first. Its bytes land
+     in the buffer directly, the flip went through the queue BEHIND the frame's Q_DRAW (which waits for the
+     beam, up to 25 ms): the draw read the old buffer while the program already cleared it. Before `fdmaStride`
+     core0 was too slow to get that far inside one draw. Fix (wolf5, host-run, NOT hw-tested):
+     `Hgfx::liveShown` - Elm's VP store with a chunky window mapped publishes bit 0 at once, `renderFrame`
+     reads it per row and changes buffer mid-draw (`liveFlip`, the rest of the frame full, the next one full),
+     as the hardware's display does. Programs that draw through the queue keep `s_e`.
+     **Speed: still 40 FPS, at the title too** (owner). The F8 box says TST 573440 a frame = 28 MHz: the
+     interpreter alone is ~33 % of core0 in the level and the title is CPU-bound the same way, so the FastDMA
+     work could not move the FPS by itself. wolf5 also inlines `dstOff` / `srcOff` (`chunkyWrite` in RAM called
+     a flash `dstOff` per pixel, 0.8 %). Next, measured first: the per-pixel store chain (`poke8_cold` ->
+     `Elm::memWrite` -> `chunkyWrite`, ~20 % with its three gates; a chunky case in `elmPoke8Slow` needs room
+     in `.elmovl`, 64 B left) and `remap` + `elmMasksUpdate` on every page switch (~6 %).
+  8. **wolf5 on the board: the blinking is gone (hw-confirmed 2026-12-30, UVp2w at 504 MHz), still 40 FPS.**
+     Profile unchanged; inside `chunkyWrite` 60 % of its samples sit right after the read of the old byte = the
+     PSRAM line miss (the walls are drawn in columns, 256 bytes apart; the SRAM half `s_h1` holds one of the two
+     buffers). wolf6 (host-run, NOT hw-tested): `elmChunkWrOk` in `elmPoke8Slow` - the chunky store straight to
+     `Hgfx::chunkyWrite`, first of the gates (`.elmovl` 18624 -> 18704, window term 18688 -> 18816, owner
+     approved; `.data` / `__end__` / `__HeapLimit` did not move).
+  9. **wolf6 on the board (profile 2026-12-30):** the store chain is gone (`poke8`, `Elm::memWrite`, the gates;
+     `poke8_cold` 3.7 -> 1.1 %), `exec_nocheck_elm` 37.4 %, `chunkyWrite` 8.8 %, and **`MemESP::writebyte`
+     [flash] 8.4 %** - not the FastDMA (a wrong guess of item 8) but **`lcu2Publish`**: every store into the
+     LCU2 window wrote all 64 result bytes through `MemESP::writebyte`, and the game does its ray maths on LCU2.
+     wolf7: one `cpy` into the page when `wrSlot` says it is a plain store (host-run, NOT hw-tested). Still in
+     flash per LCU2 store: `poke8_cold` -> `Elm::memWrite` -> `memWriteCold` -> `ElmLcu::write`; the LCU1 has a
+     RAM path (`elmLcuStore`), LCU2 does not - the next candidate with `remap` + `elmMasksUpdate` (5 %).
+  10. **wolf7 on the board: 48.8 FPS almost steady (owner 2026-12-30, 504 MHz), IDL still below zero.**
+     `writebyte` and `lcu2Publish` are gone from the profile; `exec_nocheck_elm` 43.3 %, `chunkyWrite` 8.0 %,
+     `chunkyStride` 4.7 %, `elmPoke8Slow` 3.6 %, `remap` + `elmMasksUpdate` + `winKey` + `memcmp` ~7 %, the port
+     path (`Ports::input` / `output`, `Elm::portIn` / `portOut`) ~4.4 %. The ports are the game's wait for the
+     beam before a flip: #480A `CALL #120B / JR C,#480A`, #120B reads g_zxi_01E / 01F and returns C while the
+     line is in #88..#1CF (our line counts 0..~319, so the wait ends at the frame end). wolf8:
+     `beamWaitSkip` (flash, from the read of g_zxi_01E) recognises the routine's 34 bytes + the caller's
+     `JR C,-5` and moves the machine's time to the end of the wait or of the slice (`idleAdvanceTo`, NextIdle's
+     limit). Bench: 1024 skips = 45.8 M T in ~2 600 level frames, ~3 % of the T. host-run, NOT hw-tested.
+     An eINT that falls inside a skip is taken after it (none seen in this game). Not checked: whether the
+     hardware's beam line register counts ZX lines or HDMI lines (#1D0 = 464 says more than 312).
+  RAM: `.elmovl` 18512 -> 18624 (`fdmaRun` +78, `writeRegFast` +12, two veneers), `.bss` +44, `.data` +8.
+  The test screen (loader, table of 43 nine-byte cell records at #62BF: Y, address, w, h, colour, timing, mask;
+  the mask is ANDed with the flags byte patched into #61DA): **the three memory bars are a fixed animation**, mask
+  00, nothing is measured - the 8th DivRAM cell is the "off" variant in the table itself (record 15), so it is
+  grey on any machine, and "1024 KB" is part of the picture. Only three items are tested: Overclock
+  (`e_zxi_031` bit 0), Kempston j. (`e_zxi_003 = 01`), K-Mouse (`e_zxi_004` in 01 / 04 / 05 AND `IN #FEDF = #80`).
+  4. **K-Mouse detection port #FEDF (#3EDF for the slave).** Not implemented: the shared Kempston decode took
+     #FEDF for the buttons port (#FF at rest), so K-Mouse stayed grey - and the game's mouse off - with a mouse
+     plugged in. `Elm::portIn` now answers #80 while `ESPectrum::mouseSeen` and `e_zxi_004` gives the mouse to the
+     K-Mouse, #FF otherwise; #3EDF = #FF. Bench: `PICOSPECCY_MOUSE=1` (a connected mouse at rest) lights the
+     item. `Ports::input` 0x15C0 -> 0x1584 with the wider `isPort` gate (UVp2w, `debug/UVp2w-wolf2-1.1.9`).
+  Regression of cause 1 on the bench, 2026-12-30: TETRIS (photo + play), FDMATEST (planets), AWORLD (title, menu;
+  its 24-bit transfers start by `h00`) as before.
+
+**Core 20261203 (`UPDATE20261203.ZIP`: "Sprites / Copper / HW Scroll") and PF2027 (2026-12-30, host bench, NOT hw-tested).**
+The pack changes only the FPGA bitstreams and `ElCoreUp.tap` (v1.9); the SetUp (20260406) and the flashers are
+byte-identical to `UPDATE20261012`, so the embedded SetUp / esxDOS stay. Copies: `debug/element/UPDATE20261203.ZIP`,
+`ElementZX-ProgRef-20261230.txt` (+ `.html`), `ElementZX-CoreHistory-20261203.txt`. PF2027 (Lanex, `Demos/PF2027`, a
+ray tracer that draws a 360 x 288 HAM8 picture pixel by pixel, a six-digit sprite counter of the pixels left at the
+bottom) is the test title; what it needed:
+  1. **Core stamp 26/12/03** (`kStampYear/Month/Day`): the APP launcher compares e_zxi_0FC-0FE with the package's
+     date (header #1A, here #3583) and answers "Element ZX needs to be updated".
+  2. **128 free Protect pages** (package header #1C): on personality 07 without AA-SRAM `g_zxi_011/012` say 64 and
+     the launcher answers "Out of Memory" - the Reference's table, not a bug; a <= 512 KB personality or AA-SRAM runs it.
+  3. **A READ of an open sprite window returns the sprite memory** (Reference: "All windows are read by the FPGA
+     (RAM below is hidden)"). PF2027 clears its table with `LD (HL),0 : LDIR`; with the RAM below read back the
+     table filled with code bytes (128 garbage sprites, a flat pink screen). `s_winRd` = the slots holding an open
+     sprite window, OR-ed into `g_elm_split`: the loop's fast read mask drops the slot, `Z80Ops::peek8` reaches
+     `gsDmaPeek8` -> `Elm::splitRead` -> `splitReadCold` -> `winRead` (no new test in shared code);
+     `fastReadOk()` is false while a window is open (the >= #4000 direct read level would bypass the funnel), and
+     `isSplit()` counts the slots so the DMA / FastDMA reads follow. Cost: every read of that 8K slot goes the
+     generic way WHILE a window is open (PF2027 / WOLF open one for a few stores; a program that keeps a window
+     open over its code would be slow - not seen).
+  4. **HAM8 in HGFX 7 (mode 09, 360 x 288 x 256)**: the full-screen branch of `renderFrame` had no HAM (flat
+     colour); now `hamLine` over the whole 360-pixel row (`hamFull`), `hamSample` walks 360 pixels there. Sprites
+     over a HAM picture take the picture's slots (bin table or cube, nearest; the map lives in `Hot::line2`).
+     The flash `hamLine` path, not `hamRowFast`: speed on the board NOT measured.
+  5. **Sprite origin in the full-screen modes**: Parameters bit 4 = 0 (HDMI corner) is the picture's corner there,
+     no 52 / 48 offset (`ElmSprite::frame(..., fullScreen)`; PF2027's counter sat 48 rows high). SCION uses bit 4 = 1.
+  6. **Collisions** (`ElmSprite` `collide`, at `latch()`): Status h0F bit 0, map h10-h1F, entry h0D = the lowest
+     index hit; one-way mask & group, rectangles in sprite units (zoom, WorkingWindow with Parameters bit 0),
+     per pixel when either sprite has transparency. Skipped while no visible sprite has both group and mask.
+     Latched on the plain ZX screen too (`Elm::frameEnd`, `Hgfx::extraLive`). Bench test: a BASIC tape
+     (two 8 x 8 sprites, group 1 mask 2 / group 2) prints 1 1 1 overlapping, 0 0 apart, in mode 0 and mode 3.
+  PF2027 pace on the bench: ~1.3-1.5 pixels a frame, the whole picture ~25 min.
+  7. **Sprites over the ZX screen (mode 00) and over the border.** While a sprite is visible (`ElmSprite::visible`,
+     held 50 frames) the engine takes the plain ZX screen (`want` in `Hgfx::frameEnd`, the KeyLayer path's `zxLine`
+     without a second screen), so the picture is drawn at the frame end, not by the beam; the sprite colours get the
+     free slots (`spriteMap` with no picture claims). `spriteBorder`: a framebuffer row outside the 256 x 192
+     picture (and the picture rows' left / right parts) that has, or just lost, a sprite is filled with the frame's
+     border colour (`VIDEO::brd`) and the sprites drawn over it - mode 00 and the windowed HGFX modes; skipped while
+     no sprite reaches out of the picture (`ElmSprite::outside`: WOLF2026 pays nothing). Lost on those rows:
+     beam-exact border stripes (the Reference says as much for mode 00). A border repaint by the generic video
+     (colour change) wipes the sprites until the next draw: `brd` is compared every draw. Bench: a BASIC tape with
+     four 16 x 16 sprites (picture, border corner, across the edge, bottom right), moved and switched off -
+     drawn, erased, extra video off again. Colours follow `g_zxi_002` bit 2 like the HGFX table (default BGR).
+     NOT hw-tested: the flicker of a border sprite while the border colour changes every frame.
+  PF2027 sets its own clock (`e_zxi_030` = 03, then 05) - the ~1.4 pixels a frame are the demo's pace at 28 MHz.
+  8. **The sprite table by lines (multiplexing).** Reference: "The table is read on every line, so it can be
+     changed mid-frame". `ElmSprite::sdtWrite(off, v, row)`: `row` = the beam's row in the 288-row HDMI area
+     (`Element.cpp` W_SPR_SDT: line - paper line + 48). A write above the picture goes to `sdt` and `sdt0` (the
+     table at the first visible line), one below it only to `sdt`, one inside it into a log (1024 events, chained
+     per entry; an overflow shows the frame's end table). `latch(pictRow)` makes VERSIONS of an entry with the
+     rows they hold (`Vis::r0/r1`, up to 255 a frame; `frame()` clips the rows, `collide` tests only versions that
+     share rows); `ElmSprite::frameEnd()` starts the next log. **Deviation, on purpose:** an entry is split at
+     the write's row only when the sprite it held is already drawn, whole, above the beam (the multiplex case);
+     a write to an entry the beam is inside of, or has not reached, changes the whole frame's sprite as before the
+     log. The hardware would tear there; SCION, WOLF2026 and PF2027 all write the table at any beam row (PF2027:
+     1 640 of 2 000 frames) and on this emulator's timing a strict split is a risk for nothing. Bench: one sprite,
+     Y rewritten by a Z80 loop at beam line 150 (`g_zxi_01E`) - shown twice, at 60 and 140; a second, static sprite
+     stays. Not modelled: X / pattern changes inside a sprite's rows, the registers (h00-h0E) by lines.
+  9. **DISPLAY_MODE (HGFX register h20, with `g_zxi_020` bit 6).** `d_w / d_h / d_stride / d_bpp / d_b1` + `s_dm`
+     = the display's geometry (table `kGeo`), the engine keeps `s_w ...` and `mode`. `dispWant()` = h20 when
+     mode >= 3, bit 6 set and h20 in 03-09, else the mode; `dispRefresh()` (frame end, core1 drained) takes a
+     change: SRAM row arenas off (they are laid out by the engine's mode; `h1Manage` / `sramPromote` stay off while
+     the two differ), palette + full draw. `renderFrame`'s HGFX part shadows the geometry names with the display's;
+     the pair-frame choice, the 512-mode histogram, `paletteHist`, `hamSample`, the indexed border follow `s_dm`.
+     h20 with bit 6 clear is ignored (the byte is stored). **Frame-level:** "from the next line" (a mode split down
+     the screen) needs the Copper / eINT. Bench: `PICOSPECCY_ELM_DISPMODE=<3-9>` shows any program through another
+     mode - WOLF2026 (mode 03 memory) as 04 = two rows side by side, 96 rows a buffer, as 09 = the 256-stride
+     picture on a 360 stride; a BASIC tape (mode 03, POKE 23328 with and without `OUT g_zxi_020,64`) logs
+     `[ELM] HGFX display mode N` only with bit 6 and only for 03-09. No program that uses h20 is known.
+  10. **The HAM palette of a picture that stands** (`hamProgram`, all HAM titles). PF2027 changes a pixel a frame,
+     so every timer pass (25 frames; 75 when the machine is behind, as PF2027 on the board always is) cut a
+     slightly different histogram and, sticky, moved live slots: every ~1.5 s a patch went to wrong colours until a
+     later pass put it back (hw video 2026-12-30: pink dither on the red ball), each pass 5-12 ms of core0 and a
+     full draw. Now a 64-bin signature of the sampled histogram is compared with the one the palette was last
+     dealt from: under 2 % of the pixels moved and the last pass exact = no pass; a pass after >= 10 skipped ones
+     (slow drift), or the first still one after a sticky pass, deals exact. Bench (PF2027, 3 000 frames): 106
+     passes -> 6. +131 B .bss. A video moves more than 2 % in half a second: sticky passes as before (PF2026 /
+     HAMCOLOR / HGFXHAM8 NOT re-run).
+  11. **Sprites over the HRC / HRXC pair frame.** A framebuffer byte there is two picture pixels of the frame's 16
+     colours, and a sprite unit at scale 2x is one byte: after `pairRowFast` a row that has a sprite is read back,
+     `ElmSprite::row` draws over it and `outDirect` stores it (`over()` in `renderFrame`, in the copy-on-write loop
+     too). The sprite colour -> the nearest of the 16 pair colours (`Hot::pal`, the ZX colours with `s_zxPair`), as
+     the pair (c, c) of the shared table (`Hot::line2` = the map, built per drawn frame). A sprite change makes the
+     pair frame stale (`ElmSprite::changed`), so the "nothing changed" skip does not hold the old sprites;
+     `spriteBorder` takes the map as a parameter and serves the pair border. Limits: with X scale 1x (the
+     Reference's recommendation for HRC / HRXC) two sprite units share a byte and the even one is shown; in HRXC
+     the 16 colours are dealt from the PICTURE's histogram, so a sprite colour the picture does not use goes to the
+     nearest one that it does (bench: a red sprite over a green / grey picture is black).
+     **The pair frames of HGFX 2-5** (mode 04 as text, 05, 06, 07) the same way: `outPairSpr` instead of `outPair`
+     on a row with a sprite (pair bytes into `Hot::slots`, `ElmSprite::row`, `outDirect`), the map in the tail of
+     `Hot::slots` (`pairSpriteMap`), `spriteBorder` with it for the 512-pixel modes. Modes 05-07 give every table
+     colour a pair slot, so a sprite colour that is in the table is exact (bench, mode 07 and 05); mode 04 deals
+     12 colours from the picture's histogram, as HRXC does (bench: black on a one-colour picture). Bench: the
+     four-sprite tape with the colour table at #A000 and the registers at #A800, modes 04 / 05 / 07; all four in
+     07, erased after the switch-off. Bench: the four-sprite BASIC tape in mode 01 and 02 (windows
+     moved to #C000 / #B000: the defaults sit on the HRXC table at #7C00) - picture, border, across the edge,
+     erased after the switch-off; ELTHRXC.TAP identical to the build before. No RAM change.
+  12. **Wrong sprite colours after F11** (owner on hw 2026-12-30: "the palette is not reset, strange colours
+     between games or in the same one, SCION"). `Hot::slotCol` is the cache of what the video palette holds;
+     `VIDEO::applyPalette` (a reset out of the extra video, the Video menu) rewrites all 240 slots with the base
+     cube and `Hgfx::paletteLost` made `paletteProgram` write every PICTURE slot again, but `spriteMap`'s `own`
+     skips a slot whose cached colour is the one asked for - a sprite colour that the next program sets to the
+     same value in the same slot was never written. Read on the board over SWD (ezx1203e, after F11 from SCION,
+     mode 0): 59 slots claimed by the sprites, all 59 with SCION's colours in `slotCol` and the cube in the HDMI
+     `palette` table. Fix: `s_slotsForeign`, set by everybody who writes slots past the cache (`reset`,
+     `paletteLost`, the live switch, the pair palette, HAM, Radastan); the next deal fills `slotCol` with #FFFFFFFF
+     first, so every slot is written. The bench does NOT show the fault (SCION fades its palette in, every slot
+     gets another value on the way): SCION -> F11 -> SCION is the same picture before and after the fix.
+     hw-confirmed 2026-12-30 (UVp2w `ezx1203f`, owner: SCION ok).
+  13. **No NMI menu after F11 out of WOLF2026** (owner on hw 2026-12-30, F12 cured it). A warm reset keeps
+     `e_zxi_000-03F` as the program left them (`s_keep`), and WOLF2026 runs with `e_zxi_001 = 00` (no divSD memory
+     interface): `g_elm_nodiv` stayed 1, the machine came up as a plain 48K without esxDOS. A reset that is not the
+     SetUp's exit now takes `e_zxi_001` back from the FRAM's saved byte (`[ELM] reset: e_zxi_001 00 -> 01`, seen on
+     the bench: WOLF2026, F11). The other registers are kept as before. What the real board does with a register a
+     program changed is not in the Reference. hw-confirmed 2026-12-30 (UVp2w `ezx1203f`, owner: WOLF2026 ok).
+  14. **The ZX border over a full-screen picture** (owner on hw 2026-12-30, WOLF2026's start: the title drawn
+     over the border, then the border black, then the credits with the title's sides around them). With the
+     extra video on the beam draws nothing (`Draw = Blank`), but `EndFrame`'s border repaint still runs on
+     `brdChange` / `brdnextframe`, and anybody can ask for it: the " CPU: 20 MHz " notice expiring did, and the ZX
+     border (black) went over the sides of the mode 09 picture, which nothing redrew before the next full draw.
+     And after the switch to mode 03 nobody asked, so the band kept the mode 09 picture. Pixel compare on the
+     bench: the "cropped" frame equals the full one inside the 256 x 192 paper, black outside. Fix
+     (`frameEndBody`, which runs before that repaint): in a full-screen display mode (360 / 720 wide) a pending
+     border request is taken away and becomes a full draw; on the way back to a 256 / 512-wide mode one border
+     repaint is asked for. The bench shows it only with another timing (`PICOSPECCY_ELMLOG=1`: the notice expires
+     while the title is up); without the log the title was whole. Bench after the fix: title whole, credits on a
+     black border. hw-confirmed 2026-12-30 (UVp2w `ezx1203g`, owner: WOLF2026 ok).
+  15. **eINT (Enhanced Interrupts, `g_zxi_050` / `051`)**: `ElmEint.cpp`. The register page (default #5F00) is
+     window kind `W_EINT` (open with bit 0 set and bit 7 clear, as SoundDMA's; the store lands in RAM too, reads
+     come from RAM; the device's copy is cleared by a reset and is NOT loaded from RAM when eINT is switched on -
+     the Reference's example enables first and writes the table after). Table h00 = NMI, h01-h07 = IM2 slots,
+     priority by slot; a source sets the latch of every slot that names it (the Reference's "backup of lost
+     interrupts": one latch a slot). Vectors: h01 = #FF, h02 = #FD, then two down per slot (#FB, #F9 ... #F3 for
+     h07) - **the Reference says h07 = #F9, which does not fit its own first two entries; the arithmetic reading
+     is what is built, NOT confirmed.** In IM 0 / 1 every slot goes to #0038.
+     Sources: #01 legacy INT (frame start), #02 / #03 video lines (absolute = HDMI line from the first visible
+     one, two to a ZX line, 576-624 before line 0; "mode" = lines of `g_zxi_001`'s picture: top at HDMI 96 and 2
+     lines each for the 192-row modes, 1 each for mode 05, 15 + n for 06, n for 07, 2n for 08 / 09), #04 / #05
+     timers (period in steps of 1 / 114.6875 MHz, 2 293 750 a frame, phase kept across frames, a new period counts
+     from the write, 0 = off; expiries nobody looked at in between are one interrupt), #06 PS/2 (the scancode log
+     went from empty to not empty, sampled once a frame: `ZxEvoAvr::scanAvail`), #07 sprite collision (the frame
+     that ended found one: raised at the next frame start). #08 Copper INT: no Copper, never raised.
+     Delivery: with eINT on `CPU::loop` hands the frame to `CPU::elmEintFrameLoop` (flash, the Lynx loop's
+     shape; the one line added to `CPU::loop` is the dispatch): unchecked slices to the next source event, the
+     interrupt taken at the instruction boundary a slice ends on (`Z80::doNMI`, or `Z80::takeINT` + the slot's
+     vector read from `I:vec`). The classic INT window does not exist then: no legacy source in the table = no
+     frame interrupt. A latch that cannot be taken yet (DI, the instruction after EI) is looked at again a quarter
+     of a line later (no EI hook in the shared decoder), so the latency after EI is up to 56 T at 3.5 MHz.
+     Not modelled: the NMI through eINT goes to #0066 like the button's (divSD traps it if it is on); ZiFi's
+     mid-frame pump is not in this loop.
+     Bench (`PICOSPECCY_SPRDUMP=<frame>` prints `[EINT]` table, line T and raised / taken counters;
+     `PICOSPECCY_EINTLOG=1` the register writes): a code tape with the page moved to #BD00, table 00 01 02 03 04,
+     line 1 absolute 200, line 2 mode line 150, timer 1 = 1 146 875 (100 Hz), four IM 2 handlers on #FF / #FD /
+     #FB / #F9 that set the border: black to HDMI line 200, red to 396, green below; 745 frames = 745 / 745 /
+     745 / 1490 raised and taken; the same with a busy loop instead of HALT; with DI nothing is taken; without
+     source #01 in the table slot h01 is never taken. RAM (`nm -S`, UVp2w 16 MB, against `ezx1203f`): +211 B, of
+     them `ElmEint` data 170, `CPU::loop` +32 and an 8 B veneer (the dispatch). NOT hw-tested
+     (`debug/UVp2w-ezx1203g-1.1.9`); no released program that uses eINT is known to us.
+  16. **WOLF2026, IDL below zero: the full `remap()` on every OffsetY write** (hw PC profile 2026-12-30, UVp2w
+     `ezx1203g`, 30 000 samples a core over OpenOCD). core0: `exec_nocheck_elm` 30.4 %, `chunkyWrite` 15.0 %,
+     `Elm::remap` 8.1 %, `chunkyStride` 5.7 %, `elmPoke8Slow` 5.0 %, `elmMasksUpdate` 3.6 %, SAA 2.9 %,
+     `Hgfx::ensure` 2.1 %, `chunkyRead` 2.1 %, idle (`ESPectrum::loop`) 1.6 %; with `winKey`, `direct`, `uramPtr`,
+     `poolIndex`, `hotEnsure`, `sramOff`, `elmFastSlotsUpdate`, `memcmp`, `uramMode` the remap family is ~19 %.
+     core1 is not the limit (`render_core` + `core1Pump` 51 % idle, `renderFrame` 8.8 %, `ElmSprite::row` 5.5 %).
+     The game sets HGFX OffsetY (h07 / h08) for every band it draws - low byte, then the high byte with the
+     value it already has - and each write ran `remap()` over all four zones. Now: an unchanged byte does
+     nothing, a changed one runs `remapChunky` (the chunky slots' pointers alone; a split window that appears
+     or goes, the pair frame's write marks or a missing buffer take the full `remap`). ViewPort writes keep the
+     full way. Bench: WOLF2026 title, credits, menus, a level (3D view, HUD) as before; TETRIS / HGFXCUBE
+     (OffsetY users) not re-run. hw-confirmed 2026-12-30 (UVp2w `ezx1203h`, owner: ok; the same profile again):
+     the remap family is gone from the list (`memWriteCold` 1.2 %, `writeReg` 0.5 %), idle
+     (`ESPectrum::loop` + `timer_time_us_64` + `time_us_64`) 1.6 % -> ~21 %, `exec_nocheck_elm` 35.2 %,
+     `chunkyWrite` 9.8 %, `chunkyStride` 5.9 %. The two profiles are not of the same game second.
+  17. **PF2027 on the board, PC profile (2026-12-30, UVp2w `ezx1203h`, 30 000 samples a core).** core0 has no
+     idle (`ESPectrum::loop` 1.3 %): `exec_nocheck_elm` 36.9 %, **`Elm::lcu2Publish` 8.3 %**, `memWriteCold`
+     5.6 %, `check_trdos` 4.1 %, `elmPoke16Slow` 3.2 %, `__udivmoddi4` 3.0 % (the LCU's 64-bit divide),
+     `poke8_cold` 2.8 %, `elmPoke8Slow` 2.7 %, `elmPlainWrOk` 2.5 %, `elmLcuWrOk` 2.0 %, `remap` 1.9 %, `poke8`
+     1.9 %, `Elm::memWrite` 1.8 %, `elmRegWrOk` 1.6 %, `wrSlot` 1.4 %, `NextIdle::noteNew` 1.2 %. The ray tracer
+     does its maths on LCU2: every operand byte goes poke -> `memWrite` -> `memWriteCold` -> `ElmLcu::write`
+     (multiply + divide) -> the whole 64-byte block copied into the page, about a third of core0 together.
+     core1 is idle half the time (`hamLine` 8.0 %). Done: a write of a member or M copies that byte and the
+     results only (M Q R h10-h1F, CPLZ + SUB h28-h33: 29 bytes, not 64; a host test of 2 M random writes keeps the
+     page equal to the block). Bench: PF2027's frame 2200 identical to the build before. hw-run 2026-12-30
+     (UVp2w `ezx1203i`, the same profile again): `lcu2Publish` 8.3 % -> gone, `memWriteCold` 5.6 -> 8.9 % (the
+     copy is inlined there now), so the pair 13.9 -> 8.9 %; idle (`loop` + timer) 1.8 -> 4.2 %,
+     `exec_nocheck_elm` 36.9 -> 38.7 %; the rest of the chain unchanged. Still no spare time in a frame. Left then: the store chain itself, the divide per byte.
+  18. **LCU2 store route in the eLeMeNt loop (2026-12-30, `ezx1203j`, hw-run on PF2027).** `elmLcu2WrOk` +
+     `elmLcu2Store` (Z80_JLS.cpp, both in `.elmovl`) beside the LCU1 route, in `elmPoke8Slow` and `elmPoke16Slow`:
+     a member or M byte (offset < h18) of the W_LCU2 window over a plain store (wrSlot's rules; below #4000 only
+     URAM Zone 0 as RAM with no divMMC page - WOLF2026's window is #2900, PF2027's #6300) takes +3 T,
+     `ElmLcu::write` on the block (`Elm::lcu2Regs`, was the static `s_lcu2`), then the byte + M Q R + CPLZ SUB into
+     the page; CMD, offsets >= h18, a line tick, COW, write breakpoints keep the generic chain. `elmLcuStore`'s
+     body became `elmLcuCalc(r, off, v)`, shared by both blocks. Host: a self-check after every fast store (page
+     == block over all 64 bytes) - 18.8 M stores on PF2027 and ~70 K on WOLF2026, 0 bad; PF2027 24 frames (every
+     200th to 4800) byte-identical with the route switched off in the same binary; WOLF2026 identical to the
+     level, then the known run-to-run drift (it differs between two runs without the route as well). Cost:
+     `.elmovl` content +304 B (window term +320, 120 B free), shared RAM +0 (the gate left out of line by GCC was
+     140 B of `.data`: it is `ELM_OVL_CODE` for that reason), no flash call in either routine.
+     hw-run 2026-12-30 (UVp2w `ezx1203j`, PF2027, the same profile): `memWriteCold` 8.9 -> 0.6 %, `poke8_cold`
+     and `Elm::memWrite` (4.6 %) gone; in their place `elmLcu2Store` 4.4 % + `elmLcuCalc` 4.6 % + `elmLcu2WrOk`
+     3.0 %; idle (`loop` + the timer reads) 4.2 -> 10.3 %, `exec_nocheck_elm` 38.3 %. Left: `__udivmoddi4`
+     3.3 % (M outside 32 bits takes the 64-bit divide on every byte) and the gate chain of the slow stores
+     (`elmPoke16Slow` 3.8, `elmPoke8Slow` 2.5, `elmLcuWrOk` 2.0, `elmPlainWrOk` 1.6 %).
+     The LCU2 gate is an out-of-line call in front of the register and plain routes: one more failed call per
+     such store on PLANETOS / NETHER, not measured; the owner ran both on `ezx1203j` 2026-12-30: fine, FPS / IDL
+     of PF2027 fine. A switch on the window kind instead of the chain (est. 3-5 % of core0 on PF2027) was not
+     done: no title needs it.
+  Measured on the bench for the board's "FPS a little under 48.8, IDL to -1000" on PF2027: no HALT (28 MHz, busy the
+  whole frame), ~4.5 window-table rebuilds and ~1 window read a frame (the windows are opened for a few stores),
+  so the read path is not it; the palette passes above were the avoidable part. RAM of the round (`nm -S`, UVp2w
+  16 MB): +157 B .data/.bss, no RAM function grew.
+  SCION on the bench shows a single frame now and then with the playfield in other colours and vertical stripes
+  around it (3-5 of 265 sampled, the same frame numbers before and after this round, `debug/ezx-bench/pico-speccy-pf`
+  = the build before it): not from items 8-10; whether the board shows it is NOT checked.
+  **Not done:** the Copper (`g_zxi_078-07A`: the Reference lists the instructions but NOT their operand bit
+  layout - only "opcode in bits 31:28" and MOVE's bit 27; nothing to implement from, no program uses it yet),
+  eINT's #08 Copper INT with it, DISPLAY_MODE "from the next line", sprite colours in the pair palette of HRXC / HGFX 2
+  (dealt from the picture alone).
+
+
 ## ZX Interface 2 cartridges on the 48K (`src/speccy/machines/If2.*`, 2026-10-15, hw-confirmed DVp2: owner "работает" on `debug/DVp2-if2-1.0.10`, not itemised)
 
 A `.rom`/`.bin` of at most 16 KB (F5, zip, Web catalog, Devices > ZX Interface 2; under Machine until 2026-12-20)

@@ -20,6 +20,7 @@
 | Programmer's Reference | Google Doc `1NJB_z3zVorTfmEj2JAS3QtAx_zbpkdCAAptHSnOOzkU` (`/export?format=txt`), копия `debug/element/ElementZX-ProgRef-20261101.txt` (отличия от сегодняшней выгрузки — три уточнения по HGFX/FDMA, не по flash) | `e_zxi_00F`, типы раскладки URAM 6 (FLASH) и E (FRAM), карта FRAM, Gama 80, +2A `#1FFD`, Pentagon 4096 |
 | История ядра | Google Doc `1wJZE9nAooqIM4KUVAjAsJzBz177NhNZfGVUUXSLqC9s`, копия `debug/element/ElementZX-CoreHistory-20261012.txt` | Последний SetUp = 20260406, ядро 20261012 |
 | INFO.HTM | element.zxfiles.net/DOCS/INFO.HTM | Индекс документов; про Didaktik там ничего нет |
+| **UPDATE20261203.ZIP** (`debug/element/`) | — | только новые битстримы ядра и `ElCoreUp.tap` v1.9; SetUp и флешеры те же, что в 20261012 |
 | **UPDATE20261012.ZIP** (владелец) | `~/Downloads/zx/eLeMeNtZx/` | `FlashSetUp_V2.tap` = BASIC + `flash6` (2424 B) + `setup` (15695 B, **образ SetUp ROM**); `setup.tap` = тот же образ как программа; `ElCoreUp.tap`; битстримы ядер |
 | FLASHROM.TAR, FL-SETUP.TAR, ELSETUP.TAR | zxfiles.net/download/elzxmb/, распакованы в `debug/element/` | Все флешеры ROM с образами: 48.ROM, 128-0/1.ROM, 128-2A-0..3.ROM, DG.ROM, ESX-SD.ROM (8 КБ, v0.8.9-MB03+SD), BS140ESX, SE-ROM0..3, DIAG.ROM, ZXDIR4.ROM |
 | speccy4ever.speccy.org/_DI.htm | | ROM Didaktik Gama 87/88/89, M 91/92/93, Kompakt, D80 1.0/2.0; документация Gama 192K |

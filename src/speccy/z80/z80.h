@@ -434,6 +434,8 @@ public:
 
     // Check INT
     static void checkINT(void);
+    // The acknowledge alone, for a machine that owns its interrupt lines (ElmEint::deliver).
+    static void takeINT(void) { interrupt(); }
 
     // Do NMI
     static void doNMI(void);

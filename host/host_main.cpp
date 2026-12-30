@@ -180,6 +180,21 @@ static clockid_t s_c0clk = CLOCK_THREAD_CPUTIME_ID, s_c1clk = CLOCK_THREAD_CPUTI
 static bool s_c1clkSet = false;
 static uint64_t thread_us(clockid_t c) { timespec t; clock_gettime(c, &t); return (uint64_t)t.tv_sec * 1000000u + t.tv_nsec / 1000; }
 #endif
+// The reboot inside the process (host_reboot.cpp).
+extern "C" {
+extern volatile int host_reboot_req;
+int host_reboot_mark(void);
+void host_reboot_apply(void);
+void host_park_point(void);
+const char* host_reboot_root(void);
+void host_reboot_set_root(const char* dir);
+}
+void host_audio_close(void);   // host_audio.cpp
+void host_butter_clear();      // host_stubs.cpp
+// The renderer's textures kept in function statics: the reboot frees them.
+static SDL_Texture** s_ovRef = nullptr;
+static SDL_Texture** s_upRef = nullptr;
+
 static void core1_loop() {
     host_cpuid = 1;
 #if !defined(_WIN32)
@@ -187,6 +202,7 @@ static void core1_loop() {
     s_c1clkSet = true;
 #endif
     while (!s_quit) {
+        host_park_point();
         bool idle = true;
         if (g_ts_c1_live) { ts_render_core1_pump(); idle = false; }
         if (g_ft_c1_live) { ft812_render_core1_pump(); idle = false; }
@@ -319,6 +335,7 @@ static void vsync_loop() {
     using clk = std::chrono::steady_clock;
     auto next = clk::now();
     while (!s_quit) {
+        host_park_point();
         // V-Sync on: the monitor's rate, so every emulated frame is shown for one
         // refresh (a 50 Hz machine runs ~20% fast on 60 Hz, as on the board with
         // a 60 Hz video mode); the audio follows that pace.
@@ -346,6 +363,7 @@ static constexpr float CRT_BULGE = 0.045f;   // edge midpoints stay put, corners
 // HDMI driver: hdmi_crt_mask, and a scanline per framebuffer row).
 static SDL_Texture* crtOverlay(SDL_Renderer* ren, int W, int H, uint8_t scan, uint8_t crt, int xres, int yres) {
     static SDL_Texture* ov = nullptr;
+    s_ovRef = &ov;
     static int key[6] = {-1, -1, -1, -1, -1, -1};
     const int k2[6] = {W, H, scan, crt, xres, yres};
     if (ov && !memcmp(key, k2, sizeof(key))) return ov;
@@ -677,6 +695,9 @@ static void present(SDL_Renderer* ren, SDL_Texture*& tex, int& tw, int& th, bool
     static uint32_t presented = 0;
     ++presented;
     host_presented = presented;
+    // PICOSPECCY_MOUSE=1: a mouse counts as connected (the host has no guest mouse; the
+    // K-Mouse presence tests of programs then see one at rest).
+    { static const bool mouse = getenv("PICOSPECCY_MOUSE") != nullptr; if (mouse) ESPectrum::mouseSeen = true; }
     // PICOSPECCY_MEMDUMP=file.bin:N writes the Z80's current 64K view (MemESP::readbyte,
     // paging as it is at that presented frame) — code a ROM unpacks into RAM can then
     // be disassembled with tools/z80disasm.py (--raw --org 0).
@@ -907,6 +928,7 @@ static void present(SDL_Renderer* ren, SDL_Texture*& tex, int& tw, int& th, bool
     if (k < 1) k = 1;
     if (k > 8) k = 8;
     static SDL_Texture* up = nullptr;
+    s_upRef = &up;
     static int uw = 0, uh = 0;
     if (dst.w % w == 0 && dst.h % h == 0) k = 1;   // exact multiple: no second pass needed
     if (crt && k < 2) k = 2;                        // the curved screen samples it linearly
@@ -941,6 +963,67 @@ static void present(SDL_Renderer* ren, SDL_Texture*& tex, int& tw, int& th, bool
         }
     }
     SDL_RenderPresent(ren);
+}
+
+// The window is kept: position, size and state (maximised / full screen) go to
+// window.txt beside sd-folder.txt a moment after they change, at exit and at a
+// restart (F12, a new SD folder), and the next start opens the window from it.
+// A restart also hands them over in PICOSPECCY_WINDOW=x,y,w,h,state (bit 0 maximised,
+// bit 1 full screen), which wins: it works without a writable config folder.
+static std::string sdFolderFile(bool mkdirs);
+static std::atomic<int> s_winX{0}, s_winY{0}, s_winW{0}, s_winH{0}, s_winState{0};
+static std::atomic<uint32_t> s_winDirtyAt{0};   // SDL ticks of the last change not in the file yet, 0 = none
+static bool windowLine(char* b, size_t n) {
+    if (s_winW.load() <= 0) return false;
+    snprintf(b, n, "%d,%d,%d,%d,%d", s_winX.load(), s_winY.load(), s_winW.load(), s_winH.load(), s_winState.load());
+    return true;
+}
+static std::string windowFile(bool mkdirs) {
+    std::string f = sdFolderFile(mkdirs);
+    const size_t at = f.rfind("sd-folder.txt");
+    if (at == std::string::npos) return std::string();
+    return f.replace(at, std::string::npos, "window.txt");
+}
+static void windowSave() {
+    char b[80];
+    s_winDirtyAt = 0;
+    if (!windowLine(b, sizeof b)) return;
+    const std::string f = windowFile(true);
+    FILE* fp = f.empty() ? nullptr : fopen(f.c_str(), "wb");
+    if (!fp) return;
+    fprintf(fp, "%s\n", b);
+    fclose(fp);
+}
+extern "C" { volatile int host_blank = 0; }
+extern "C" void host_window_keep(void) {
+    char b[80];
+    if (!windowLine(b, sizeof b)) return;
+#ifdef _WIN32
+    _putenv_s("PICOSPECCY_WINDOW", b);
+#else
+    setenv("PICOSPECCY_WINDOW", b, 1);
+#endif
+    windowSave();
+}
+static void windowTrack(SDL_Window* win) {
+    const Uint32 f = SDL_GetWindowFlags(win);
+    const bool full = f & SDL_WINDOW_FULLSCREEN_DESKTOP, maxi = f & SDL_WINDOW_MAXIMIZED;
+    const int st = (maxi ? 1 : 0) | (full ? 2 : 0);
+    int x = s_winX, y = s_winY, w = s_winW, h = s_winH;
+    if (!full && !maxi && !(f & SDL_WINDOW_MINIMIZED)) {
+        SDL_GetWindowPosition(win, &x, &y);
+        SDL_GetWindowSize(win, &w, &h);
+#ifndef _WIN32
+        // X11 reports the client area's corner but places a new window by its frame's:
+        // without this the window went down by a title bar at every start.
+        int top = 0, left = 0;
+        if (SDL_GetWindowBordersSize(win, &top, &left, nullptr, nullptr) == 0) { x -= left; y -= top; }
+#endif
+    }
+    if (st == s_winState && x == s_winX && y == s_winY && w == s_winW && h == s_winH) return;
+    s_winState = st; s_winX = x; s_winY = y; s_winH = h; s_winW = w;
+    const uint32_t t = SDL_GetTicks();
+    s_winDirtyAt = t ? t : 1;
 }
 
 // The SD card folder picked from the File menu, kept outside the folder itself:
@@ -981,6 +1064,7 @@ static bool saveSdFolder(const std::string& dir) {
 static void switchSdFolder(const std::string& dir) {
     if (!saveSdFolder(dir)) { fprintf(stderr, "host: cannot save the SD folder choice\n"); return; }
     fprintf(stderr, "host: SD card folder -> %s, restarting\n", dir.c_str());
+    host_reboot_set_root(dir.c_str());   // the reboot inside the process starts from it
     int w = 1;
     for (int r = 1; host_argv[r]; r++) {
         if (!strcmp(host_argv[r], "--root") && host_argv[r + 1]) { r++; continue; }
@@ -990,40 +1074,6 @@ static void switchSdFolder(const std::string& dir) {
     watchdog_reboot(0, 0, 0);
 }
 
-// ---- Window state across a restart --------------------------------------------------
-// A firmware reboot is a process restart (host_platform.cpp), so the new process would
-// open the default window. The state goes over in the environment: "<state> x y w h",
-// state bit 0 = maximised, bit 1 = full screen; the geometry is the plain window's and
-// is taken only while the window is plain (a maximised one reports the screen's).
-static const char kWinEnv[] = "PICOSPECCY_WINDOW";
-static std::atomic<int> s_winState{0}, s_winX{0}, s_winY{0}, s_winW{0}, s_winH{0};
-static void noteWindow(SDL_Window* win) {
-    const uint32_t f = SDL_GetWindowFlags(win);
-    const int st = ((f & SDL_WINDOW_MAXIMIZED) ? 1 : 0) | ((f & SDL_WINDOW_FULLSCREEN_DESKTOP) ? 2 : 0);
-    s_winState = st;
-    if (st || (f & SDL_WINDOW_MINIMIZED)) return;
-    int x, y, w, h;
-    SDL_GetWindowPosition(win, &x, &y);
-    SDL_GetWindowSize(win, &w, &h);
-#ifndef _WIN32
-    // X11 reports the client area's corner but places a new window by its frame's:
-    // without this the window went down by a title bar at every restart.
-    int top = 0, left = 0;
-    if (SDL_GetWindowBordersSize(win, &top, &left, nullptr, nullptr) == 0) { x -= left; y -= top; }
-#endif
-    s_winX = x; s_winY = y; s_winW = w; s_winH = h;
-}
-// Called by host_restart(), from whichever thread reboots: only the atomics are read.
-extern "C" void host_window_export(void) {
-    char buf[80];
-    snprintf(buf, sizeof buf, "%d %d %d %d %d", s_winState.load(), s_winX.load(), s_winY.load(),
-             s_winW.load(), s_winH.load());
-#ifdef _WIN32
-    _putenv_s(kWinEnv, buf);
-#else
-    setenv(kWinEnv, buf, 1);
-#endif
-}
 static void setFullscreen(SDL_Window* win, bool on) {
     if (on) host_menu_fullscreen(win, true);
     SDL_SetWindowFullscreen(win, on ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
@@ -1065,26 +1115,46 @@ int main(int argc, char** argv) {
         fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return 1;
     }
-    int wst = 0, wx = SDL_WINDOWPOS_CENTERED, wy = SDL_WINDOWPOS_CENTERED, ww = 640 * 2, wh = 480 * 2;
-    if (const char* ws = getenv(kWinEnv)) {   // the window of the process this one replaced
-        int st, x, y, w, h;
-        if (sscanf(ws, "%d %d %d %d %d", &st, &x, &y, &w, &h) == 5) {
-            wst = st & 3;
-            if (w >= 160 && h >= 120) { wx = x; wy = y; ww = w; wh = h; }
+    int wx = SDL_WINDOWPOS_CENTERED, wy = SDL_WINDOWPOS_CENTERED, ww = 640 * 2, wh = 480 * 2, wstate = 0;
+    {   // the window of the process we restarted from, else the one of the last run
+        char line[80] = "";
+        if (const char* g = getenv("PICOSPECCY_WINDOW")) snprintf(line, sizeof line, "%s", g);
+        else {
+            const std::string f = windowFile(false);
+            if (FILE* fp = f.empty() ? nullptr : fopen(f.c_str(), "rb")) {
+                if (!fgets(line, sizeof line, fp)) line[0] = 0;
+                fclose(fp);
+            }
         }
+        int x, y, w, h, st;
+        if (sscanf(line, "%d,%d,%d,%d,%d", &x, &y, &w, &h, &st) == 5 && w >= 160 && h >= 120) { wx = x; wy = y; ww = w; wh = h; wstate = st; }
     }
-    SDL_Window* win = SDL_CreateWindow("pico-speccy", wx, wy, ww, wh,
-                                       SDL_WINDOW_RESIZABLE | ((wst & 1) ? SDL_WINDOW_MAXIMIZED : 0));
-    if (win) { s_winState = wst; s_winX = wx; s_winY = wy; s_winW = ww; s_winH = wh; }
+    // Full screen / maximised from the first frame: set after the window is up it
+    // shows the plain window for a moment first.
+    SDL_Window* win = SDL_CreateWindow("pico-speccy", wx, wy, ww, wh, SDL_WINDOW_RESIZABLE |
+                                       ((wstate & 2) ? SDL_WINDOW_FULLSCREEN_DESKTOP : (wstate & 1) ? SDL_WINDOW_MAXIMIZED : 0));
     SDL_Renderer* ren = win ? SDL_CreateRenderer(win, -1, SDL_RENDERER_PRESENTVSYNC) : nullptr;
     if (!ren && win) ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
     if (!ren) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
+    SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);   // black until the first frame, not the window's own background
+    SDL_RenderClear(ren);
+    SDL_RenderPresent(ren);
     host_menu_init(win);
     host_kbdgrab_init(win);
-    if (wst & 2) setFullscreen(win, true);
+    if (wstate & 2) {
+        host_menu_fullscreen(win, true);
+        SDL_ShowCursor(SDL_DISABLE);
+    }
+    // The Windows menu bar pushed the client area down by its height: put it back.
+    if (!wstate && wx != (int)SDL_WINDOWPOS_CENTERED) SDL_SetWindowPosition(win, wx, wy);
+    if (wstate && wx != (int)SDL_WINDOWPOS_CENTERED) { s_winX = wx; s_winY = wy; s_winW = ww; s_winH = wh; }
+    s_winState = wstate;
+    windowTrack(win);
+    const Uint32 winBorn = SDL_GetTicks();
     // The grab starts with the first focus (PICOSPECCY_NOGRAB=1: only on Ctrl+Alt+G).
     bool grabPending = !getenv("PICOSPECCY_NOGRAB");
+    const bool keyTrace = getenv("PICOSPECCY_KEYTRACE") != nullptr;   // every SDL key event to the log
     {   // the monitor's refresh, until the presents measure it (V-Sync on)
         SDL_DisplayMode dm;
         if (win && SDL_GetWindowDisplayMode(win, &dm) == 0 && dm.refresh_rate >= 30 && dm.refresh_rate <= 240) {
@@ -1093,8 +1163,15 @@ int main(int argc, char** argv) {
         }
     }
 
-    std::thread(core0_main).detach();
-    std::thread(vsync_loop).detach();
+    // A firmware reboot puts the emulator's memory back to what it is right here and
+    // starts these threads again (host_reboot.cpp); the window is not touched.
+    std::thread([] {}).join();   // the thread runtime's own one-time setup, before the copy
+    host_reboot_mark();
+    auto startEmulator = [] {
+        std::thread(core0_main).detach();
+        std::thread(vsync_loop).detach();
+    };
+    startEmulator();
 
     SDL_Texture* tex = nullptr;
     int tw = 0, th = 0;
@@ -1102,6 +1179,65 @@ int main(int argc, char** argv) {
     uint32_t f1Release = 0;   // File > Settings: F1 is held for a few frames, then let go
     while (!s_quit) {
         SDL_Event e;
+        if (host_reboot_req) {
+            // Black instead of the last frame, then the emulator from scratch.
+            if (tex) { SDL_DestroyTexture(tex); tex = nullptr; }
+            tw = th = 0;
+            if (s_ovRef && *s_ovRef) SDL_DestroyTexture(*s_ovRef);
+            if (s_upRef && *s_upRef) SDL_DestroyTexture(*s_upRef);
+            SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+            SDL_RenderClear(ren);
+            SDL_RenderPresent(ren);
+            host_audio_close();
+            const bool grab = host_kbdgrab_on();
+            const bool mgrab = host_mousegrab_on();
+            const int kx = s_winX, ky = s_winY, kw = s_winW, kh = s_winH;
+            host_reboot_apply();
+            // Every variable of the program is now what it was before the first start:
+            // what this loop and the window know better goes back in.
+            if (*host_reboot_root()) {
+                host_root = host_reboot_root();
+                fprintf(stderr, "host: SD card folder is %s\n", host_root.c_str());
+            }
+            host_butter_clear();
+            s_winX = kx; s_winY = ky; s_winW = kw; s_winH = kh;
+            windowTrack(win);
+            host_kbdgrab_set(win, grab);
+            host_mousegrab_set(win, mgrab);   // SDL still holds the pointer: the flag went back with .data
+            host_menu_fullscreen(win, (SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN_DESKTOP) != 0);
+            {   // the pads were opened by the emulator that is gone
+                SDL_Event pe{};
+                pe.type = SDL_CONTROLLERDEVICEADDED;
+                host_pads_event(pe);
+            }
+            shown = 0;
+            f1Release = 0;
+            startEmulator();
+            continue;
+        }
+        // PICOSPECCY_SD_SWITCH=frame:dir picks that SD folder at the presented frame, as
+        // File > SD Card Folder does after its dialog (bench: the dialog cannot be driven).
+        static const char* const sw = getenv("PICOSPECCY_SD_SWITCH");
+        if (sw) {
+            const char* dir = strchr(sw, ':');
+            if (dir && host_presented >= (uint32_t)atoi(sw) && !host_reboot_req && host_root != dir + 1) switchSdFolder(dir + 1);
+        }
+        if (host_blank) {   // restarting (host_platform.cpp): black until the new window is there
+            SDL_PumpEvents();
+            SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+            SDL_RenderClear(ren);
+            SDL_RenderPresent(ren);
+            SDL_Delay(10);
+            continue;
+        }
+        if (const uint32_t d = s_winDirtyAt.load()) if (SDL_GetTicks() - d > 700) windowSave();
+        // Started full screen or maximised: the first time the window is plain again it
+        // takes the kept size and place (it was created without the menu bar in it).
+        if (wstate && SDL_GetTicks() - winBorn > 500 &&
+            !(SDL_GetWindowFlags(win) & (SDL_WINDOW_FULLSCREEN_DESKTOP | SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED))) {
+            wstate = 0;
+            if (wx != (int)SDL_WINDOWPOS_CENTERED) { SDL_SetWindowSize(win, ww, wh); SDL_SetWindowPosition(win, wx, wy); }
+        }
         while (SDL_PollEvent(&e)) {
             if (mouse_sdl_event(e)) continue;   // a grabbed mouse is the machine's, not the menu bar's
             bool eaten = false;
@@ -1122,8 +1258,12 @@ int main(int argc, char** argv) {
             default: break;
             }
             if (eaten) continue;
+            if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && keyTrace)
+                fprintf(stderr, "host: key %s sc=%d (%s) mod=%04x repeat=%d grab=%d\n", e.type == SDL_KEYDOWN ? "down" : "up  ",
+                        (int)e.key.keysym.scancode, SDL_GetScancodeName(e.key.keysym.scancode), (unsigned)e.key.keysym.mod,
+                        (int)e.key.repeat, (int)host_kbdgrab_on());
             host_pads_event(e);
-            if (e.type == SDL_WINDOWEVENT) noteWindow(win);
+            if (e.type == SDL_WINDOWEVENT) windowTrack(win);
             if (e.type == SDL_QUIT) s_quit = true;
             else if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED && grabPending) {
                 grabPending = false;
@@ -1137,7 +1277,7 @@ int main(int argc, char** argv) {
                 const bool enter = sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER;
                 if (enter && e.type == SDL_KEYDOWN && (e.key.keysym.mod & KMOD_ALT)) {
                     setFullscreen(win, !(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN_DESKTOP));
-                    noteWindow(win);
+                    windowTrack(win);
                     enterEaten = true;
                 } else if (enter && e.type == SDL_KEYUP && enterEaten) {
                     enterEaten = false;
@@ -1156,6 +1296,8 @@ int main(int argc, char** argv) {
                     mEaten = true;
                 } else if (sc == SDL_SCANCODE_M && e.type == SDL_KEYUP && mEaten) {
                     mEaten = false;
+                } else if (sc == SDL_SCANCODE_NUMLOCKCLEAR && host_under_wine()) {
+                    // Wine's lock-state sync, not a key press (host_kbdgrab.cpp).
                 } else key_event(sc, e.type == SDL_KEYDOWN);
             }
         }
@@ -1254,6 +1396,7 @@ int main(int argc, char** argv) {
                               [&] { return s_snapSeq.load(std::memory_order_acquire) != shownSeq || s_quit; });
         }
     }
+    windowSave();
     host_fatfs_flush_all();   // buffered writes of files the firmware left open
     host_sd_flush();   // the guest's last writes into the folder card
     SDL_Quit();

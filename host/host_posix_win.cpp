@@ -9,6 +9,7 @@
 #include <sys/utime.h>
 #include <cerrno>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -107,5 +108,14 @@ extern "C" const char* host_exe_path(void) {
 extern "C" int host_setenv_default(const char* name, const char* value) {
     if (getenv(name)) return 0;
     return _putenv_s(name, value);
+}
+
+// An empty value removes the variable.
+extern "C" int unsetenv(const char* name) { return _putenv_s(name, "") ? -1 : 0; }
+
+extern "C" void host_backtrace_stderr(void) {
+    void* bt[8];
+    const int k = CaptureStackBackTrace(1, 8, bt, nullptr);
+    for (int i = 0; i < k; i++) fprintf(stderr, "  %p\n", bt[i]);
 }
 #endif  // _WIN32
