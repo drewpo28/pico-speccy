@@ -134,6 +134,14 @@ else()
     target_compile_definitions(${PROJECT_NAME} PRIVATE PICOSPECCY_WIFI_WS=0)
 endif()
 
+# Adafruit Fruit Jam onboard ESP32-C6 WiFi coprocessor (nina-fw / AirLift over SPI1).
+# Compiled into standalone FRUIT_JAM and UVp2 16 MB (never UVp2w or other targets).
+if (FRUIT_JAM OR (UNIVERSAL AND NOT UNIVERSAL_W AND FLASH_16MB))
+    target_compile_definitions(${PROJECT_NAME} PRIVATE PICOSPECCY_AIRLIFT=1)
+else()
+    target_compile_definitions(${PROJECT_NAME} PRIVATE PICOSPECCY_AIRLIFT=0)
+endif()
+
 # PIO block assignment on the Waveshare (*_WS) boards. The stock *_W layout needs
 # none of this: its radio is on GP23-25/29, below GPIO32, so it takes whatever
 # block has room at gpio_base 0 and every carrier peripheral stays where it is on

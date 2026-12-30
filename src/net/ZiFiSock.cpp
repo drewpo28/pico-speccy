@@ -5,6 +5,8 @@
 #include "speccy/devices/zifi/ZiFi.h"
 #include "WifiNet.h"
 #include "WifiSock.h"
+#include "AirliftNet.h"
+#include "AirliftSock.h"
 #include "NetCancel.h"
 #include "app/Debug.h"
 #include "app/Buffer.h"
@@ -326,6 +328,9 @@ bool ZiFiSock::begin(bool mux) {
 #if PICOSPECCY_WIFI
     if (WifiNet::selected()) return WifiSock::begin(mux);
 #endif
+#if PICOSPECCY_AIRLIFT
+    if (AirliftNet::selected()) return AirliftSock::begin(mux);
+#endif
     ZiFi::init(); // idempotent — ensure the UART backend is up
     if (!ensureRxBuf()) return false;   // OOM (shouldn't happen — begin runs with heap free)
     reset_parser();
@@ -365,12 +370,18 @@ bool ZiFiSock::ready() {
 #if PICOSPECCY_WIFI
     if (WifiNet::selected()) return WifiSock::ready();
 #endif
+#if PICOSPECCY_AIRLIFT
+    if (AirliftNet::selected()) return AirliftSock::ready();
+#endif
     return is_ready;
 }
 
 bool ZiFiSock::isClosed(int id) {
 #if PICOSPECCY_WIFI
     if (WifiNet::selected()) return WifiSock::isClosed(id);
+#endif
+#if PICOSPECCY_AIRLIFT
+    if (AirliftNet::selected()) return AirliftSock::isClosed(id);
 #endif
     if (id < 0 || id >= N_LINKS) return true;
     // Passive mode: after CLOSED the ESP can still hold buffered tail data we
@@ -475,6 +486,9 @@ int ZiFiSock::sock_open(const char* host, uint16_t port, bool tls, uint32_t time
 #if PICOSPECCY_WIFI
     if (WifiNet::selected()) return WifiSock::sock_open(host, port, tls, timeout_ms);
 #endif
+#if PICOSPECCY_AIRLIFT
+    if (AirliftNet::selected()) return AirliftSock::sock_open(host, port, tls, timeout_ms);
+#endif
     if (!is_ready) return -1;
     char ip[16];
     if (strlen(host) > AT_HOST_MAX && !isDottedIp(host)) {
@@ -531,6 +545,9 @@ int ZiFiSock::openLink(const char* host, uint16_t port, const char* proto, uint3
 int ZiFiSock::sock_send(int id, const uint8_t* buf, size_t len, uint32_t timeout_ms) {
 #if PICOSPECCY_WIFI
     if (WifiNet::selected()) return WifiSock::sock_send(id, buf, len, timeout_ms);
+#endif
+#if PICOSPECCY_AIRLIFT
+    if (AirliftNet::selected()) return AirliftSock::sock_send(id, buf, len, timeout_ms);
 #endif
     if (id < 0 || id >= N_LINKS || !opened[id]) return -1;
     size_t sent = 0;
@@ -600,6 +617,9 @@ int ZiFiSock::sock_recv(int id, uint8_t* buf, size_t maxlen, uint32_t timeout_ms
 #if PICOSPECCY_WIFI
     if (WifiNet::selected()) return WifiSock::sock_recv(id, buf, maxlen, timeout_ms);
 #endif
+#if PICOSPECCY_AIRLIFT
+    if (AirliftNet::selected()) return AirliftSock::sock_recv(id, buf, maxlen, timeout_ms);
+#endif
     if (id < 0 || id >= N_LINKS) return -1;
     // Spill the IRQ ring to the SD swap so it can't overflow. Normally driven
     // per-frame by ZiFi::tick(), but a blocking transfer (catalog over TLS, OSD
@@ -651,6 +671,9 @@ bool ZiFiSock::sock_recv_line(int id, char* buf, size_t maxlen, uint32_t timeout
 #if PICOSPECCY_WIFI
     if (WifiNet::selected()) return WifiSock::sock_recv_line(id, buf, maxlen, timeout_ms);
 #endif
+#if PICOSPECCY_AIRLIFT
+    if (AirliftNet::selected()) return AirliftSock::sock_recv_line(id, buf, maxlen, timeout_ms);
+#endif
     size_t pos = 0;
     absolute_time_t deadline = make_timeout_time_ms(timeout_ms);
     while (!time_reached(deadline) && !NetCancel::abortIo()) {
@@ -675,6 +698,9 @@ void ZiFiSock::sock_close(int id) {
 #if PICOSPECCY_WIFI
     if (WifiNet::selected()) { WifiSock::sock_close(id); return; }
 #endif
+#if PICOSPECCY_AIRLIFT
+    if (AirliftNet::selected()) { AirliftSock::sock_close(id); return; }
+#endif
     if (id < 0 || id >= N_LINKS || !opened[id]) return;
     // If the peer already closed (e.g. an FTP server drops the PASV data link at
     // end of transfer), AT+CIPCLOSE would just return ERROR on an already-closed
@@ -694,6 +720,9 @@ bool ZiFiSock::sock_closed(int id) {
 #if PICOSPECCY_WIFI
     if (WifiNet::selected()) return WifiSock::sock_closed(id);
 #endif
+#if PICOSPECCY_AIRLIFT
+    if (AirliftNet::selected()) return AirliftSock::sock_closed(id);
+#endif
     if (id < 0 || id >= N_LINKS) return true;
     // Drain anything pending so a CLOSED line that's already on the wire is seen.
     pump(0);
@@ -704,6 +733,9 @@ bool ZiFiSock::sock_closed(int id) {
 bool ZiFiSock::server_listen(uint16_t port) {
 #if PICOSPECCY_WIFI
     if (WifiNet::selected()) return WifiSock::server_listen(port);
+#endif
+#if PICOSPECCY_AIRLIFT
+    if (AirliftNet::selected()) return AirliftSock::server_listen(port);
 #endif
     ZiFi::init(); // idempotent — bring the UART backend up
     // The 4 KB demux ring is lazy-alloc'd (Profi OOM fix) and freed by server_stop().
@@ -747,6 +779,9 @@ int ZiFiSock::server_accept(uint32_t timeout_ms) {
 #if PICOSPECCY_WIFI
     if (WifiNet::selected()) return WifiSock::server_accept(timeout_ms);
 #endif
+#if PICOSPECCY_AIRLIFT
+    if (AirliftNet::selected()) return AirliftSock::server_accept(timeout_ms);
+#endif
     if (!is_ready) return -1;
     accepted_link = -1;
     absolute_time_t deadline = make_timeout_time_ms(timeout_ms);
@@ -768,6 +803,9 @@ void ZiFiSock::server_stop() {
 #if PICOSPECCY_WIFI
     if (WifiNet::selected()) { WifiSock::server_stop(); return; }
 #endif
+#if PICOSPECCY_AIRLIFT
+    if (AirliftNet::selected()) { AirliftSock::server_stop(); return; }
+#endif
     for (int i = 0; i < N_LINKS; i++)
         if (opened[i]) sock_close(i);
     atCmd("AT+CIPSERVER=0", "OK", 2000);          // these still pump() → need rx_buf
@@ -786,6 +824,9 @@ void ZiFiSock::server_stop() {
 void ZiFiSock::end() {
 #if PICOSPECCY_WIFI
     if (WifiNet::selected()) { WifiSock::end(); return; }
+#endif
+#if PICOSPECCY_AIRLIFT
+    if (AirliftNet::selected()) { AirliftSock::end(); return; }
 #endif
     for (int i = 0; i < N_LINKS; i++)
         if (opened[i]) sock_close(i);

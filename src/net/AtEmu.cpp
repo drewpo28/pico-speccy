@@ -1,9 +1,14 @@
 #include "AtEmu.h"
 
-#if PICOSPECCY_WIFI
+#if PICOSPECCY_WIFI || PICOSPECCY_AIRLIFT
 
 #include "AtEmuCore.h"
+#if PICOSPECCY_WIFI
 #include "WifiNet.h"
+#else
+#include "AirliftSpi.h"
+#include "AirliftNet.h"
+#endif
 #include "speccy/devices/zifi/ZiFi.h"
 #include "speccy/devices/storage/RTC.h"
 #include "speccy/z80/CPU.h"
@@ -12,11 +17,15 @@
 #include "app/TryAlloc.h"
 #include "ui/LEDIndicators.h"
 
+#if PICOSPECCY_WIFI
 #include "pico/cyw43_arch.h"
 #include "lwip/tcp.h"
 #include "lwip/dns.h"
 #include "lwip/pbuf.h"
 #include "lwip/ip_addr.h"
+#else
+#include <pico/time.h>
+#endif
 #include <new>
 #include <string.h>
 #include <stdio.h>
@@ -28,6 +37,11 @@
 
 namespace {
 
+// The pace never banks more than this — after an idle stretch the guest gets a
+// normal burst, not seconds of backlog at once.
+constexpr uint32_t CREDIT_CAP = 2048;
+
+#if PICOSPECCY_WIFI
 // Receive window of a guest link: 2 x MSS, half of the host sessions' TCP_WND.
 // The guest is fed at the NIC baud (~23 KB/s at 230400), so a bigger window only
 // parks more pbufs in RAM. tcp_connect() sets TCP_WND itself, so this is applied
@@ -37,9 +51,6 @@ constexpr u16_t GUEST_WND = 2 * TCP_MSS;
 // All guest links together may hold this much received-but-unread data; above it
 // a link's window is left closed (tcp_recved deferred) until the guest catches up.
 constexpr int   GUEST_RX_BUDGET = 6144;
-// The pace never banks more than this — after an idle stretch the guest gets a
-// normal burst, not seconds of backlog at once.
-constexpr uint32_t CREDIT_CAP = 2048;
 
 enum : uint8_t { S_FREE, S_DNS, S_CONNECTING, S_OPEN, S_FAILED };
 
@@ -248,6 +259,190 @@ void LwipTransport::close(int id) {
     l = Link{};
 }
 
+#else  // PICOSPECCY_AIRLIFT
+
+enum : uint8_t { S_FREE, S_CONNECTING, S_OPEN, S_FAILED };
+
+struct Link {
+    uint8_t  esp_sock     = AirliftSpi::NO_SOCKET;
+    uint8_t  ip[4]        = {0, 0, 0, 0};
+    uint16_t port         = 0;
+    uint16_t avail_cached = 0;
+    uint32_t last_poll_ms = 0;
+    uint8_t  st           = S_FREE;
+    bool     fin          = false;
+};
+
+struct AirliftTransport : AtTransport {
+    Link    L[AtEmuCore::MAX_LINKS];
+    uint8_t mac_cache[6] = {0};
+    bool    have_mac     = false;
+
+    // Pure RAM check — zero SPI traffic during idle Z80 frames.
+    bool linkUp() override { return AirliftNet::isConnected(); }
+    bool ip(char* out, size_t cap) override { return AirliftNet::ipString(out, cap); }
+    bool mac(char* out, size_t cap) override {
+        if (!have_mac) have_mac = AirliftSpi::getMacAddr(mac_cache);
+        if (!have_mac) return false;
+        snprintf(out, cap, "%02x:%02x:%02x:%02x:%02x:%02x",
+                 mac_cache[0], mac_cache[1], mac_cache[2],
+                 mac_cache[3], mac_cache[4], mac_cache[5]);
+        return true;
+    }
+    const char* ssid() override { return AirliftNet::ssid(); }
+    bool now(int& y, int& mo, int& d, int& h, int& mi, int& s) override {
+        return RTC::now(y, mo, d, h, mi, s);
+    }
+    uint32_t ms() override { return to_ms_since_boot(get_absolute_time()); }
+
+    bool open(int id, const char* host, uint16_t port) override {
+        close(id);
+        if (!AirliftNet::isConnected()) {
+            char tmp[20];
+            if (!AirliftNet::ipString(tmp, sizeof(tmp))) return false;
+        }
+        Link& l = L[id];
+        if (!AirliftSpi::resolveHost(host, l.ip)) return false;
+        const uint8_t sock = AirliftSpi::getSocket();
+        if (sock == AirliftSpi::NO_SOCKET) return false;
+        if (!AirliftSpi::startClientTcp(l.ip, port, sock)) {
+            AirliftSpi::stopClientTcp(sock);
+            return false;
+        }
+        l.esp_sock     = sock;
+        l.port         = port;
+        l.avail_cached = 0;
+        l.last_poll_ms = ms();
+        l.fin          = false;
+        const uint8_t st = AirliftSpi::getClientState(sock);
+        if (st == AirliftSpi::SOCK_ESTABLISHED) {
+            l.st = S_OPEN;
+        } else if (st == AirliftSpi::SOCK_CLOSED) {
+            AirliftSpi::stopClientTcp(sock);
+            l = Link{};
+            return false;
+        } else {
+            l.st = S_CONNECTING;
+        }
+        return true;
+    }
+
+    int openState(int id) override {
+        Link& l = L[id];
+        if (l.st == S_CONNECTING) {
+            const uint32_t t = ms();
+            if ((int32_t)(t - l.last_poll_ms) >= 20) {
+                l.last_poll_ms = t;
+                const uint8_t st = AirliftSpi::getClientState(l.esp_sock);
+                if (st == AirliftSpi::SOCK_ESTABLISHED) l.st = S_OPEN;
+                else if (st == AirliftSpi::SOCK_CLOSED) l.st = S_FAILED;
+            }
+        }
+        switch (l.st) {
+            case S_OPEN:   return 1;
+            case S_FAILED: return -1;
+            case S_FREE:   return -1;
+            default:       return 0;
+        }
+    }
+
+    int send(int id, const uint8_t* p, int n) override {
+        Link& l = L[id];
+        if (l.st != S_OPEN || l.fin || l.esp_sock == AirliftSpi::NO_SOCKET) return -1;
+        if (n <= 0) return 0;
+        uint16_t chunk = (n > (int)AirliftSpi::MAX_TCP_CHUNK) ? AirliftSpi::MAX_TCP_CHUNK : (uint16_t)n;
+        const uint16_t w = AirliftSpi::sendDataTcp(l.esp_sock, p, chunk);
+        if (w > 0) {
+            LED::touchW(LED::NET);
+            return (int)w;
+        }
+        const uint8_t st = AirliftSpi::getClientState(l.esp_sock);
+        if (st == AirliftSpi::SOCK_CLOSED || st >= AirliftSpi::SOCK_CLOSE_WAIT) {
+            l.fin = true;
+            return -1;
+        }
+        return 0;
+    }
+
+    int avail(int id) override {
+        Link& l = L[id];
+        if (l.st != S_OPEN || l.esp_sock == AirliftSpi::NO_SOCKET) return 0;
+        if (l.avail_cached > 0) return (int)l.avail_cached;
+        if (l.fin) return 0;
+        const uint32_t t = ms();
+        if ((int32_t)(t - l.last_poll_ms) < 20) return 0;
+        l.last_poll_ms = t;
+        uint16_t a = AirliftSpi::availDataTcp(l.esp_sock);
+        if (a > 0) {
+            l.avail_cached = a;
+            return (int)a;
+        }
+        const uint8_t st = AirliftSpi::getClientState(l.esp_sock);
+        if (st == AirliftSpi::SOCK_CLOSED || st >= AirliftSpi::SOCK_CLOSE_WAIT) {
+            a = AirliftSpi::availDataTcp(l.esp_sock);
+            if (a > 0) {
+                l.avail_cached = a;
+                return (int)a;
+            }
+            l.fin = true;
+        }
+        return 0;
+    }
+
+    int recv(int id, uint8_t* p, int n) override {
+        Link& l = L[id];
+        if (l.st != S_OPEN || l.esp_sock == AirliftSpi::NO_SOCKET || n <= 0) return 0;
+        uint16_t want = (n > (int)AirliftSpi::MAX_TCP_CHUNK) ? AirliftSpi::MAX_TCP_CHUNK : (uint16_t)n;
+        if (l.avail_cached > 0 && want > l.avail_cached) want = l.avail_cached;
+        const uint16_t got = AirliftSpi::getDataBufTcp(l.esp_sock, p, want);
+        if (got >= l.avail_cached) l.avail_cached = 0;
+        else l.avail_cached -= got;
+        return (int)got;
+    }
+
+    bool closed(int id) override {
+        const Link& l = L[id];
+        if (l.st != S_OPEN || l.esp_sock == AirliftSpi::NO_SOCKET) return true;
+        if (l.avail_cached > 0) return false;
+        return l.fin;
+    }
+
+    void close(int id) override {
+        Link& l = L[id];
+        if (l.esp_sock != AirliftSpi::NO_SOCKET) {
+            AirliftSpi::stopClientTcp(l.esp_sock);
+        }
+        l = Link{};
+    }
+
+    bool remote(int id, char* ip, size_t cap, uint16_t& port) override {
+        const Link& l = L[id];
+        snprintf(ip, cap, "%u.%u.%u.%u",
+                 (unsigned)l.ip[0], (unsigned)l.ip[1], (unsigned)l.ip[2], (unsigned)l.ip[3]);
+        port = l.port;
+        return true;
+    }
+
+#if ZIFI_TRACE
+    void log(const char* line) override { Debug::log("ZiFi %s", line); }
+#endif
+
+    void flushAcks() {}
+};
+
+struct Ctx {
+    AirliftTransport T;
+    AtEmuCore        E;
+    uint64_t         lastT = 0;
+    uint64_t         acc = 0;
+    uint32_t         credit = 0;
+    Ctx() : E(T) {}
+};
+
+Ctx* s = nullptr;
+
+#endif  // PICOSPECCY_WIFI / PICOSPECCY_AIRLIFT
+
 uint32_t paceBaud() {
     uint32_t b = ZiFi::nicBaud();
     return b ? b : 115200;
@@ -265,7 +460,12 @@ bool start() {
     s->lastT = CPU::global_tstates;
     Debug::log("ZiFi: AT emulator up (%u B, pace %u baud, radio %s)",
                (unsigned)sizeof(Ctx), (unsigned)paceBaud(),
-               WifiNet::isConnected() ? "connected" : "not connected");
+#if PICOSPECCY_WIFI
+               WifiNet::isConnected()
+#else
+               AirliftNet::isConnected()
+#endif
+               ? "connected" : "not connected");
     return true;
 }
 
@@ -275,7 +475,9 @@ void stop() {
     s->~Ctx();
     free(s);
     s = nullptr;
+#if PICOSPECCY_WIFI
     cyw43_arch_poll();                 // push the FINs out
+#endif
     Debug::log("ZiFi: AT emulator stopped");
 }
 
@@ -328,4 +530,4 @@ void status(char* out, int cap) {
 
 }  // namespace AtEmu
 
-#endif  // PICOSPECCY_WIFI
+#endif  // PICOSPECCY_WIFI || PICOSPECCY_AIRLIFT

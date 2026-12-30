@@ -205,6 +205,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     hardware_dma
     hardware_pio
     hardware_i2c
+    hardware_spi
     hardware_interp
     hardware_timer
     hardware_clocks

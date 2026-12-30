@@ -2,7 +2,7 @@
 
 // Only the on-chip-WiFi boards ship this (and the host test). The guard keeps
 // every other board's image byte for byte what it was.
-#if PICOSPECCY_WIFI || defined(ATEMU_HOST)
+#if PICOSPECCY_WIFI || PICOSPECCY_AIRLIFT || defined(ATEMU_HOST)
 
 #include <string.h>
 #include <stdio.h>
@@ -476,4 +476,4 @@ int AtEmuCore::produce(uint8_t* out, int max) {
     return n;
 }
 
-#endif  // PICOSPECCY_WIFI || ATEMU_HOST
+#endif  // PICOSPECCY_WIFI || PICOSPECCY_AIRLIFT || ATEMU_HOST

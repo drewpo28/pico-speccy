@@ -82,3 +82,13 @@
 #define TLV320_I2C_SDA          20
 #define TLV320_I2C_SCL          21
 #define TLV320_RST_PIN          22
+
+// FRUIT_JAM's onboard ESP32-C6 (nina-fw / AirLift) on SPI1. Only read behind
+// BOARD_IS(FRUIT_JAM) (AirliftSpi.cpp / AirliftNet.cpp).
+#define AIRLIFT_SPI_PORT        spi1
+#define AIRLIFT_MISO_PIN        28
+#define AIRLIFT_SCK_PIN         30
+#define AIRLIFT_MOSI_PIN        31
+#define AIRLIFT_CS_PIN          46
+#define AIRLIFT_BUSY_PIN        3
+#define AIRLIFT_RST_PIN         22

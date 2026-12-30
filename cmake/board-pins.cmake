@@ -282,6 +282,16 @@ ELSEIF(FRUIT_JAM)
         TLV320_I2C_SCL=21
         TLV320_RST_PIN=22    # PERIPH_RESET (active low, shared with ESP32-C6)
 
+        # Onboard ESP32-C6 WiFi coprocessor (Adafruit nina-fw / AirLift over hardware SPI1).
+        # GP22 (PERIPH_RESET) is shared with TLV320DAC3100 and pulsed once early in main().
+        AIRLIFT_SPI_PORT=spi1
+        AIRLIFT_MISO_PIN=28
+        AIRLIFT_SCK_PIN=30
+        AIRLIFT_MOSI_PIN=31
+        AIRLIFT_CS_PIN=46
+        AIRLIFT_BUSY_PIN=3
+        AIRLIFT_RST_PIN=22
+
         # No 595/AY shift-register chain wired on this board.
         CLK_AY_PIN1=255
         LATCH_595_PIN=255

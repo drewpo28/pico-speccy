@@ -2,6 +2,7 @@
 
 
 #include "app/Config.h"
+#include "drivers/board/BoardDesc.h"
 #include "drivers/board/BoardPins.h"
 #include "app/Debug.h"
 #include "app/Buffer.h"
@@ -14,7 +15,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include "tusb.h"   // tuh_cdc_* — USB-CDC transport (CH340/CP210x/FTDI dongle)
-#if PICOSPECCY_WIFI
+#if PICOSPECCY_WIFI || PICOSPECCY_AIRLIFT
 #include "net/AtEmu.h"   // the NIC on the on-chip radio (no ESP, no UART)
 #endif
 
@@ -377,7 +378,7 @@ static bool     s_rx_session    = false;   // a ZiFiSock session holds the 8 KB 
 static uint32_t s_rx_shrink_at  = 0;       // ms: no shrink attempt before this (failed alloc)
 
 static uint16_t rxWantSize() {
-#if PICOSPECCY_WIFI
+#if PICOSPECCY_WIFI || PICOSPECCY_AIRLIFT
     // The AT emulator feeds the ring at the NIC baud, so data waits in lwIP's
     // pbufs (inside the window) rather than here: 2 KB is plenty.
     if (ZiFi::atEmu) return 2048;
@@ -601,14 +602,16 @@ void ZiFi::init(bool background) {
         if (!g_init_phase) rxRingFit(true);
         return;
     }   // e.g. the NIC was just switched on
-#if PICOSPECCY_WIFI
+#if PICOSPECCY_WIFI || PICOSPECCY_AIRLIFT
     // The on-chip radio is the network transport: there is no ESP-01 to bring up,
     // and claiming the UART pins for one would steal them from the peripheral
-    // that owns them (NESPAD, audio). ZiFiAT/ZiFiSock dispatch to WifiNet instead;
-    // the guest-visible NIC windows stay dark on this transport.
-    // With the guest NIC on, the AT emulator stands in for the ESP: the rings
-    // below are allocated as usual and the emulator is their far end.
-    if (Config::zifi_transport == 2) {
+    // that owns them (NESPAD, audio). ZiFiAT/ZiFiSock dispatch to WifiNet/AirliftNet
+    // instead; with the guest NIC on, the AT emulator stands in for the ESP.
+    if (Config::zifi_transport == 2
+#if PICOSPECCY_AIRLIFT && !PICOSPECCY_WIFI
+        && BOARD_IS(FRUIT_JAM)
+#endif
+    ) {
         if (!ZiFi::enabled) {
             Debug::log("ZiFi: transport is on-chip WiFi — ESP link not started");
             return;
@@ -648,7 +651,7 @@ void ZiFi::init(bool background) {
     u16550_lcr = u16550_ier = u16550_mcr = u16550_scr = u16550_dlm = 0;
     u16550_dll = 1;
 
-#if PICOSPECCY_WIFI
+#if PICOSPECCY_WIFI || PICOSPECCY_AIRLIFT
     if (atEmu) {
         g_uart = nullptr; g_tx = g_rx = BoardPins::PIN_OFF;
         if (!AtEmu::start()) Debug::log("ZiFi: NIC ports stay dark (no emulator)");
@@ -743,7 +746,7 @@ bool ZiFi::linkUp() { return hw_initialized; }
 void ZiFi::deinit() {
     zifi_finish_init();
     if (!hw_initialized) return;
-#if PICOSPECCY_WIFI
+#if PICOSPECCY_WIFI || PICOSPECCY_AIRLIFT
     if (atEmu) { AtEmu::stop(); atEmu = false; }
 #endif
     if (g_uart) {
@@ -847,7 +850,7 @@ void __not_in_flash("zifi") ZiFi::write(uint8_t hi, uint8_t data) {
         // DR write: push to ZIFI-out FIFO if api_mode == 1
         if (api_mode == 1 && !fifo_full(zifi_out_head, zifi_out_tail))
             zifi_out_buf[zifi_out_head++] = data;
-#if PICOSPECCY_WIFI
+#if PICOSPECCY_WIFI || PICOSPECCY_AIRLIFT
         if (atEmu && fifo_fill(zifi_out_head, zifi_out_tail) >= 128) AtEmu::drainTx();
 #endif
         return;
@@ -877,7 +880,7 @@ void __not_in_flash("zifi") ZiFi::write(uint8_t hi, uint8_t data) {
 // ─── TX drain (call from emulator main loop) ─────────────────────────────────
 
 void __not_in_flash("zifi") ZiFi::tick() {
-#if PICOSPECCY_WIFI
+#if PICOSPECCY_WIFI || PICOSPECCY_AIRLIFT
     if (atEmu) { AtEmu::tick(); return; }
 #endif
     if (!initReady()) return;
@@ -1027,7 +1030,7 @@ uint8_t __not_in_flash("zifi") ZiFi::uart16550Read(uint8_t reg_hi) {
         case 4: return u16550_mcr;    // MCR
         case 5: {                     // LSR: THRE+TEMT always set; DR if RX waiting
             uint8_t lsr = 0x60;
-#if PICOSPECCY_WIFI
+#if PICOSPECCY_WIFI || PICOSPECCY_AIRLIFT
             // The emulator drains the TX ring once a frame, so a full ring must
             // read as a busy transmitter (MRF's zxwifi driver waits on THRE).
             if (atEmu && fifo_full(zifi_out_head, zifi_out_tail)) lsr = 0x00;
@@ -1049,7 +1052,7 @@ void __not_in_flash("zifi") ZiFi::uart16550Write(uint8_t reg_hi, uint8_t data) {
             // the guest's OUT path; the per-frame tick() owns RX spilling.
             if (!fifo_full(zifi_out_head, zifi_out_tail))
                 zifi_out_buf[zifi_out_head++] = data;
-#if PICOSPECCY_WIFI
+#if PICOSPECCY_WIFI || PICOSPECCY_AIRLIFT
             if (atEmu && fifo_fill(zifi_out_head, zifi_out_tail) >= 128) AtEmu::drainTx();
 #endif
             // g_uart guard: on the CDC transport g_uart is null (the ring drains
@@ -1113,7 +1116,7 @@ void __not_in_flash("zifi") ZiFi::unoUartWrite(bool dataPort, uint8_t data) {
     // drains via cdcPump()/tick() instead).
     if (!fifo_full(zifi_out_head, zifi_out_tail))
         zifi_out_buf[zifi_out_head++] = data;
-#if PICOSPECCY_WIFI
+#if PICOSPECCY_WIFI || PICOSPECCY_AIRLIFT
     if (atEmu && fifo_fill(zifi_out_head, zifi_out_tail) >= 128) AtEmu::drainTx();
 #endif
     while (g_uart && !fifo_empty(zifi_out_head, zifi_out_tail) && uart_is_writable(g_uart)) {
@@ -1142,7 +1145,7 @@ void ZiFi::bridgeTx(uint8_t data) {
 }
 
 // ─── AT emulator ends of the FIFOs (on-chip-WiFi boards only) ──────────────────
-#if PICOSPECCY_WIFI
+#if PICOSPECCY_WIFI || PICOSPECCY_AIRLIFT
 bool ZiFi::atEmu = false;
 
 int ZiFi::txPopByte() {

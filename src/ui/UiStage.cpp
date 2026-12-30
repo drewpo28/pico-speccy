@@ -397,6 +397,8 @@ static void    put_zifiNic(int32_t v) { Config::zifi_enabled = (uint8_t)(v != 0)
 static int32_t get_zifiTransport() {
 #if PICOSPECCY_WIFI
     if (Config::zifi_transport == 2) return 2;     // on-chip CYW43
+#elif PICOSPECCY_AIRLIFT
+    if (BOARD_IS(FRUIT_JAM) && Config::zifi_transport == 2) return 2; // on-chip ESP32-C6
 #endif
     if (Config::zifi_transport == 1) return 1;
     if (Config::zifi_tx_pin == BoardPins::PIN_OFF) return 0;
@@ -412,6 +414,12 @@ static void put_zifiTransport(int32_t v) {
     // On-chip radio: no ESP UART pair may stay resolvable, or BoardPins would
     // still hand its pins to ZiFi at boot (NESPAD/audio yield for nothing).
     if (v == 2) {
+        Config::zifi_transport = 2;
+        Config::zifi_tx_pin = Config::zifi_rx_pin = BoardPins::PIN_OFF;
+        return;
+    }
+#elif PICOSPECCY_AIRLIFT
+    if (BOARD_IS(FRUIT_JAM) && v == 2) {
         Config::zifi_transport = 2;
         Config::zifi_tx_pin = Config::zifi_rx_pin = BoardPins::PIN_OFF;
         return;
@@ -697,6 +705,8 @@ static bool hook_zifiBaud(int32_t, int32_t) {
     // On the on-chip radio the rate is only the AT emulator's pace, read live —
     // re-initialising would drop the guest's open connections for nothing.
     if (Config::zifi_transport == 2) return true;
+#elif PICOSPECCY_AIRLIFT
+    if (BOARD_IS(FRUIT_JAM) && Config::zifi_transport == 2) return true;
 #endif
     if (ZiFi::linkUp()) { ZiFi::deinit(); ZiFi::init(); }
     if (Config::wifi_enabled && BoardPins::zifiLinkSet() && !ZiFiAT::connected && !Config::wifi_ssid.empty()) {

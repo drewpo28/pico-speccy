@@ -266,8 +266,10 @@ uint8_t  Config::zifi_tx_pin = 0xFF; // Off: no GPIO is taken until the user pic
 uint8_t  Config::zifi_rx_pin = 0xFF;
 #if PICOSPECCY_WIFI
 uint8_t  Config::zifi_transport = 2; // 0=GPIO UART, 1=USB-CDC, 2=on-chip CYW43 (W boards default)
+#elif PICOSPECCY_AIRLIFT && !BOARD_UNIVERSAL
+uint8_t  Config::zifi_transport = 2; // 2=on-chip ESP32-C6 AirLift (Fruit Jam default)
 #else
-uint8_t  Config::zifi_transport = 0; // 0=GPIO UART, 1=USB-CDC (2 = on-chip CYW43 exists only on W boards)
+uint8_t  Config::zifi_transport = 0; // 0=GPIO UART, 1=USB-CDC (2 = on-chip radio on W/Fruit Jam)
 #endif
 uint32_t Config::zifi_baud = 115200;
 string   Config::wifi_ssid;
@@ -1967,10 +1969,17 @@ void Config::load() {
         nvs_get_u8("zifi_rx_pin", zifi_rx_pin, sts);
         nvs_get_u8("zifi_transport", zifi_transport, sts);
 #if !PICOSPECCY_WIFI
+#if PICOSPECCY_AIRLIFT
+        if (zifi_transport == 2 && !BOARD_IS(FRUIT_JAM)) { // a card from a W/Fruit Jam image on another board
+            zifi_transport = 0;
+            zifi_tx_pin = zifi_rx_pin = 0xFF;
+        }
+#else
         if (zifi_transport == 2) {   // a card from a W image: no radio here, and no GPIO was picked
             zifi_transport = 0;
             zifi_tx_pin = zifi_rx_pin = 0xFF;
         }
+#endif
 #endif
 #if HOST_BUILD
         zifi_transport = 2;   // a PC: the host-socket transport (host/host_net.cpp)
