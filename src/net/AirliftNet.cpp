@@ -6,12 +6,14 @@
 #include "NetCancel.h"
 #include "app/Config.h"
 #include "app/Debug.h"
+#include "app/TryAlloc.h"
 #include "drivers/board/BoardDesc.h"
 #include "speccy/devices/storage/RTC.h"
 
 #include <pico/time.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #include <stdarg.h>
 
 namespace {
@@ -201,8 +203,13 @@ int scan(std::string* out, int maxn, uint32_t timeout_ms) {
 
     // Wait briefly for the ESP32-C6 to finish scanning before fetching the table.
     // GET_SCAN_NETWORKS also waits on BUSY until results are ready.
+    // 24 x 33 bytes: on the heap, this runs under the menu on core0's 8 KB stack.
     constexpr int MAX_RAW = 24;
-    char raw[MAX_RAW][33];
+    char (*raw)[33] = (char (*)[33])tryMalloc(MAX_RAW * 33);
+    if (!raw) {
+        wlog("WiFi: no memory for the scan list");
+        return 0;
+    }
     const int nraw = AirliftSpi::getScanSsids(raw, MAX_RAW);
 
     int count = 0;
@@ -222,6 +229,7 @@ int scan(std::string* out, int maxn, uint32_t timeout_ms) {
         wlog("  %-32s %4d dBm %s", name.c_str(), (int)rssi, (enc == 7) ? "(open)" : "");
         if (count < maxn) out[count++] = name;
     }
+    free(raw);
     wlog("WiFi: %d network(s)", count);
     return count;
 }

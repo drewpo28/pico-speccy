@@ -261,7 +261,11 @@ void LwipTransport::close(int id) {
 
 #else  // PICOSPECCY_AIRLIFT
 
-enum : uint8_t { S_FREE, S_CONNECTING, S_OPEN, S_FAILED };
+// S_QUEUED: the ESP is busy with another link's lookup or connect (it takes one
+// command at a time). S_DNS / S_START: that command is this link's, its answer
+// is collected in openState(). S_CONNECTING: connect accepted, waiting for the
+// socket to report ESTABLISHED.
+enum : uint8_t { S_FREE, S_QUEUED, S_DNS, S_START, S_CONNECTING, S_OPEN, S_FAILED };
 
 struct Link {
     uint8_t  esp_sock     = AirliftSpi::NO_SOCKET;
@@ -295,6 +299,8 @@ struct AirliftTransport : AtTransport {
     }
     uint32_t ms() override { return to_ms_since_boot(get_absolute_time()); }
 
+    // Nothing here waits for the ESP: nina-fw answers a lookup or a connect only
+    // when it is done (seconds), and the Z80 and the sound run in this thread.
     bool open(int id, const char* host, uint16_t port) override {
         close(id);
         if (!AirliftNet::isConnected()) {
@@ -302,43 +308,76 @@ struct AirliftTransport : AtTransport {
             if (!AirliftNet::ipString(tmp, sizeof(tmp))) return false;
         }
         Link& l = L[id];
-        if (!AirliftSpi::resolveHost(host, l.ip)) return false;
-        const uint8_t sock = AirliftSpi::getSocket();
-        if (sock == AirliftSpi::NO_SOCKET) return false;
-        if (!AirliftSpi::startClientTcp(l.ip, port, sock)) {
-            AirliftSpi::stopClientTcp(sock);
-            return false;
-        }
-        l.esp_sock     = sock;
         l.port         = port;
         l.avail_cached = 0;
         l.last_poll_ms = ms();
         l.fin          = false;
-        const uint8_t st = AirliftSpi::getClientState(sock);
-        if (st == AirliftSpi::SOCK_ESTABLISHED) {
-            l.st = S_OPEN;
-        } else if (st == AirliftSpi::SOCK_CLOSED) {
-            AirliftSpi::stopClientTcp(sock);
-            l = Link{};
-            return false;
-        } else {
-            l.st = S_CONNECTING;
+        if (AirliftSpi::parseIp(host, l.ip)) {
+            l.st = S_QUEUED;
+            step(id);
+            return l.st != S_FAILED && l.st != S_FREE;
         }
+        // The name goes out now (it is the caller's buffer), so a lookup or
+        // connect of another link still in flight is seen through first: a rare
+        // case (two AT+CIPSTART at once), bounded by that command's own timeout.
+        while (espTaken(id)) {
+            for (int i = 0; i < AtEmuCore::MAX_LINKS; i++)
+                if (i != id && (L[i].st == S_DNS || L[i].st == S_START)) step(i);
+            sleep_ms(1);
+        }
+        if (!AirliftSpi::resolveHostBegin(host)) { l = Link{}; return false; }
+        l.st = S_DNS;
         return true;
     }
 
-    int openState(int id) override {
+    bool espTaken(int id) const {
+        for (int i = 0; i < AtEmuCore::MAX_LINKS; i++)
+            if (i != id && (L[i].st == S_DNS || L[i].st == S_START)) return true;
+        return false;
+    }
+
+    void fail(Link& l) {
+        if (l.esp_sock != AirliftSpi::NO_SOCKET) AirliftSpi::stopClientTcp(l.esp_sock);
+        l.esp_sock = AirliftSpi::NO_SOCKET;
+        l.st = S_FAILED;
+    }
+
+    void step(int id) {
         Link& l = L[id];
+        if (l.st == S_DNS) {
+            const int r = AirliftSpi::resolveHostPoll(l.ip);
+            if (r == 0) return;
+            if (r < 0) { fail(l); return; }
+            l.st = S_QUEUED;
+        }
+        if (l.st == S_QUEUED) {
+            if (espTaken(id)) return;
+            l.esp_sock = AirliftSpi::getSocket();
+            if (l.esp_sock == AirliftSpi::NO_SOCKET ||
+                !AirliftSpi::startClientTcpBegin(l.ip, l.port, l.esp_sock)) { fail(l); return; }
+            l.st = S_START;
+            return;
+        }
+        if (l.st == S_START) {
+            const int r = AirliftSpi::startClientTcpPoll();
+            if (r == 0) return;
+            if (r < 0) { fail(l); return; }
+            l.st = S_CONNECTING;
+            l.last_poll_ms = ms() - 20;
+        }
         if (l.st == S_CONNECTING) {
             const uint32_t t = ms();
-            if ((int32_t)(t - l.last_poll_ms) >= 20) {
-                l.last_poll_ms = t;
-                const uint8_t st = AirliftSpi::getClientState(l.esp_sock);
-                if (st == AirliftSpi::SOCK_ESTABLISHED) l.st = S_OPEN;
-                else if (st == AirliftSpi::SOCK_CLOSED) l.st = S_FAILED;
-            }
+            if ((int32_t)(t - l.last_poll_ms) < 20) return;
+            l.last_poll_ms = t;
+            const uint8_t st = AirliftSpi::getClientState(l.esp_sock);
+            if (st == AirliftSpi::SOCK_ESTABLISHED) l.st = S_OPEN;
+            else if (st == AirliftSpi::SOCK_CLOSED) fail(l);
         }
-        switch (l.st) {
+    }
+
+    int openState(int id) override {
+        step(id);
+        switch (L[id].st) {
             case S_OPEN:   return 1;
             case S_FAILED: return -1;
             case S_FREE:   return -1;
@@ -350,6 +389,7 @@ struct AirliftTransport : AtTransport {
         Link& l = L[id];
         if (l.st != S_OPEN || l.fin || l.esp_sock == AirliftSpi::NO_SOCKET) return -1;
         if (n <= 0) return 0;
+        if (espTaken(-1)) return 0;        // the ESP is on a lookup / connect: later
         uint16_t chunk = (n > (int)AirliftSpi::MAX_TCP_CHUNK) ? AirliftSpi::MAX_TCP_CHUNK : (uint16_t)n;
         const uint16_t w = AirliftSpi::sendDataTcp(l.esp_sock, p, chunk);
         if (w > 0) {
@@ -369,6 +409,7 @@ struct AirliftTransport : AtTransport {
         if (l.st != S_OPEN || l.esp_sock == AirliftSpi::NO_SOCKET) return 0;
         if (l.avail_cached > 0) return (int)l.avail_cached;
         if (l.fin) return 0;
+        if (espTaken(-1)) return 0;
         const uint32_t t = ms();
         if ((int32_t)(t - l.last_poll_ms) < 20) return 0;
         l.last_poll_ms = t;
@@ -392,6 +433,9 @@ struct AirliftTransport : AtTransport {
     int recv(int id, uint8_t* p, int n) override {
         Link& l = L[id];
         if (l.st != S_OPEN || l.esp_sock == AirliftSpi::NO_SOCKET || n <= 0) return 0;
+        // No espTaken() shortcut here: the +IPD header already promised these
+        // bytes, and a 0 would be padded with zeros. With another link's connect
+        // in flight this read waits for that answer inside AirliftSpi.
         uint16_t want = (n > (int)AirliftSpi::MAX_TCP_CHUNK) ? AirliftSpi::MAX_TCP_CHUNK : (uint16_t)n;
         if (l.avail_cached > 0 && want > l.avail_cached) want = l.avail_cached;
         const uint16_t got = AirliftSpi::getDataBufTcp(l.esp_sock, p, want);

@@ -84,6 +84,16 @@ bool    getCurrentRssi(int32_t& rssi);
 bool    resolveHost(const char* host, uint8_t ip[4]);
 bool    getTime(uint32_t& unix_secs);
 
+// The same lookup and connect in two halves, for the guest NIC (AtEmu), which
+// must not stop the Z80 while nina-fw works: Begin sends the command, Poll
+// returns 0 = still working, 1 = done, -1 = failed. One such command at a time;
+// any other call here first waits for its answer.
+bool    parseIp(const char* s, uint8_t ip[4]);     // dotted quad, no lookup
+bool    resolveHostBegin(const char* host);
+int     resolveHostPoll(uint8_t ip[4]);
+bool    startClientTcpBegin(const uint8_t ip[4], uint16_t port, uint8_t sock);
+int     startClientTcpPoll();
+
 // TCP client socket commands
 uint8_t  getSocket();
 bool     startClientTcp(const uint8_t ip[4], uint16_t port, uint8_t sock);

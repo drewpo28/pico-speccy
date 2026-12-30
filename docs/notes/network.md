@@ -167,6 +167,36 @@ untouched, only the far end changed. Plan + command inventory:
   a long CIPSEND, the host FTP server while a guest link is open, NIC off/on and a
   transport switch with links open, `[ZiFi] AT emulator up` in the boot log.
 
+### The Fruit Jam's ESP32-C6 = nina-fw (AirLift) over SPI1 (PR #10, merged 2026-12-30)
+
+`PICOSPECCY_AIRLIFT` (FJp2 and UVp2 16 MB; never UVp2w or 4 MB). `AirliftSpi` is the
+wire protocol (SPI1 GP28/30/31, CS GP46, BUSY GP3, reset = shared PERIPH_RESET GP22,
+pulsed once early in `main()`), `AirliftNet` / `AirliftSock` mirror `WifiNet` /
+`WifiSock`, and `AtEmu` has a second transport for the guest NIC. TCP/IP and DNS run on
+the ESP; TLS stays on the RP2350. Transport value 2 = "On-chip WiFi (ESP32)", default on FJp2.
+
+- **hw-confirmed by the PR author** (Fruit Jam, UVp2 16 MB 1.1.8, nina-fw 3.3.0, the code
+  as it was in the PR): scan, WPA join, SNTP (3.3.0 answers `GET_TIME` with 8 bytes),
+  HTTPS catalog, FTP server in active mode, MRF on TS-Conf through the guest NIC.
+- **BUSY is the whole flow control.** It goes high when CS falls and stays high until
+  nina-fw has queued the answer, seconds for a DNS lookup or a TCP connect. The host may
+  send a command and collect the answer later, once BUSY is low; one command at a time.
+- **Changed after the merge (2026-12-30, NOT hw-tested, we have no Fruit Jam):**
+  - the guest NIC's `AT+CIPSTART` no longer stops the Z80: the lookup and the connect are
+    sent (`resolveHostBegin` / `startClientTcpBegin`) and collected from `openState()`
+    (`S_DNS -> S_QUEUED -> S_START -> S_CONNECTING`). While one is in flight the other
+    links skip their `avail` / `send` polls; a `recv` of bytes an +IPD header already
+    promised still waits (a 0 there would be padded with zeros);
+  - `AirliftSock`'s two 256-byte read-ahead caches and `scan()`'s 24 x 33 SSID table are
+    on the heap (`tryMalloc`): the UVp2 image runs on boards with no ESP32, and the scan
+    runs under the menu on core0's 8 KB stack.
+- **Cost to the other UVp2 16 MB boards** (`nm -S`, 1.1.9 before / after both PRs and the
+  changes above): +351 B SRAM (148 B of `atEmu` checks in the RAM-resident `ZiFi::`
+  port functions, the rest statics), +20 KB flash.
+- **Still owed**: the cost per frame of the 20 ms `avail` poll with a guest link open;
+  boot with a dead ESP (`AirliftSpi::init` retries for about 10 s); the FTP server needs
+  nina-fw >= 1.6.0 (the `accept` parameter) and PASV was not tried.
+
 ### UART TX/RX pins — runtime, per-board (`src/BoardPins.*`)
 - **No compile-time pin define** anymore (old `-DZIFI_TX_PIN` removed). `ZiFi::init()` reads `Config::zifi_tx_pin`/`zifi_rx_pin` and resolves via `BoardPins::resolveZifiPins()` + `uartInstanceForTx()` (authoritative RP2350 pinmux from `rp2350[ab]_interface_pins.json` — the old `(pin/4)%2` heuristic was WRONG for GPIO 8/10/24/26). UART instance/funcsel chosen at runtime; `g_uart`/`g_uart_irq` statics.
 - Config: `0xFF` = OFF, the DEFAULT since 2026-12-25 (owner; W images still default to the on-chip radio), else explicit TX (RX = odd partner), in NVS `zifi_tx_pin`/`zifi_rx_pin`. `0xFE` ("board default") is on every card saved by older versions: `BoardPins::migrateDefaultPins()` makes it the board's first pair when the GPIO link is in use (WiFi or NIC on), else OFF. A W image's card (transport 2) in a non-W image is OFF too. hw-confirmed 2026-12-26 (Pico DV): OFF on a fresh UVp2 config; UVp2w with WiFi on turned a stored 0xFE into OFF and joined over CYW43. The other migrations: unit test only, NOT hw-tested.

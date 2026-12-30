@@ -244,11 +244,66 @@ bool waitResponse(uint8_t cmd, RxParam* out, uint8_t max_params, uint8_t* out_np
     return endb == END_CMD;
 }
 
+// One command whose answer is collected later (the guest NIC's DNS lookup and
+// TCP connect: nina-fw holds BUSY high for seconds while it works on them, and
+// the Z80 must keep running meanwhile). The ESP takes one command at a time, so
+// every other transaction first collects this answer (pendFinish).
+struct {
+    uint8_t         cmd    = 0;       // 0 = none
+    bool            active = false;   // sent, answer not collected yet
+    int16_t         res    = -1;      // collected: the 1-byte answer, -1 = failed
+    absolute_time_t dl     = 0;
+} s_pend;
+
+void pendCollect(uint32_t idle_timeout_ms) {
+    uint8_t b = 0;
+    RxParam rx = { &b, 1, 0 };
+    const bool ok = waitResponse(s_pend.cmd, &rx, 1, nullptr, false, idle_timeout_ms);
+    s_pend.res    = (ok && rx.got == 1) ? (int16_t)b : (int16_t)-1;
+    s_pend.active = false;
+}
+
+void pendFinish() {
+    if (!s_pend.active) return;
+    const int64_t left = absolute_time_diff_us(get_absolute_time(), s_pend.dl) / 1000;
+    pendCollect(left > 100 ? (uint32_t)left : 100);
+}
+
+bool pendBegin(uint8_t cmd, const TxParam* tx, uint8_t ntx, uint32_t timeout_ms) {
+    pendFinish();
+    if (!sendCommand(cmd, tx, ntx, false, 5000)) return false;
+    s_pend.cmd    = cmd;
+    s_pend.active = true;
+    s_pend.res    = -1;
+    s_pend.dl     = make_timeout_time_ms(timeout_ms);
+    return true;
+}
+
+// 0 = the ESP is still working, 1 = answered (*out = its byte), -1 = failed.
+int pendPoll(uint8_t cmd, uint8_t* out) {
+    if (s_pend.cmd != cmd) return -1;
+    if (s_pend.active) {
+        if (isBusy()) {
+            if (!time_reached(s_pend.dl)) return 0;
+            s_pend.active = false;            // gave up; the ESP frees itself later
+            s_pend.cmd = 0;
+            return -1;
+        }
+        pendCollect(1000);                    // BUSY low: the answer is queued
+    }
+    const int16_t r = s_pend.res;
+    s_pend.cmd = 0;
+    if (r < 0) return -1;
+    if (out) *out = (uint8_t)r;
+    return 1;
+}
+
 bool transact(uint8_t cmd,
               const TxParam* tx, uint8_t ntx,
               RxParam* rx, uint8_t max_rx, uint8_t* out_nrx = nullptr,
               bool tx_len16 = false, bool rx_len16 = false,
               uint32_t timeout_ms = 5000) {
+    pendFinish();
     if (!sendCommand(cmd, tx, ntx, tx_len16, timeout_ms)) return false;
     return waitResponse(cmd, rx, max_rx, out_nrx, rx_len16, timeout_ms);
 }
@@ -363,6 +418,7 @@ bool startScan() {
 
 int getScanSsids(char ssids[][33], int maxOut) {
     if (!init() || maxOut <= 0) return 0;
+    pendFinish();
     if (!sendCommand(CMD_SCAN_NETWORKS, nullptr, 0, false, 10000)) return 0;
 
     // Variable number of SSID parameters — parse inline so we don't need a large RxParam array.
@@ -522,6 +578,49 @@ bool resolveHost(const char* host, uint8_t ip[4]) {
     }
     return (ip[0] | ip[1] | ip[2] | ip[3]) != 0;
 }
+
+bool resolveHostBegin(const char* host) {
+    if (!s_ready || !host || !host[0]) return false;
+    const size_t hlen = strlen(host);
+    if (hlen > 255) return false;
+    TxParam tx = { (const uint8_t*)host, (uint16_t)hlen };
+    return pendBegin(CMD_REQ_HOST_BY_NAME, &tx, 1, 10000);
+}
+
+int resolveHostPoll(uint8_t ip[4]) {
+    uint8_t ok = 0;
+    const int r = pendPoll(CMD_REQ_HOST_BY_NAME, &ok);
+    if (r <= 0) return r;
+    if (ok != 1) return -1;
+    RxParam rx = { ip, 4, 0 };
+    if (!transact(CMD_GET_HOST_BY_NAME, nullptr, 0, &rx, 1, nullptr, false, false, 5000)
+        || rx.got != 4) {
+        return -1;
+    }
+    return (ip[0] | ip[1] | ip[2] | ip[3]) != 0 ? 1 : -1;
+}
+
+bool startClientTcpBegin(const uint8_t ip[4], uint16_t port, uint8_t sock) {
+    if (!s_ready || sock == NO_SOCKET) return false;
+    const uint8_t port_be[2] = { (uint8_t)(port >> 8), (uint8_t)(port & 0xFF) };
+    const uint8_t mode = TCP_MODE;
+    TxParam tx[4] = {
+        { ip,      4 },
+        { port_be, 2 },
+        { &sock,   1 },
+        { &mode,   1 },
+    };
+    return pendBegin(CMD_START_CLIENT_TCP, tx, 4, 15000);
+}
+
+int startClientTcpPoll() {
+    uint8_t ok = 0;
+    const int r = pendPoll(CMD_START_CLIENT_TCP, &ok);
+    if (r <= 0) return r;
+    return ok == 1 ? 1 : -1;
+}
+
+bool parseIp(const char* s, uint8_t ip[4]) { return parseIpv4(s, ip); }
 
 bool getTime(uint32_t& unix_secs) {
     if (!s_ready) return false;

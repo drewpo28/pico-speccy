@@ -4,8 +4,8 @@
 // Mirrors WifiSock's contract one-to-one so ZiFiSock dispatches here whenever
 // BOARD_IS(FRUIT_JAM) && Config::zifi_transport == 2.
 //
-// Phase 1: TCP client sockets (HTTP, HTTPS via RP2350 TlsSock, Online Catalog,
-// FTP client, SSH, SFTP). TCP server (Ftpd) is Phase 2.
+// TCP client sockets (HTTP, HTTPS via RP2350 TlsSock, Online Catalog, FTP client,
+// SSH, SFTP) and the TCP server Ftpd listens on.
 //
 // Compiled out entirely when PICOSPECCY_AIRLIFT is 0.
 
@@ -27,7 +27,7 @@ bool sock_closed(int id);
 bool isClosed(int id);
 void end();
 
-// Phase 2 stubs (Ftpd TCP server)
+// TCP server (Ftpd)
 bool server_listen(uint16_t port);
 int  server_accept(uint32_t timeout_ms);
 void server_stop();

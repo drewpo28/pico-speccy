@@ -138,6 +138,9 @@ int tlv320_init(uint sda_pin, uint scl_pin, uint rst_pin) {
     tlv320_cur_page = 0;
 
     // ---- Page 0: clock tree (PLL clocked directly from BCLK, no MCLK pin) ----
+    // These dividers are for 31250 / 31500 Hz only (every machine's rate today):
+    // PLL_CLK = 3072 * fs must stay inside 80..110 MHz, so 44100 or 48000 Hz
+    // would put the PLL out of range and the codec would go silent.
     // Standard 32-BCLK I2S frame -> BCLK = 32 * fs (1.000 MHz @ 31250 Hz,
     // 1.008 MHz @ 31500 Hz). Both sit cleanly inside the D=0 PLL input window
     // (512 kHz .. 20 MHz) with P=1:

@@ -6,9 +6,11 @@
 #include "AirliftNet.h"
 #include "NetCancel.h"
 #include "app/Debug.h"
+#include "app/TryAlloc.h"
 
 #include <pico/time.h>
 #include <string.h>
+#include <stdlib.h>
 
 namespace {
 
@@ -21,7 +23,8 @@ struct Link {
     bool     closed    = false;
     uint16_t cache_pos = 0;
     uint16_t cache_len = 0;
-    uint8_t  cache[CACHE_SZ];
+    uint8_t* cache     = nullptr;   // CACHE_SZ on the heap while the link is open: the
+                                    // UVp2 image runs on boards with no ESP32 at all
 };
 
 Link    L[N_LINKS];
@@ -45,6 +48,8 @@ void closeLink(int id) {
     l.open = false;
     l.closed = true;
     l.cache_pos = l.cache_len = 0;
+    free(l.cache);
+    l.cache = nullptr;
 }
 
 // Refresh l.closed from the ESP32-C6 only when there is no buffered data left.
@@ -197,8 +202,10 @@ int sock_recv(int id, uint8_t* buf, size_t maxlen, uint32_t timeout_ms) {
         sleep_ms(5);
     }
 
-    // 3) Small reads (e.g. 1-byte reads) refill the local 256-byte cache
-    if (maxlen < CACHE_SZ) {
+    // 3) Small reads (e.g. 1-byte reads) refill the local 256-byte cache.
+    //    No heap for it: the read goes straight through, slower but correct.
+    if (maxlen < CACHE_SZ && !l.cache) l.cache = (uint8_t*)tryMalloc(CACHE_SZ);
+    if (maxlen < CACHE_SZ && l.cache) {
         uint16_t want = avail < CACHE_SZ ? avail : (uint16_t)CACHE_SZ;
         const uint16_t got = AirliftSpi::getDataBufTcp(l.esp_sock, l.cache, want);
         if (got == 0) { peerGone(l); return 0; }
