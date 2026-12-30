@@ -15,6 +15,10 @@ displays they do not cover — `build_all.sh UNI_TFT_TV`:
 the MURM/MURM2 TFT (`-ILI9341-`, `-ST7789-`) and `-TV-SOFT-` images (4 MB and
 16 MB). UVp2 covers the Olimex RP2350pc too. No per-board VGA/HDMI, HSTX,
 PIOUSB or PC2p2 images; /draft-release still builds the full per-board set.
+The same target builds the PC (SDL2) emulator for Linux and Windows and ships it
+as `pico-speccy-host-linux-x86_64-<ver>.tar.gz` and
+`pico-speccy-host-win-x86_64-<ver>.zip` (`build_all.sh` HOST + HOST_WIN; the
+Windows one is cross-built with mingw-w64, see `host/README.md`).
 
 Last PUBLISHED release tag (changelog baseline): !`B=$(gh release list -R drewpo28/pico-speccy --json tagName,isDraft,isPrerelease --jq 'map(select(.isDraft==false and .isPrerelease==false)) | .[0].tagName' 2>/dev/null); [ -n "$B" ] || B=$(git tag --sort=-v:refname | grep '^v' | head -1); echo $B`
 Newest tag (may be this version's own pre-release): !`git tag --sort=-v:refname | grep '^v' | head -1`
@@ -58,7 +62,7 @@ Steps:
    ```
 
 3. **Confirm before going public**: use AskUserQuestion with a summary
-   (version, commit count, the firmware set — universal + TFT + SOFTTV, whether an existing draft will be promoted, and —
+   (version, commit count, the firmware set — universal + TFT + SOFTTV + the PC builds for Linux and Windows, whether an existing draft will be promoted, and —
    if HEAD is NOT pushed — that the script will push the branch first) and
    options "Publish pre-release v<VERSION>" / "Cancel". Do NOT run the
    script without an explicit yes: unlike a draft, this is visible to users
@@ -71,7 +75,9 @@ Steps:
    - Without: `./draft-release.sh --prerelease --targets UNI_TFT_TV --notes build-all/logs/release-notes-draft.md`.
    - Before confirming the result, check that the script's "Firmware files"
      list holds only `UVp2*`, `-ILI9341-`, `-ST7789-` and `-TV-SOFT-` images
-     (16 files); anything else means the build ran the full set.
+     (16 files) plus the two `pico-speccy-host-*` archives (18 in all); anything
+     else means the build ran the full set, and a missing archive means a PC
+     build failed (`build-all/logs/HOST.log`, `HOST_WIN.log`).
    - The full build takes several minutes — use a 15-minute timeout or run in
      background and wait for completion.
    - If the working tree is dirty and a version bump was requested, the script

@@ -30,14 +30,19 @@ Usage: $0 [--clean] [-j JOBS_PER_BUILD] [-p MAX_PARALLEL] [TARGETS...]
 Env vars: BUILD_TYPE, MAX_PARALLEL, JOBS_PER_BUILD, CMAKE_GENERATOR,
           FLASH_TYPES ("4 16" = both flash types, the default; "4" or "16" = one)
 Targets:  MURM MURM2 PICO_PC PICO_DV ZERO2 PICO_PC2 FRUIT_JAM MURM_W MURM2_W PICO_DV_W PICO_PC_W MURM_WS MURM2_WS PICO_DV_WS PICO_PC_WS (default: all)
-          HOST = the SDL2 PC build in build-all/host (not part of "all")
+          HOST = the SDL2 PC build in build-all/host (not part of "all"), packed into
+                      firmware/pico-speccy-host-linux-<arch>-<ver>.tar.gz
+          HOST_WIN = the same cross-built for Windows with mingw-w64 in build-all/host-win,
+                      packed with SDL2.dll into firmware/pico-speccy-host-win-x86_64-<ver>.zip
+                      (MINGW_BIN / SDL2_DIR, defaults under ~/opt; host/README.md)
           UNIVERSAL = one image for MURM/MURM2/PICO_PC/PICO_DV/ZERO2, board picked at
                       boot (UVp2-speccy-*, not part of "all")
           UNIVERSAL_W = the same for the W / WS modules on MURM/MURM2/PICO_PC/PICO_DV
                       (UVp2w-speccy-*, not part of "all")
           UNI = both universal targets, every flash type: $0 UNI
           UNI_TFT_TV = the pre-release set: UNI plus the MURM/MURM2 TFT (ILI9341,
-                      ST7789) and SOFTTV images, without their VGA/HDMI ones
+                      ST7789) and SOFTTV images, without their VGA/HDMI ones, plus
+                      HOST and HOST_WIN
 EOF
             exit 0 ;;
         *) POSITIONAL+=("$1"); shift ;;
@@ -155,66 +160,123 @@ else
     TARGETS="$ALL_TARGETS"
 fi
 
-# HOST is not a board: it is the SDL2 PC build (host/CMakeLists.txt, host/README.md)
-# in build-all/host, built here before the firmware pairs and never part of "all".
+# HOST / HOST_WIN are not boards: they are the SDL2 PC build (host/CMakeLists.txt,
+# host/README.md) for Linux in build-all/host and for Windows in build-all/host-win,
+# built here before the firmware pairs and never part of "all".
 # Any other name must be a known board — an unknown one used to fall through to the
 # default board in cmake/board.cmake and silently build (and copy) m2p2 images.
 BUILD_HOST=false
+BUILD_HOST_WIN=false
 FW_TARGETS=""
 for T in $TARGETS; do
     if [ "$T" = "HOST" ]; then
         BUILD_HOST=true
+    elif [ "$T" = "HOST_WIN" ]; then
+        BUILD_HOST_WIN=true
     elif [ "$T" = "UNI" ]; then
         FW_TARGETS="$FW_TARGETS UNIVERSAL UNIVERSAL_W"
     elif [ "$T" = "UNI_TFT_TV" ]; then
         FW_TARGETS="$FW_TARGETS UNIVERSAL UNIVERSAL_W MURM MURM2"
         NO_MAIN_TARGETS="$NO_MAIN_TARGETS MURM MURM2"
+        BUILD_HOST=true
+        BUILD_HOST_WIN=true
     elif [[ " $ALL_TARGETS UNIVERSAL UNIVERSAL_W " == *" $T "* ]]; then
         FW_TARGETS="$FW_TARGETS $T"
     else
-        echo "Error: unknown target '$T' (known: $ALL_TARGETS UNIVERSAL UNIVERSAL_W UNI UNI_TFT_TV HOST)"
+        echo "Error: unknown target '$T' (known: $ALL_TARGETS UNIVERSAL UNIVERSAL_W UNI UNI_TFT_TV HOST HOST_WIN)"
         exit 1
     fi
 done
 TARGETS="${FW_TARGETS# }"
 
-HOST_FAILED=false
-if $BUILD_HOST; then
-    HOST_DIR="$SCRIPT_DIR/build-all/host"
-    HOST_LOG="$SCRIPT_DIR/build-all/logs/HOST.log"
-    mkdir -p "$HOST_DIR" "$(dirname "$HOST_LOG")"
-    $CLEAN && rm -rf "$HOST_DIR" && mkdir -p "$HOST_DIR"
-    echo "=== pico-speccy host (PC) build -> build-all/host ==="
-    HOST_START=$SECONDS
+# One PC build: build_host KIND, KIND = linux (build-all/host, the PC's own compiler)
+# or win (build-all/host-win, cross-built with mingw-w64). A good build is packed for
+# a release into firmware/pico-speccy-host-<os>-<arch>-<version>.tar.gz / .zip: the
+# binary without its debug info (the build dir keeps the full one) + LICENSE, and
+# SDL2.dll with SDL's README on Windows.
+HOST_VER=$(grep -oP 'set \(PORT_VERSION "\K[0-9.]+' "$SCRIPT_DIR/CMakeLists.txt")
+HOST_FAILED=""
+build_host() {
+    local kind="$1" dir log label exe strip_cmd=strip start=$SECONDS ok
+    local extra=()
+    if [ "$kind" = "win" ]; then
+        dir="$SCRIPT_DIR/build-all/host-win"; label="HOST_WIN"; exe="pico-speccy.exe"
+        # mingw-w64 (posix threads): PATH, MINGW_BIN, or the unpacked copy in ~/opt.
+        if ! command -v x86_64-w64-mingw32-g++-posix >/dev/null 2>&1 \
+           && ! command -v x86_64-w64-mingw32-g++ >/dev/null 2>&1; then
+            local mb="${MINGW_BIN:-$HOME/opt/mingw/usr/bin}"
+            [ -d "$mb" ] && export PATH="$mb:$PATH"
+        fi
+        strip_cmd=x86_64-w64-mingw32-strip
+        # The SDL2 mingw development package: SDL2_DIR, or the newest ~/opt/SDL2-*.
+        local sdl="$SDL2_DIR"
+        [ -z "$sdl" ] && sdl=$(ls -d "$HOME"/opt/SDL2-*/x86_64-w64-mingw32/lib/cmake/SDL2 2>/dev/null | sort -V | tail -1)
+        extra=(-DCMAKE_TOOLCHAIN_FILE="$SCRIPT_DIR/host/mingw-w64-x86_64.cmake")
+        [ -n "$sdl" ] && extra+=(-DSDL2_DIR="$sdl")
+    else
+        dir="$SCRIPT_DIR/build-all/host"; label="HOST"; exe="pico-speccy"
+    fi
+    log="$SCRIPT_DIR/build-all/logs/$label.log"
+    mkdir -p "$dir" "$(dirname "$log")" "$SCRIPT_DIR/firmware"
+    $CLEAN && rm -rf "$dir" && mkdir -p "$dir"
+    echo "=== pico-speccy host (PC, $kind) build -> ${dir#"$SCRIPT_DIR"/} ==="
     (
-        exec 9>"$HOST_DIR.lock"
+        exec 9>"$dir.lock"
         command -v flock >/dev/null 2>&1 && flock -x 9 || true
         # A cache from another generator makes cmake refuse to configure.
-        if [ -f "$HOST_DIR/CMakeCache.txt" ]; then
-            cached_gen=$(grep -m1 'CMAKE_GENERATOR:INTERNAL=' "$HOST_DIR/CMakeCache.txt" | cut -d= -f2)
+        if [ -f "$dir/CMakeCache.txt" ]; then
+            cached_gen=$(grep -m1 'CMAKE_GENERATOR:INTERNAL=' "$dir/CMakeCache.txt" | cut -d= -f2)
             if [ -n "$cached_gen" ] && [ "$cached_gen" != "$CMAKE_GENERATOR" ]; then
-                rm -rf "$HOST_DIR/CMakeCache.txt" "$HOST_DIR/CMakeFiles"
+                rm -rf "$dir/CMakeCache.txt" "$dir/CMakeFiles"
             fi
         fi
         # No CMAKE_BUILD_TYPE: host/CMakeLists.txt picks RelWithDebInfo itself, and
         # the firmware's MinSizeRel is not what a debuggable PC build wants.
-        host_args=(-S "$SCRIPT_DIR/host" -B "$HOST_DIR" -G "$CMAKE_GENERATOR")
+        host_args=(-S "$SCRIPT_DIR/host" -B "$dir" -G "$CMAKE_GENERATOR" "${extra[@]}")
         [ -n "$CMAKE_MAKE_PROGRAM" ] && host_args+=(-DCMAKE_MAKE_PROGRAM="$CMAKE_MAKE_PROGRAM")
         [ $HAVE_CCACHE = 1 ] && host_args+=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
-        cmake "${host_args[@]}" && cmake --build "$HOST_DIR" --parallel "$NPROC"
-    ) >"$HOST_LOG" 2>&1 && HOST_OK=true || HOST_OK=false
-    if $HOST_OK; then
-        echo "[OK]   HOST ($((SECONDS - HOST_START))s) -> build-all/host/pico-speccy"
+        cmake "${host_args[@]}" && cmake --build "$dir" --parallel "$NPROC" || exit 1
+
+        # The release archive. This platform's older ones go first, whatever their version.
+        if [ "$kind" = "win" ]; then
+            name="pico-speccy-host-win-x86_64-$HOST_VER"
+        else
+            name="pico-speccy-host-linux-$(uname -m)-$HOST_VER"
+        fi
+        stage="$dir/package"
+        rm -rf "$stage" && mkdir -p "$stage/$name" || exit 1
+        "$strip_cmd" -o "$stage/$name/$exe" "$dir/$exe" || exit 1
+        cp "$SCRIPT_DIR/LICENSE" "$stage/$name/" || exit 1
+        if [ "$kind" = "win" ]; then
+            cp "$dir/SDL2.dll" "$stage/$name/" || exit 1
+            sdl_readme=$(grep -m1 '^SDL2_DIR:' "$dir/CMakeCache.txt" | cut -d= -f2)
+            sdl_readme="${sdl_readme%/x86_64-w64-mingw32/*}/README-SDL.txt"
+            [ -f "$sdl_readme" ] && cp "$sdl_readme" "$stage/$name/"
+            rm -f "$SCRIPT_DIR"/firmware/pico-speccy-host-win-*
+            (cd "$stage" && zip -q -r -9 "$SCRIPT_DIR/firmware/$name.zip" "$name") || exit 1
+            echo "PACKAGE: $name.zip"
+        else
+            rm -f "$SCRIPT_DIR"/firmware/pico-speccy-host-linux-*
+            tar -C "$stage" -czf "$SCRIPT_DIR/firmware/$name.tar.gz" "$name" || exit 1
+            echo "PACKAGE: $name.tar.gz"
+        fi
+        rm -rf "$stage"
+    ) >"$log" 2>&1 && ok=true || ok=false
+    if $ok; then
+        echo "[OK]   $label ($((SECONDS - start))s) -> ${dir#"$SCRIPT_DIR"/}/$exe"
+        echo "       firmware/$(grep -a -m1 '^PACKAGE: ' "$log" | cut -d' ' -f2)"
     else
-        echo "[FAIL] HOST ($((SECONDS - HOST_START))s)    (see $HOST_LOG)"
-        tail -n 20 "$HOST_LOG"
-        HOST_FAILED=true
+        echo "[FAIL] $label ($((SECONDS - start))s)    (see $log)"
+        tail -n 20 "$log"
+        HOST_FAILED="$HOST_FAILED $label"
     fi
     echo ""
-    if [ -z "$TARGETS" ]; then
-        $HOST_FAILED && exit 1
-        exit 0
-    fi
+}
+$BUILD_HOST && build_host linux
+$BUILD_HOST_WIN && build_host win
+if ( $BUILD_HOST || $BUILD_HOST_WIN ) && [ -z "$TARGETS" ]; then
+    [ -n "$HOST_FAILED" ] && exit 1
+    exit 0
 fi
 
 # Build list of (target, display) pairs, then expand each into its flash types
@@ -509,9 +571,9 @@ if [ ${#FAILED[@]} -gt 0 ]; then
     done
     exit 1
 fi
-if $HOST_FAILED; then
+if [ -n "$HOST_FAILED" ]; then
     echo ""
-    echo "Failed: HOST    (see $HOST_LOG)"
+    echo "Failed:$HOST_FAILED    (see $LOG_DIR/HOST*.log)"
     exit 1
 fi
 

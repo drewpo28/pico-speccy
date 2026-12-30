@@ -101,6 +101,13 @@ package (`SDL2-devel-2.x-mingw.tar.gz` from libsdl-org/SDL releases):
           -DSDL2_DIR=<SDL2-x.y.z>/x86_64-w64-mingw32/lib/cmake/SDL2
     ninja -C build-all/host-win
 
+`./build_all.sh HOST_WIN` does the same (mingw from PATH, `MINGW_BIN` or
+`~/opt/mingw/usr/bin`; SDL2 from `SDL2_DIR` or the newest `~/opt/SDL2-*`), and, like
+`./build_all.sh HOST` for Linux, packs the result for a release: the binary without
+debug info goes to `firmware/pico-speccy-host-win-x86_64-<ver>.zip` (with `SDL2.dll`)
+/ `firmware/pico-speccy-host-linux-<arch>-<ver>.tar.gz`. Both are part of the
+pre-release set (`build_all.sh UNI_TFT_TV`), and `draft-release.sh` uploads them.
+
 The result is `pico-speccy.exe` plus `SDL2.dll` (copied next to it); the mingw
 runtime is linked in. Windows 10 1903 or later (file names are UTF-8 through the
 manifest). The folder is `%USERPROFILE%\pico-speccy`. What differs from Linux:

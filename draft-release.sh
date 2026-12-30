@@ -51,7 +51,8 @@ Usage: $0 [NEW_VERSION] [--skip-build] [--prerelease] [--notes FILE]
                 draft (tag + source archives are created right away; an
                 unpushed HEAD — e.g. the version-bump commit — is pushed).
   --targets T   build_all.sh targets (quoted list, e.g. UNI_TFT_TV);
-                default: every per-board image.
+                default: every per-board image. With HOST / HOST_WIN in the
+                list (UNI_TFT_TV has both) the PC build archives are uploaded too.
   --notes FILE  Release notes file. Default: RELEASE_NOTES.md if present,
                 otherwise GitHub auto-generated notes.
 
@@ -119,6 +120,8 @@ fi
 if $SKIP_BUILD; then
     echo "Skipping build (reusing firmware/)"
 else
+    # PC-build archives of an earlier run: only the ones this build makes are shipped.
+    rm -f firmware/pico-speccy-host-*
     # shellcheck disable=SC2086 -- a target list, split on purpose
     ./build_all.sh $BUILD_TARGETS
 fi
@@ -136,6 +139,15 @@ if [ -n "$STALE" ]; then
     echo "$STALE"
     exit 1
 fi
+# The PC (SDL2) build archives, when build_all.sh made them (HOST / HOST_WIN, both
+# part of UNI_TFT_TV): pico-speccy-host-<os>-<arch>-<ver>.tar.gz / .zip.
+for HF in firmware/pico-speccy-host-*; do
+    [ -f "$HF" ] || continue
+    case "$HF" in
+        *-"$VER".tar.gz|*-"$VER".zip) FILES+=("$HF") ;;
+        *) echo "Error: firmware/ contains a PC build of another version: $HF"; exit 1 ;;
+    esac
+done
 echo ""
 echo "Firmware files (${#FILES[@]}):"
 printf '  %s\n' "${FILES[@]##*/}"

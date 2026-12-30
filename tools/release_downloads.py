@@ -2,6 +2,8 @@
 """Print the "Downloads" table for a GitHub release body.
 
 Usage: release_downloads.py REPO TAG FILE.uf2 [FILE.uf2 ...]
+       (pico-speccy-host-<os>-<arch>-<ver>.tar.gz / .zip, the PC build archives of
+       build_all.sh HOST / HOST_WIN, become a "PC build" line under the table)
 
 Rows are carrier boards, columns are video outputs, each cell lists the
 module variants that were built (m1p2 / m1p2w / m1p2ws) as direct links to
@@ -38,6 +40,8 @@ COLUMNS = ["VGA / HDMI", "HDMI HSTX", "ILI9341", "ST7789", "TV"]
 MODULE_ORDER = {"": 0, "w": 1, "ws": 2}
 
 NAME_RE = re.compile(r"^(?P<tag>[A-Za-z0-9]+)-speccy-(?P<disp>.+)-(?P<ver>\d+\.\d+\.\d+)\.uf2$")
+HOST_RE = re.compile(r"^pico-speccy-host-(?P<os>[a-z]+)-(?P<arch>[A-Za-z0-9_]+)-\d+\.\d+\.\d+\.(tar\.gz|zip)$")
+HOST_OS = {"linux": "Linux", "win": "Windows"}
 
 
 def split_tag(tag):
@@ -56,9 +60,15 @@ def main():
     labels = dict(BOARDS)
     rows, cols = [p for p, _ in BOARDS], list(COLUMNS)
     cells = {}  # (board, column) -> [(sort key, link)]
+    hosts = []  # PC build archives: (os label, link)
 
     for path in files:
         name = os.path.basename(path)
+        h = HOST_RE.match(name)
+        if h:
+            os_name = HOST_OS.get(h.group("os"), h.group("os"))
+            hosts.append((os_name, f"[{os_name} {h.group('arch')}]({base}{name})"))
+            continue
         m = NAME_RE.match(name)
         if not m:
             print(f"release_downloads: skipping {name}", file=sys.stderr)
@@ -119,6 +129,12 @@ def main():
             "**16 MB** columns — images for a 16 MB flash module (built-in YRW801 "
             "MoonSound ROM and GM.DLS bank); **4 MB** — for 4 MB modules.",
             ""]
+    if hosts:
+        out += ["**PC build** (the same emulator on SDL2, an ordinary folder as the SD card): "
+                + " / ".join(link for _, link in sorted(hosts)) + ". "
+                "Windows: unpack and run `pico-speccy.exe`; Linux: needs SDL2 "
+                "(`libsdl2-2.0-0`).",
+                ""]
     print("\n".join(out))
 
 
