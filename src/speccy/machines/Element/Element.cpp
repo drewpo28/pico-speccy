@@ -1445,6 +1445,24 @@ void nmiTaken(uint16_t pc) {
     s_r->g[0x082] = (uint8_t)(pc >> 8);
 }
 
+// OffsetY moved: only the chunky windows' base changes. The full remap() per write was
+// ~19 % of core0 in WOLF2026 (hw PC profile 2026-12-30, ezx1203g: remap 8.1 %,
+// elmMasksUpdate 3.6 %, Hgfx::ensure 2.1 % and their callees) - the game sets OffsetY for
+// every band it draws, low byte and the unchanged high byte. Anything this pass cannot
+// keep as it is (a split window appears or goes, the pair frame's write marks, a buffer
+// that is gone) takes the full way.
+static void remapChunky() {
+    if (Hgfx::g_cowOn) { remap(); return; }
+    for (uint8_t slot = 0; slot < 8; slot++) {
+        if (!((s_hgfxSlots >> slot) & 1)) continue;
+        bool sp = false;
+        uint8_t* p = Hgfx::chunkyRead(slotPage[slot] * 0x2000u, slot < 2, &sp);
+        if (!p || sp != (bool)((s_chunkSplit >> slot) & 1)) { remap(); return; }
+        MemESP::ramCurrent[slot] = p;
+    }
+    if (Hgfx::chunkyStale()) remap();
+}
+
 bool memWriteCold(uint16_t a, uint8_t v) {
     // A write elsewhere (a CALL's return address, a PUSH) leaves the latch armed: clearing
     // it there turned HE2025's sprite blits into ATTR dots on hardware (2026-11-02).
@@ -1484,9 +1502,13 @@ bool memWriteCold(uint16_t a, uint8_t v) {
 #if HOST_BUILD
         if (getenv("PICOSPECCY_ELMLOG")) Debug::log("[HREG] %02X=%02X pc=%04X", r, v, Z80::getRegPC());
 #endif
+        const uint8_t was = Hgfx::reg(r);
         Hgfx::writeReg(r, v);
         if (r == Hgfx::REG_VP) Hgfx::liveShown(s_hgfxSlots != 0, v);
-        if (s_hgfxSlots && (r == Hgfx::REG_VP || r == Hgfx::REG_OY || r == Hgfx::REG_OY + 1)) remap();
+        if (s_hgfxSlots) {
+            if (r == Hgfx::REG_VP) remap();
+            else if ((r == Hgfx::REG_OY || r == Hgfx::REG_OY + 1) && v != was) remapChunky();
+        }
         if (r == Hgfx::REG_MODE) readHookUpdate();
         return false;
     }

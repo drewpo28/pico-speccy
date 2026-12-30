@@ -2482,6 +2482,21 @@ bottom) is the test title; what it needed:
      source #01 in the table slot h01 is never taken. RAM (`nm -S`, UVp2w 16 MB, against `ezx1203f`): +211 B, of
      them `ElmEint` data 170, `CPU::loop` +32 and an 8 B veneer (the dispatch). NOT hw-tested
      (`debug/UVp2w-ezx1203g-1.1.9`); no released program that uses eINT is known to us.
+  16. **WOLF2026, IDL below zero: the full `remap()` on every OffsetY write** (hw PC profile 2026-12-30, UVp2w
+     `ezx1203g`, 30 000 samples a core over OpenOCD). core0: `exec_nocheck_elm` 30.4 %, `chunkyWrite` 15.0 %,
+     `Elm::remap` 8.1 %, `chunkyStride` 5.7 %, `elmPoke8Slow` 5.0 %, `elmMasksUpdate` 3.6 %, SAA 2.9 %,
+     `Hgfx::ensure` 2.1 %, `chunkyRead` 2.1 %, idle (`ESPectrum::loop`) 1.6 %; with `winKey`, `direct`, `uramPtr`,
+     `poolIndex`, `hotEnsure`, `sramOff`, `elmFastSlotsUpdate`, `memcmp`, `uramMode` the remap family is ~19 %.
+     core1 is not the limit (`render_core` + `core1Pump` 51 % idle, `renderFrame` 8.8 %, `ElmSprite::row` 5.5 %).
+     The game sets HGFX OffsetY (h07 / h08) for every band it draws - low byte, then the high byte with the
+     value it already has - and each write ran `remap()` over all four zones. Now: an unchanged byte does
+     nothing, a changed one runs `remapChunky` (the chunky slots' pointers alone; a split window that appears
+     or goes, the pair frame's write marks or a missing buffer take the full `remap`). ViewPort writes keep the
+     full way. Bench: WOLF2026 title, credits, menus, a level (3D view, HUD) as before; TETRIS / HGFXCUBE
+     (OffsetY users) not re-run. hw-confirmed 2026-12-30 (UVp2w `ezx1203h`, owner: ok; the same profile again):
+     the remap family is gone from the list (`memWriteCold` 1.2 %, `writeReg` 0.5 %), idle
+     (`ESPectrum::loop` + `timer_time_us_64` + `time_us_64`) 1.6 % -> ~21 %, `exec_nocheck_elm` 35.2 %,
+     `chunkyWrite` 9.8 %, `chunkyStride` 5.9 %. The two profiles are not of the same game second.
   Measured on the bench for the board's "FPS a little under 48.8, IDL to -1000" on PF2027: no HALT (28 MHz, busy the
   whole frame), ~4.5 window-table rebuilds and ~1 window read a frame (the windows are opened for a few stores),
   so the read path is not it; the palette passes above were the avoidable part. RAM of the round (`nm -S`, UVp2w
