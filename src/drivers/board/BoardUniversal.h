@@ -76,3 +76,9 @@
 #define CODEC_I2C_SDA           32
 #define CODEC_I2C_SCL           33
 #define PICO_PC2_I2S_64FS       1
+
+// FRUIT_JAM's TLV320DAC3100 control bus (I2C0) and shared PERIPH_RESET pin.
+// Only read behind BOARD_IS(FRUIT_JAM) (pwm_audio.cpp).
+#define TLV320_I2C_SDA          20
+#define TLV320_I2C_SCL          21
+#define TLV320_RST_PIN          22

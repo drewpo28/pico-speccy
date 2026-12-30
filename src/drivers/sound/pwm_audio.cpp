@@ -24,6 +24,9 @@
 #if BOARD_MAY(PICO_PC2)
 #include "drivers/audio/es8311_init.h"
 #endif
+#if BOARD_MAY(FRUIT_JAM)
+#include "drivers/audio/tlv320dac3100_init.h"
+#endif
 
 // connection is possible 00->00 (external pull down)
 static int test_0000_case(uint32_t pin0, uint32_t pin1, int res) {
@@ -206,6 +209,12 @@ extern "C" int testPins(uint32_t pin0, uint32_t pin1) {
 // headphones by the port's author (hw 2026-11-22). Slider min still mutes.
 #define I2S_CODEC_VOL_MIN_ARG 4
 #endif
+#if BOARD_MAY(FRUIT_JAM)
+// Fruit Jam TLV320DAC3100 headphone output: hold a fixed -16 dB headroom ceiling
+// (arg 4) when unmuted and hardware-mute at vol == 0 so the software vol/16
+// taper matches HDMI smoothly across all 16 bars without double attenuation.
+#define I2S_FJ_VOL_MIN_ARG 4
+#endif
 
 static volatile uint8_t vol = VOLUME_0DB;
 uint8_t link_i2s_code = 0xFF;
@@ -227,6 +236,11 @@ esp_err_t pwm_audio_set_volume(int8_t volume) {
         int cv = 16 - vol;
         if (cv < I2S_CODEC_VOL_MIN_ARG) cv = I2S_CODEC_VOL_MIN_ARG;
         es8311_set_dac_volume((uint8_t)cv);
+    }
+#endif
+#if BOARD_MAY(FRUIT_JAM)
+    if (BOARD_IS(FRUIT_JAM) && is_i2s_enabled) {
+        tlv320_set_dac_volume((uint8_t)(vol == 0 ? 16 : I2S_FJ_VOL_MIN_ARG));
     }
 #endif
     return ESP_OK;
@@ -359,7 +373,8 @@ extern uint8_t audio_driver_running;
 static bool s_hdmi_au = false;
 #endif
 void init_sound() {
-    // Fruit Jam v1 uses HDMI audio only (TLV320DAC3100 untouched); treat Auto as HDMI.
+    // Fruit Jam keeps HDMI Data Island audio as the default; treat Auto as HDMI.
+    // The onboard TLV320DAC3100 3.5 mm headphone jack is selected via Audio > Driver = I2S.
     if (BOARD_IS(FRUIT_JAM) && Config::audio_driver == 0) Config::audio_driver = 4;
     audio_driver_running = Config::audio_driver;
 #if BOARD_UNIVERSAL
@@ -445,10 +460,10 @@ void init_sound() {
     // pair. The GP29 PWM path (audio_driver==3) is unaffected (different pin).
     bool zifi_owns_audio = BoardPins::zifiOwnsPin(g_board.pwm0) ||
                            BoardPins::zifiOwnsPin(g_board.i2s_data);
-#if BOARD_MAY(PICO_PC2)
-    // GP29/30/31 are hard-wired to the ES8311, not a DAC-detect header: the
-    // testPins probe must never pull them around. Default driver = PWM.
-    if (BOARD_IS(PICO_PC2) && link_i2s_code == 0xFF) link_i2s_code = 0;
+#if BOARD_MAY(PICO_PC2) || BOARD_MAY(FRUIT_JAM)
+    // PICO_PC2 (GP29/30/31 -> ES8311) and FRUIT_JAM (GP24/26/27 -> TLV320DAC3100)
+    // are hard-wired to onboard codecs, not a DAC-detect header: never run testPins.
+    if ((BOARD_IS(PICO_PC2) || BOARD_IS(FRUIT_JAM)) && link_i2s_code == 0xFF) link_i2s_code = 0;
 #endif
     if (Config::audio_driver == 3) {
         Init_PWM_175(TSPIN_MODE_GP29);
@@ -523,6 +538,21 @@ void init_sound() {
                 if (cv < I2S_CODEC_VOL_MIN_ARG) cv = I2S_CODEC_VOL_MIN_ARG;
                 i2s_volume(&i2s_config, (uint8_t)cv);
             }
+          } else
+#endif
+#if BOARD_MAY(FRUIT_JAM)
+          if (BOARD_IS(FRUIT_JAM)) {
+            // Configure the TLV320DAC3100 over I2C0 BEFORE i2s_init() (pcm_setup)
+            // starts BCLK; the codec's PLL locks once BCLK begins toggling.
+            const int tlv = tlv320_init(TLV320_I2C_SDA, TLV320_I2C_SCL, TLV320_RST_PIN);
+            if (tlv != 0) {
+                Debug::log("init_sound: TLV320DAC3100 %s (err=%d, rb reg %02X=%02X)",
+                           tlv == -1 ? "not detected / I2C fail" : "init readback FAIL",
+                           tlv, (unsigned)tlv320_last_rb_reg, (unsigned)tlv320_last_rb_val);
+            } else {
+                Debug::log("init_sound: TLV320DAC3100 ready (I2C 0x18, slave, PLL from BCLK, HP out)");
+            }
+            i2s_volume(&i2s_config, (uint8_t)(vol == 0 ? 16 : I2S_FJ_VOL_MIN_ARG));
           } else
 #endif
             i2s_volume(&i2s_config, 0);
@@ -864,10 +894,10 @@ void pcm_cleanup(void) {
         // TODO:
     }
     else if (is_i2s_enabled) {
-        // Not on PICO_PC2: there i2s_volume() writes the ES8311 DAC register,
-        // which survives i2s_deinit/i2s_init and pcm_setup never restores it,
-        // so every pause would mute the codec for good.
-        if (!BOARD_IS(PICO_PC2)) i2s_volume(&i2s_config, 16);
+        // Not on PICO_PC2 / FRUIT_JAM: there i2s_volume() writes the codec DAC
+        // register, which survives i2s_deinit/i2s_init and pcm_setup never restores
+        // it, so every pause would mute the codec for good.
+        if (!BOARD_IS(PICO_PC2) && !BOARD_IS(FRUIT_JAM)) i2s_volume(&i2s_config, 16);
         i2s_deinit(&i2s_config);
     } else {
         uint16_t o = 0;

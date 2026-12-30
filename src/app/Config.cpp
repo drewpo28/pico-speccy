@@ -336,7 +336,7 @@ uint8_t  Config::dma_mode = 0;
 bool     Config::mode16col_onoff = false;
 uint8_t  Config::palette = 0;
 #if defined(FRUIT_JAM)
-uint8_t  Config::audio_driver = 4; // HDMI Data Island audio (TLV320DAC3100 unused in v1)
+uint8_t  Config::audio_driver = 4; // HDMI Data Island audio by default (TLV320DAC3100 selectable via I2S)
 #else
 uint8_t  Config::audio_driver = 0;
 #endif
@@ -1499,7 +1499,7 @@ void Config::loadWifiConfig() {
 }
 
 bool Config::audioDriverOnBoard(uint8_t drv) {
-    if (BOARD_IS(FRUIT_JAM)) return drv == 0 || drv == 4;      // HDMI only: no I2S pins (255), nothing on the PWM ones
+    if (BOARD_IS(FRUIT_JAM)) return drv == 0 || drv == 2 || drv == 4; // HDMI + TLV320DAC3100 I2S (nothing on PWM)
     if (drv == 3) return BOARD_IS(MURM1) || BOARD_IS(MURM2);   // AY behind the 595: Murmulator carriers
     if (drv == 5) return BOARD_IS(ZERO2);            // the PCM5122 DAC board
     return true;

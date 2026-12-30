@@ -254,8 +254,8 @@ ELSEIF(FRUIT_JAM)
     # HDMI-only via HSTX on GPIO 12-19: CKN=12, CKP=13, D0N=14, D0P=15, D1N=16,
     # D1P=17, D2N=18, D2P=19 — matches hdmi.h's default (#else) layout directly.
     # Dual USB-A host ports behind an onboard 2-port hub wired to PIO-USB (GP1=D+,
-    # GP2=D-, GP11=5V enable, PIO2). v1 audio uses HDMI Data Island audio; the
-    # onboard TLV320DAC3100 I2S codec (GP20-27) is left untouched.
+    # GP2=D-, GP11=5V enable, PIO2). Default audio is HDMI Data Island audio; the
+    # onboard TLV320DAC3100 I2S codec (3.5 mm jack) is selectable via Audio > Driver = I2S.
     target_compile_definitions(${PROJECT_NAME} PRIVATE
         PORT_VERSION="${PORT_VERSION}" PORT_VERSION_LEN=${PORT_VERSION_LEN}
         CPU_MHZ=${CPU_MHZ}
@@ -272,10 +272,15 @@ ELSEIF(FRUIT_JAM)
         # Onboard 2-port USB host hub 5V power switch enable (active high).
         USB_HOST_5V_POWER_PIN=11
 
-        # v1 audio: HDMI Data Island audio only; keep I2S disabled and TLV320DAC3100 untouched.
-        I2S_DATA_PIO=255
-        I2S_BCK_PIO=255
-        I2S_LCK_PIO=255
+        # Onboard TLV320DAC3100 I2S DAC (selectable via Audio > Driver = I2S; HDMI remains default).
+        # Standard PIO1 audio_i2s (LRCK above BCLK, 32-BCLK frame); codec PLL clocks from BCLK
+        # so GP25 (I2S_MCLK) is not driven. v1 drives the 3.5 mm headphone jack (HPL/HPR) only.
+        I2S_DATA_PIO=24      # I2S_DIN (host -> codec data)
+        I2S_BCK_PIO=26       # I2S_BCLK
+        I2S_LCK_PIO=27       # I2S_WS / LRCK (BCLK + 1 -> standard audio_i2s program)
+        TLV320_I2C_SDA=20    # I2C0, addr 0x18
+        TLV320_I2C_SCL=21
+        TLV320_RST_PIN=22    # PERIPH_RESET (active low, shared with ESP32-C6)
 
         # No 595/AY shift-register chain wired on this board.
         CLK_AY_PIN1=255

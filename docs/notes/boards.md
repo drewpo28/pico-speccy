@@ -316,7 +316,7 @@ soft-knee gain on every board, MIDI soft-sat in the player, yrw801.rom out of gi
   shows `PCM5122` on ZERO2 only and `AY 595` on MURM1 / MURM2 only (owner; on PICO_PC2 it drove GPIO 255);
   a stored value the board has not becomes Auto.
 - **Fruit Jam (FJp2, PR #8, merged 2026-12-27; picture, HDMI audio, USB hub, SD, PSRAM hw-confirmed by the PR author on 1.1.7 / 1.1.8, before the two items below):**
-  - Audio > Driver offers Auto / HDMI only: the I2S pins are 255 and the PWM ones (GP42/43) go nowhere. NOT hw-tested.
+  - Audio > Driver offers Auto / I2S / HDMI (TLV320DAC3100 I2S codec on GP20–27 drives the 3.5 mm jack; PWM GP42/43 go nowhere; Auto is HDMI).
   - MIDI OUT is GP8 (UART1 TX, header D8); the GP4 fallback is button 2. `Midi.cpp` took the UART
     from `(pin / 4) % 2`, wrong for GP8, GP26 (PICO_PC) and GP40 (WS): now `((pin + 4) / 8) % 2`. NOT hw-tested.
 - **I2S divider follows clk_sys (2026-12-26, NOT hw-tested):** `i2s_init` had clkdiv 63 fixed,
