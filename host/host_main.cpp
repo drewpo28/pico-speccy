@@ -649,6 +649,9 @@ static void present(SDL_Renderer* ren, SDL_Texture*& tex, int& tw, int& th, bool
     static uint32_t presented = 0;
     ++presented;
     host_presented = presented;
+    // PICOSPECCY_MOUSE=1: a mouse counts as connected (the host has no guest mouse; the
+    // K-Mouse presence tests of programs then see one at rest).
+    { static const bool mouse = getenv("PICOSPECCY_MOUSE") != nullptr; if (mouse) ESPectrum::mouseSeen = true; }
     // PICOSPECCY_MEMDUMP=file.bin:N writes the Z80's current 64K view (MemESP::readbyte,
     // paging as it is at that presented frame) — code a ROM unpacks into RAM can then
     // be disassembled with tools/z80disasm.py (--raw --org 0).

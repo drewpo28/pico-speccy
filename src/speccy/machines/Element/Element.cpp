@@ -7,6 +7,7 @@
 #include "app/Debug.h"
 #include "app/TryAlloc.h"
 #include "app/Buffer.h"
+#include "ElmSprite.h"
 #include "speccy/core/MemESP.h"
 #include "speccy/machines/Element/ElmLcu.h"
 #include "speccy/machines/Element/ElmHgfx.h"
@@ -252,7 +253,8 @@ static const uint8_t s_vramHi0 = 0x40;
 const uint8_t* vramHi = &s_vramHi0;
 // What a store to a 256-byte page of the Z80 space means. Regions overlap in RAM
 // terms: the store also lands in the memory under a device window.
-enum { W_NONE, W_VRAM, W_REG, W_COL, W_PROTECT, W_LCU, W_CHUNKY, W_FDMA, W_LCU2, W_SDMA, W_HRXC, W_FLASH, W_FRAM, W_COW };
+enum { W_NONE, W_VRAM, W_REG, W_COL, W_PROTECT, W_LCU, W_CHUNKY, W_FDMA, W_LCU2, W_SDMA, W_HRXC, W_FLASH, W_FRAM, W_COW,
+       W_SPR_REG, W_SPR_SDT, W_SPR_PAT, W_SPR_PAL };   // hardware sprites: ElmSprite.h
 static_assert(W_COW == WK_COW, "Element.h WK_COW");   // memWriteCold: no case - the store lands (false)
 static_assert(W_CHUNKY == WK_CHUNKY && W_VRAM == WK_VRAM && W_LCU == WK_LCU && W_REG == WK_REG, "Element.h WK_*");
 static uint8_t* s_lcu;                // 8K, the registers at its start (reads are plain)
@@ -263,15 +265,15 @@ static void readHookUpdate();
 // HGFX VP / OffsetY writes under a chunky window - PF2026: ~35k a second on the bench,
 // 4.7 % of core0 on hw in the 256-byte rebuild (PERF_HIST 2026-11-16) - and almost none
 // of them change a window: the table is rebuilt only when this key moves.
-struct WinKey { uint8_t mode, g20, regMode, act, wp, lcu, hg, fl, fr, g[9]; };
+struct WinKey { uint8_t mode, g20, regMode, act, wp, lcu, hg, fl, fr, g[14]; };
 static WinKey s_winKey;
 static bool s_winKeyValid;
 static WinKey winKey() {
     WinKey k;
     k.mode = Hgfx::mode; k.g20 = Hgfx::g20; k.regMode = Hgfx::reg(Hgfx::REG_MODE);
     k.act = s_active; k.wp = s_wpSlots; k.lcu = s_lcuSlots; k.hg = s_hgfxSlots; k.fl = s_flashSlots; k.fr = s_framSlots;
-    static const uint8_t gi[9] = { 0x021, 0x022, 0x023, 0x040, 0x041, 0x048, 0x049, 0x060, 0x061 };
-    for (int i = 0; i < 9; i++) k.g[i] = s_r->g[gi[i]];
+    static const uint8_t gi[14] = { 0x021, 0x022, 0x023, 0x040, 0x041, 0x048, 0x049, 0x060, 0x061, 0x070, 0x071, 0x072, 0x073, 0x074 };
+    for (int i = 0; i < 14; i++) k.g[i] = s_r->g[gi[i]];
     return k;
 }
 static void windowsRebuildNow();
@@ -282,6 +284,7 @@ static void windowsRefresh() {
     s_winKey = k; s_winKeyValid = true;
     windowsRebuildNow();
 }
+static void memset8wrap(uint8_t* w, uint8_t first, int n, uint8_t kind) { for (int i = 0; i < n; i++) w[(uint8_t)(first + i)] = kind; }
 static void windowsRebuildNow() {
     uint8_t* w = s_r->win;
     memset(w, 0, 256);
@@ -306,6 +309,19 @@ static void windowsRebuildNow() {
                         : (s_wpSlots >> s) & 1 ? W_PROTECT
                         : (s_flashSlots >> s) & 1 ? W_FLASH : (s_framSlots >> s) & 1 ? W_FRAM : W_NONE;
         if (k) memset(w + s * 32, k, 32);
+    }
+    // The sprite windows (g_zxi_070: a CLEAR bit 4-7 enables one). The register's default
+    // is 00, and programs older than the sprites keep their RAM at #6100-#8CFF: the windows
+    // are taken to exist only with the sprites on (bit 0) - the Reference does not say.
+    // They sit on top of whatever the slot is: WOLF2026 keeps its table at #9800 over a
+    // write-protected URAM page (layout 22), and the protection swallowed the store.
+    // Overlaps (WOLF2026: patterns and palette both at #A000, one open at a time): the
+    // smaller window wins.
+    if (const uint8_t sp = s_r->g[0x070]; sp & 1) {
+        if (!(sp & 0x20)) memset8wrap(w, s_r->g[0x073], 32, W_SPR_PAT);
+        if (!(sp & 0x40)) memset8wrap(w, s_r->g[0x072], 8, W_SPR_SDT);
+        if (!(sp & 0x10)) memset8wrap(w, s_r->g[0x074], 3, W_SPR_PAL);
+        if (!(sp & 0x80)) w[s_r->g[0x071]] = W_SPR_REG;
     }
     bool any = false;
     for (int i = 0; i < 256 && !any; i++) any = w[i] != 0;
@@ -819,6 +835,46 @@ static __attribute__((noinline)) bool fdmaVramRows(uint32_t& s, uint32_t& d, uin
     return true;
 }
 
+// fdmaRun's strided transfer: one byte per batch on both sides and the same step, a fill
+// or a copy. Inside the chunky window (WOLF2026's view clear, every second byte, and its
+// pixel doubling, even column -> odd) it is one loop over the HGFX buffer; fdmaRun's piece
+// loop made a piece of every byte. Flash, out of .elmovl: once per transfer.
+static __attribute__((noinline)) bool fdmaStride(uint32_t& s, uint32_t& d, uint32_t len, uint32_t sskip, uint32_t dskip, bool fill, uint8_t fv, uint8_t par) {
+    const uint32_t step = 1 + dskip, span = (len - 1) * step + 1;
+    const uint32_t da = d & 0xFFFF, sa = s & 0xFFFF;
+    // Both spans inside one 8K slot of the chunky window, every 256-byte page of them
+    // (a register window may sit on top of a page).
+    bool ok = da + span <= 0x10000 && (da >> 13) == ((da + span - 1) >> 13) && !(da < 0x4000 && MemESP::divmmc_mapped);
+    for (uint32_t p = da >> 8; ok && p <= (da + span - 1) >> 8; p++) ok = s_r->win[p] == W_CHUNKY;
+    if (ok && !fill) {
+        ok = sa + span <= 0x10000 && (sa >> 13) == ((sa + span - 1) >> 13) && !(sa < 0x4000 && MemESP::divmmc_mapped);
+        for (uint32_t p = sa >> 8; ok && p <= (sa + span - 1) >> 8; p++) ok = s_r->win[p] == W_CHUNKY;
+    }
+#if HOST_BUILD
+    // PICOSPECCY_ELM_STRIDECHK: what the per-byte path would have stored (no overlap
+    // of the spans, mask FF), compared with the window after the fast path.
+    static int chk = -1;
+    static uint32_t runs, bad;
+    if (chk < 0) chk = getenv("PICOSPECCY_ELM_STRIDECHK") ? 1 : 0;
+    static uint8_t want[0x2000];
+    const bool doChk = chk && ok && len <= sizeof want && Hgfx::reg(Hgfx::REG_MASK) == 0xFF && !(Hgfx::reg(Hgfx::REG_VP) & 0x16);
+    if (doChk) for (uint32_t k = 0; k < len; k++) want[k] = fill ? fv : fdRead(sa + k * step, false);
+#endif
+    if (ok && Hgfx::chunkyStride(slotPage[da >> 13] * 0x2000u + (da & 0x1FFF),
+                                 fill ? -1 : (int32_t)(slotPage[sa >> 13] * 0x2000u + (sa & 0x1FFF)), fv, step, len)) {
+#if HOST_BUILD
+        if (doChk) {
+            for (uint32_t k = 0; k < len; k++) bad += fdRead(da + k * step, false) != want[k];
+            if ((++runs & 0x3FF) == 0) Debug::log("[STRIDECHK] %u runs, %u bad bytes (par %02X len %X step %u)", runs, bad, par, len, step);
+        }
+#endif
+        s += len * (1 + sskip);
+        d += len * step;
+        return true;
+    }
+    return false;
+}
+
 ELM_OVL_CODE static void fdmaRun(int set, bool wide24) {   // .elmovl: 2 400 pieces a frame on PF2026, 6.6 ms of flash code (hw 2026-11-18)
 #if PERF_TRACE
     struct FdT_ { uint32_t t0; FdT_() : t0(time_us_32()) {} ~FdT_() { g_elm_io_us[1] += time_us_32() - t0; } } fdT_;
@@ -842,6 +898,15 @@ ELM_OVL_CODE static void fdmaRun(int set, bool wide24) {   // .elmovl: 2 400 pie
 #if HOST_BUILD
     if (getenv("PICOSPECCY_ELMLOG"))
         Debug::log("[FDMA] par=%02X/%02X len=%X s=%X d=%X sb=%X ss=%X db=%X ds=%X fv=%02X hreg vp=%02X oy=%d", par, par2, len, s, d, sbatch, sskip, dbatch, dskip, fv, Hgfx::reg(0), Hgfx::reg(7) | Hgfx::reg(8) << 8);
+    // PICOSPECCY_FDDUMP=file: the Z80's 64K view at the first 24-bit transfer with a zero length register
+    if (const char* fn = wide24 && !fd24(r, 0x17) ? getenv("PICOSPECCY_FDDUMP") : nullptr) {
+        static bool done;
+        if (!done) {
+            done = true;
+            Debug::log("[FDMA] dump at pc=%04X sp=%04X set=%d regs @%02X00", Z80::getRegPC(), Z80::getRegSP(), set, s_r->g[0x041]);
+            if (FILE* f = fopen(fn, "wb")) { for (uint32_t a = 0; a < 0x10000; a++) fputc(MemESP::readbyte((uint16_t)a), f); fclose(f); }
+        }
+    }
 #endif
     uint32_t sn = 0, dn = 0;
     // The plain transfer (no floating step, upwards) goes in pieces that stay inside one
@@ -904,6 +969,8 @@ ELM_OVL_CODE static void fdmaRun(int set, bool wide24) {   // .elmovl: 2 400 pie
             }
         }
     }
+    if (plain && !blit && !par2 && dbatch == 1 && len > 1 && (fill || (sbatch == 1 && sskip == dskip)))
+        blit = fdmaStride(s, d, len, sskip, dskip, fill, fv, par);
     if (plain && !blit && !fill && !suram && !duram && dbatch < len)
         blit = fdmaVramRows(s, d, len, sbatch, sskip, dbatch, dskip);
 #if HOST_BUILD
@@ -1058,16 +1125,27 @@ static void fdmaWrite(uint8_t off, uint8_t v) {
     const uint8_t o = off & 0x1F;
     if (o == 3 || o == 4) s_fdSrc[set] = fd16(s_fd + set * 0x20, 3);
     if (o == 9 || o == 10) s_fdDst[set] = fd16(s_fd + set * 0x20, 9);
-    // h00 also starts a transfer while h10 bit 0 holds the 24-bit mode: TETRIS (Zirin
-    // 2026) writes h10 = 3 once, then starts each 32-row band of its photo by h00.
+    // Only h00 starts a transfer, 24-bit while h10 bit 0 is set (Reference: "Write to the
+    // h10 register only selects the 24-bit transfer, it does not start it"). TETRIS (Zirin
+    // 2026) writes h10 = 3 once, then starts each 32-row band of its photo by h00; WOLF2026
+    // writes h10 FIRST and h11..h19 after it: started by h10 that was a 4 MB copy of stale
+    // registers over the whole Z80 space (its code in Zone0 included).
     if (o == 0) fdmaRun(set, s_fd[set * 0x20 + 0x10] & 1);
-    else if (o == 0x10 && (v & 1)) fdmaRun(set, true);
 }
 
 // LCU2: the block over RAM at g_zxi_061. Reads are plain, so the results go to memory.
 static uint8_t s_lcu2[ElmLcu::SIZE];
 static void lcu2Publish() {
     const uint16_t base = (uint16_t)s_r->g[0x061] << 8;
+    // Straight into the page under the window when the slot is a plain store (wrSlot): the
+    // loop below is 64 flash calls of MemESP::writebyte per LCU2 register write, and
+    // WOLF2026 does its ray maths on LCU2 - 8.4 % + 1.3 % of core0 (hw PC profile
+    // 2026-12-30, wolf6).
+    if (uint8_t* p = wrSlot(base)) {
+        cpy(p + (base & 0x1FFF), s_lcu2, ElmLcu::SIZE);
+        *mem_desc_t::bank_dirty[base >> 13] = true;
+        return;
+    }
     for (int i = 0; i < ElmLcu::SIZE; i++) MemESP::writebyte((uint16_t)(base + i), s_lcu2[i]);
 }
 
@@ -1241,7 +1319,9 @@ void remap() {
     elmMasksUpdate();
     Hgfx::direct(hg != 0);
     // e_zxi_02D bit 7 clear: URAM in Zone 0 is on top, the divSD entry points do not trap
-    g_elm_nodiv = (active & 1) && !(s_r->e[0x02D] & 0x80);
+    // e_zxi_001 = 00 (none) / 03 (SD only), written by a running program: no divSD memory
+    // interface from now on (WOLF2026 runs with 00 and writes 01 around its esxDOS calls).
+    g_elm_nodiv = ((active & 1) && !(s_r->e[0x02D] & 0x80)) || s_r->e[0x001] == 0 || s_r->e[0x001] == 3;
     windowsRefresh();
     // A window across the edge of the SRAM half sent it back to PSRAM in this pass:
     // slots mapped before it point into freed memory. One more pass (nothing in SRAM now).
@@ -1294,6 +1374,13 @@ void frameEnd() {
     Hgfx::hrxcTable = s_r->hrxc;
     Hgfx::frameEnd();
     hrxcLatch();                          // the next frame starts with the table as it is now
+#if HOST_BUILD
+    {   // PICOSPECCY_SPRDUMP=n: the sprite state at the n-th frame of this machine
+        static int at = -2, f;
+        if (at == -2) { const char* e = getenv("PICOSPECCY_SPRDUMP"); at = e ? atoi(e) : -1; }
+        if (at >= 0 && ++f == at) ElmSprite::dump(s_r->g[0x070]);
+    }
+#endif
     ElmSdma::frameEnd(ESPectrum::samplesPerFrame);
     ElmSid::frameEnd(ESPectrum::samplesPerFrame);
     extraTick();
@@ -1350,6 +1437,7 @@ bool memWriteCold(uint16_t a, uint8_t v) {
         if (getenv("PICOSPECCY_ELMLOG")) Debug::log("[HREG] %02X=%02X pc=%04X", r, v, Z80::getRegPC());
 #endif
         Hgfx::writeReg(r, v);
+        if (r == Hgfx::REG_VP) Hgfx::liveShown(s_hgfxSlots != 0, v);
         if (s_hgfxSlots && (r == Hgfx::REG_VP || r == Hgfx::REG_OY || r == Hgfx::REG_OY + 1)) remap();
         if (r == Hgfx::REG_MODE) readHookUpdate();
         return false;
@@ -1374,6 +1462,11 @@ bool memWriteCold(uint16_t a, uint8_t v) {
     case W_FDMA:
         fdmaWrite((uint8_t)a, v);
         return false;
+    // The sprite windows hide the RAM below: the store never lands there.
+    case W_SPR_REG: ElmSprite::write(ElmSprite::K_REG, (uint8_t)a, v); return true;
+    case W_SPR_SDT: ElmSprite::write(ElmSprite::K_SDT, (uint16_t)(a - ((uint16_t)s_r->g[0x072] << 8)), v); return true;
+    case W_SPR_PAT: ElmSprite::write(ElmSprite::K_PAT, (uint16_t)(a - ((uint16_t)s_r->g[0x073] << 8)), v); return true;
+    case W_SPR_PAL: ElmSprite::write(ElmSprite::K_PAL, (uint16_t)(a - ((uint16_t)s_r->g[0x074] << 8)), v); return true;
     case W_SDMA:
 #if HOST_BUILD
         if (getenv("PICOSPECCY_ELMLOG")) Debug::log("[SDMA] %02X=%02X pc=%04X", (uint8_t)a, v, Z80::getRegPC());
@@ -1853,6 +1946,12 @@ void reset() {
     s_r->g[0x049] = 0x5E;   // SoundDMA
     s_r->g[0x051] = 0x5F;   // eINT
     s_r->g[0x061] = 0x60;   // LCU2
+    s_r->g[0x071] = 0x61;   // sprites: registers, definition table, pattern window, palette
+    s_r->g[0x072] = 0x62;
+    s_r->g[0x073] = 0x6A;
+    s_r->g[0x074] = 0x8A;
+    ElmSprite::reset();
+    ElmSprite::control(0);
     // The SetUp's own "Load defaults" table (setup-20260406, D3ED), one of ours on top:
     // e_000 = Pentagon 1024 (the owner's base personality, the table says 128/+2).
     // e_02D bit 0 = 0 like the table: esxDOS is our built-in one (the "FPGA copy", the
@@ -1906,9 +2005,47 @@ void reset() {
     Hgfx::arenaEnsure();    // the HGFX SRAM block, while the heap is still whole (once a session)
 }
 
+// WOLF2026's wait for the beam before it flips its buffers (#480A: CALL #120B / JR C,#480A;
+// #120B reads g_zxi_01E / 01F and returns C while the line is in #88..#1CF): ~200 T a pass,
+// thousands of passes a game frame, all of it interpreter time (hw PC profile 2026-12-30,
+// wolf7: 48.8 FPS, IDL below zero). Recognised by the routine's bytes and the caller's
+// `JR C,-5` at the return address; the machine's time then moves to the end of the wait or
+// of the slice (where an INT can rise, NextIdle's limit), the passes in between would have
+// read the same answer. Called from the read of g_zxi_01E, the first IN of a pass.
+static void beamWaitSkip() {
+    static const uint8_t sig[] = { 0x01, 0x3B, 0x7C, 0x3E, 0x1E, 0xED, 0x79, 0x04, 0xED, 0x58, 0x05, 0x3C, 0xED, 0x79, 0x04,
+                                   0xED, 0x50, 0x05, 0x7B, 0x3C, 0x28, 0xED, 0xEB, 0x11, 0x78, 0xFF, 0x19, 0xD0, 0x11, 0xB8,
+                                   0xFE, 0x19, 0x3F, 0xC9 };
+    if (MemESP::divmmc_mapped || Rzx::mode || Config::numPcBP) return;
+    const auto rb = [](uint16_t a) -> uint8_t { const uint8_t* p = MemESP::ramCurrent[a >> 13]; return p ? p[a & 0x1FFF] : 0xFF; };
+    const uint16_t sp = Z80::getRegSP();
+    const uint16_t ret = (uint16_t)(rb(sp) | rb((uint16_t)(sp + 1)) << 8);
+    if (rb(ret) != 0x38 || rb((uint16_t)(ret + 1)) != 0xFB || rb((uint16_t)(ret - 3)) != 0xCD) return;
+    const uint16_t fn = (uint16_t)(rb((uint16_t)(ret - 2)) | rb((uint16_t)(ret - 1)) << 8);
+    if ((fn & 0x1FFF) + sizeof sig > 0x2000) return;
+    const uint8_t* f = MemESP::ramCurrent[fn >> 13];
+    if (!f || memcmp(f + (fn & 0x1FFF), sig, sizeof sig)) return;
+    const uint32_t now = CPU::tstates, perLine = (uint32_t)VIDEO::tStatesPerLine << ESPectrum::multiplicator;
+    if (!perLine || (int32_t)now < CPU::IntEnd) return;
+    const uint32_t line = now / perLine;
+    if (line < 0x88 || line >= 0x1D0) return;            // not waiting
+    uint32_t lim = CPU::statesInFrame - (uint32_t)CPU::IntEnd;
+    if (CPU::stFrame < lim) lim = CPU::stFrame;
+    if (0x1D0u * perLine < lim) lim = 0x1D0u * perLine;
+    if (lim <= now + 400) return;                        // two passes: not worth it
+    idleAdvanceTo(lim - 200);                            // the last pass runs as it is
+#if HOST_BUILD
+    static uint32_t n, t;
+    t += CPU::tstates - now;
+    if ((++n & 0xFF) == 0) Debug::log("[ELM] beam wait skipped x%u, %u T", (unsigned)n, (unsigned)t);
+#endif
+}
+
 static uint8_t gRead(uint8_t r) {
     switch (r) {
     case 0x01E:          // HGFX/HRC beam line, low / high
+        beamWaitSkip();
+        [[fallthrough]];
     case 0x01F: {
         const uint32_t line = (CPU::tstates >> ESPectrum::multiplicator) / VIDEO::tStatesPerLine;
         return r == 0x01E ? (uint8_t)line : (uint8_t)(line >> 8);
@@ -1969,7 +2106,9 @@ static void gWrite(uint8_t r, uint8_t v) {
         windowsRebuild();
         return;
     case 0x040: case 0x041: case 0x049:
+    case 0x070: case 0x071: case 0x072: case 0x073: case 0x074:   // the sprite windows
         s_r->g[r] = v;
+        if (r == 0x070) ElmSprite::control(v);
         windowsRebuild();
         return;
     case 0x060: case 0x061:
@@ -2014,7 +2153,10 @@ static void eWrite(uint8_t r, uint8_t v) {
     if (r == 0x02) ElmSid::mute(!(v & 8));
     if (r == 0x10) g_elm_ff_off = !(v & 2);
     if (r == 0x38) aasramWanted(v & 1, "e_zxi_038");
-    if (r == 0x01) divsdWanted(v, "e_zxi_001");
+    // The SetUp's pick is boot-class (the NVS, a restart). A program's write is not a
+    // setting: it lasts until the reset (remap() above took it), and saved it left the
+    // next boot without esxDOS (WOLF2026 ends every disk access with e_zxi_001 = 00).
+    if (r == 0x01 && s_setupLive) divsdWanted(v, "e_zxi_001");
     if (r == 0x19) { ElmSid::renderTo(audioPos()); ElmSid::setParams(v & 3); }
 }
 
@@ -2177,6 +2319,16 @@ bool portIn(uint16_t a, uint8_t* out) {
     }
     switch (a) {
     case 0x9EFD: *out = Ports::feLatch();            return true;   // #FE, readable
+    // K-Mouse detection: #80 while a mouse is connected and e_zxi_004 gives it to the
+    // K-Mouse (01 master, 04 keyboard + master, 05 master + slave). Left to the shared
+    // decode #FEDF aliased onto the buttons port (#FF at rest): WOLF2026 wants exactly #80
+    // and kept its Mouse item grey with a mouse plugged in. No second mouse: #3EDF = #FF.
+    case 0xFEDF: {
+        const uint8_t m = s_r->e[0x004];
+        *out = ESPectrum::mouseSeen && (m == 1 || m == 4 || m == 5) ? 0x80 : 0xFF;
+        return true;
+    }
+    case 0x3EDF: *out = 0xFF;                        return true;
     case 0x9FFD: *out = VIDEO::timex_port_ff;        return true;   // #FF, readable
     case 0x133B: *out = uartStatus();                return true;
     case 0x143B: *out = Config::zifi_enabled ? ZiFi::uart16550Read(0xF8) : 0xFF; return true;

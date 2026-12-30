@@ -7,6 +7,7 @@
 #include "app/CodeOverlay.h"
 #include "speccy/machines/Element/Element.h"
 #include "speccy/machines/Element/ElmTail.h"
+#include "speccy/machines/Element/ElmSprite.h"
 #include <string.h>
 #include <stdlib.h>
 #include <algorithm>
@@ -227,6 +228,8 @@ static struct Hot {                 // read per pixel: heap
     uint16_t cnt[256];
     uint8_t lut[256];
     bool lutOn;
+    uint8_t sprMap[256];            // the slot of each sprite colour (spriteMap)
+    uint8_t sprK[256];              // ... the slot it owns (0xFF: shares one or sits on the nearest)
     uint32_t colRgb[64];            // HAM: the table's first 64 colours as RGB, taken per frame (s_col is PSRAM)
 }* s_hot;
 static uint8_t palSlot(int k);
@@ -259,6 +262,29 @@ static bool s_pair, s_zxPair, s_palValid, s_pairWant2;
 // +32), heap, only while mode 2 is up. See pairLutUpdate.
 static uint16_t* s_cnt2;
 static uint8_t s_pairHold;
+static uint8_t s_scroll[8];         // h18..h1F, the display scroll (scrollReg)
+static uint8_t s_scrollL[8];        // ... as the frame being drawn has it (displayLatch)
+// What the display reads outside the queue, taken at the frame end that posts the draw
+// (the drawing core is idle): the scroll and the sprite table of THIS frame.
+static void displayLatch();
+// The shown buffer of a program that draws through the chunky window (WOLF2026: two
+// buffers, draws the hidden one, flips VP bit 0, starts on the other at once). Its bytes
+// land in the buffer as the Z80 stores them, not through the queue, so the buffer the
+// display reads must follow the register the same way: with the flip waiting in the queue
+// behind Q_DRAW (which itself waits for the beam, up to 25 ms) the draw read the OLD
+// buffer while the program was already clearing it - every second column of the floor
+// band in the lower rows, one frame in ten (hw video 2026-12-30, wolf4; before the strided
+// FastDMA path core0 was too slow to get that far). liveShown(): Elm's VP store with a
+// chunky window mapped; renderFrame reads it per row and changes buffer mid-draw, as the
+// hardware's display does.
+static volatile uint8_t s_liveShown;    // bit 0 the buffer, bit 7 live
+void liveShown(bool on, uint8_t vp) {
+#if HOST_BUILD
+    static int was = -1;
+    if (was != (int)on) { was = on; Debug::log("[ELM] live shown buffer %s (vp %02X)", on ? "on" : "off", vp); }
+#endif
+    s_liveShown = on ? (uint8_t)(0x80 | (vp & 1)) : 0;
+}
 static uint8_t s_r[REG_COUNT];      // as the guest wrote them, core0
 static uint8_t s_e[REG_COUNT];      // as the engine has reached them in the queue
 static inline int16_t s16(uint8_t r) { return (int16_t)(s_r[r] | (s_r[r + 1] << 8)); }
@@ -442,8 +468,8 @@ ELM_INL uint8_t* rowOf(int n, int y) {
     if (s_sramOn[n]) return s_sram[n * SRAM_PER + (y >> SRAM_SHIFT)] + (y & (SRAM_ROWS - 1)) * 256;
     return at(rowAbs(n, y));
 }
-static inline uint32_t dstOff() { return ((s_r[REG_VP] >> 1) & 1) ? s_b1 : 0; }
-static inline uint32_t srcOff() { return ((s_r[REG_VP] >> 2) & 1) ? s_b1 : 0; }
+ELM_INL uint32_t dstOff() { return ((s_r[REG_VP] >> 1) & 1) ? s_b1 : 0; }
+ELM_INL uint32_t srcOff() { return ((s_r[REG_VP] >> 2) & 1) ? s_b1 : 0; }
 static inline uint8_t* dstBuf() { return bufN((s_r[REG_VP] >> 1) & 1); }
 static inline uint8_t* srcBuf() { return bufN((s_r[REG_VP] >> 2) & 1); }
 ELM_INL int dstE() { return (s_e[REG_VP] >> 1) & 1; }
@@ -453,7 +479,7 @@ static inline uint64_t now() { return CPU::global_tstates + CPU::tstates; }
 bool hotEnsure() {
     if (!s_hot) {
         s_hot = (Hot*)Elm::tailAlloc(sizeof(Hot));   // per pixel: SRAM, the pages57 tail first
-        if (s_hot) { memset(s_hot->mapK, 0xFF, sizeof s_hot->mapK); memset(s_hot->cnt, 0, sizeof s_hot->cnt); s_hot->lutOn = false; }
+        if (s_hot) { memset(s_hot->mapK, 0xFF, sizeof s_hot->mapK); memset(s_hot->sprK, 0xFF, sizeof s_hot->sprK); memset(s_hot->claim, 0, sizeof s_hot->claim); memset(s_hot->cnt, 0, sizeof s_hot->cnt); s_hot->lutOn = false; }
         if (s_hot) for (int n = 0; n < 16; n++)
             s_hot->nib[n] = ((n & 8) ? 0xFFu : 0) | ((n & 4) ? 0xFF00u : 0) | ((n & 2) ? 0xFF0000u : 0) | ((n & 1) ? 0xFF000000u : 0);
     }
@@ -853,6 +879,8 @@ static inline void push(uint32_t e) { runFlush(); pushRaw(e); }
 void reset() {
     const bool was = s_live;
     s_fbDirty = true;
+    memset(s_scroll, 0, sizeof s_scroll);
+    s_liveShown = 0;
     drain();
     // The planes a program does not touch must not show the last program's picture
     // (HGFXAGON after Tetris).
@@ -878,6 +906,7 @@ void loadState(const uint8_t* regs, const uint8_t* colours) {
     drain();
     memcpy(s_r, regs, REG_COUNT);
     memcpy(s_e, regs, REG_COUNT); s_e20 = g20;
+    memset(s_scroll, 0, sizeof s_scroll);
     memcpy(s_col, colours, COLOURS);
     s_palDirty = true; s_fbDirty = true; s_fullDraw = true;
 }
@@ -1299,8 +1328,27 @@ void setG20(uint8_t v) {
     if (queued()) push(Q_REG | (uint32_t)REG_COUNT << 8 | v); else s_e20 = v;
 }
 
+// h18..h1F, the display scroll (Reference, "HGFX scroll and display mode"): SCROLL_X / _Y
+// and the scroll area W x H (0 = the whole mode), words. Read by the display: the area's
+// pixel (x, y) comes from ((x + SCROLL_X) mod W, (y + SCROLL_Y) mod H), what is outside
+// stays. Not queued (nothing draws by them); renderFrame takes them once a frame. SCION
+// scrolls its playfield this way. 8 bpp modes only; DISPLAY_MODE (h20) is not done.
+static void scrollReg(uint8_t r, uint8_t v) {
+    if (r < 0x18 || r > 0x1F || s_scroll[r - 0x18] == v) return;
+    s_scroll[r - 0x18] = v;
+    s_fbDirty = true; s_fullDraw = true;
+}
+// One row of the shown picture through the scroll: own = the row itself, src = the row
+// the area reads, sx the X shift, w the area's width in bytes (8 bpp).
+static const uint8_t* scrollLine(const uint8_t* own, const uint8_t* src, int sx, int w, uint8_t* out) {
+    memcpy(out, src + sx, (size_t)(w - sx));
+    if (sx) memcpy(out + w - sx, src, (size_t)sx);
+    if (w < s_w) memcpy(out + w, own + w, (size_t)(s_w - w));
+    return out;
+}
+
 void writeReg(uint8_t r, uint8_t v) {
-    if (r >= REG_COUNT) return;
+    if (r >= REG_COUNT) { scrollReg(r, v); return; }
     s_fbDirty = true;
     s_r[r] = v;
     if (r == REG_CMD && (v == 1 || v == 2))
@@ -1318,7 +1366,7 @@ void writeReg(uint8_t r, uint8_t v) {
 // register page (Z80_JLS.cpp elmPoke8Slow; PLANETOS ~1 880 a frame of OX / OY / INDEX).
 // The caller keeps CMD (busy time, execCmd) and VP / MODE / OY (remap, the read hook) out.
 ELM_OVL_CODE void writeRegFast(uint8_t r, uint8_t v) {
-    if (r >= REG_COUNT) return;
+    if (r >= REG_COUNT) { scrollReg(r, v); return; }
     s_fbDirty = true;
     s_r[r] = v;
     if (queued()) {                      // push() spelled out: GCC kept push in flash (a veneer from here, planet8)
@@ -1439,6 +1487,40 @@ void chunkyWriteRun(uint32_t off, const uint8_t* p, uint32_t n) {
         dirtyMarkRun(a, c);
         p += c; n -= c; o = (o + c) & (BUF_SIZE - 1);
     }
+}
+
+// The FastDMA's strided transfer inside the chunky window (Elm::fdmaRun): n bytes, `step`
+// apart, a fill (sOff < 0, the byte fv) or a copy from the window offset sOff with the same
+// step, in ascending order as the per-byte path stores them. WOLF2026 clears its view with
+// fills of 4096 bytes at step 2 and doubles the pixels with copies even -> odd column,
+// 12 transfers of 4096 single-byte pieces a game frame: fdmaRun + the per-byte bus path
+// were ~40 % of core0 on hw (PC profile 2026-12-30). false = not taken (the wrap or an
+// edge of the SRAM half inside a span): the caller's piece loop does it.
+bool chunkyStride(uint32_t dOff, int32_t sOff, uint8_t fv, uint32_t step, uint32_t n) {
+    if (!s_buf || !n || !step) return false;
+    const uint32_t oy = (uint32_t)(uint16_t)s16(REG_OY) * s_stride, span = (n - 1) * step + 1;
+    const uint32_t od = (dOff + oy) & (BUF_SIZE - 1), os = ((uint32_t)sOff + oy) & (BUF_SIZE - 1);
+    if (od + span > BUF_SIZE || (sOff >= 0 && os + span > BUF_SIZE)) return false;
+    const uint32_t ad = dstOff() + od, as = srcOff() + os;
+    if (at(ad) + (span - 1) != at(ad + span - 1)) return false;
+    if (sOff >= 0 && at(as) + (span - 1) != at(as + span - 1)) return false;
+    const uint8_t m = s_r[REG_MASK];
+    const bool skip0 = s_r[REG_VP] & 0x10;
+    uint8_t* d = at(ad);
+    s_fbDirty = true;
+    if (sOff < 0) {
+        if (!(skip0 && !fv)) {
+            if (m == 0xFF) for (uint32_t i = 0; i < n; i++, d += step) *d = fv;
+            else for (uint32_t i = 0; i < n; i++, d += step) *d = planar(*d, fv, m);
+        }
+    } else {
+        const uint8_t* q = at(as);
+        if (m == 0xFF && !skip0) for (uint32_t i = 0; i < n; i++, d += step, q += step) *d = *q;
+        else for (uint32_t i = 0; i < n; i++, d += step, q += step) { const uint8_t v = *q; if (skip0 && !v) continue; *d = planar(*d, v, m); }
+    }
+    s_use[(s_r[REG_VP] >> 1) & 1] = s_use[(s_r[REG_VP] >> 1) & 1] + 2 * n;
+    dirtyMarkRun(ad, span);
+    return true;
 }
 
 // The FastDMA blit (Elm::fdmaRun): n rows of len bytes (len <= 256), row r at the window
@@ -1627,6 +1709,55 @@ static void paletteOverflow(const uint8_t* rep, Take take) {
     }
 }
 
+// The sprites' own palette (ElmSprite, 256 colours) on the slots the picture left: a
+// colour the picture has shares its slot, the next ones take free slots, the rest go to
+// the nearest. After every paletteProgram and after a write into the sprite palette.
+// Returns true when a sprite colour moved to another slot.
+// A colour that owns a slot KEEPS it and changes in place: the slots are what the screen
+// shows now, the framebuffer is a frame or two behind, and a deal that hands slots out in
+// table order moved every colour after the one that changed - SCION cycles its turret
+// colours, and the playfield's shadow edges showed the turret green until the redraw
+// caught up (hw 2026-12-30, 40 FPS).
+static uint32_t s_sprPalGen = ~0u;
+static bool spriteMap() {
+    Hot* H = s_hot;
+    const uint8_t* sp = ElmSprite::palette();
+    s_sprPalGen = ElmSprite::palGen();
+    if (!sp || !H) return false;
+    bool moved = false;
+    for (int k = 0; k < PAL_K; k++) if (H->claim[k] == 2) H->claim[k] = 0;
+    auto own = [&](int k, uint32_t c) {
+        H->claim[k] = 2;
+        if (H->slotCol[k] != c) { H->slotCol[k] = c; VIDEO::elmPaletteSet(palSlot(k), c); }
+    };
+    for (int i = 0; i < 256; i++) {          // the owners first: nobody takes their slots
+        const uint8_t k = H->sprK[i];
+        if (k == 0xFF) continue;
+        if (H->claim[k]) H->sprK[i] = 0xFF;  // the picture took it
+        else own(k, tableRgb(sp + i * 3));
+    }
+    int freeK = 0;
+    for (int i = 0; i < 256; i++) {
+        int hit = H->sprK[i] == 0xFF ? -1 : H->sprK[i];
+        if (hit < 0) {
+            const uint32_t c = tableRgb(sp + i * 3);
+            uint32_t best = ~0u;
+            for (int k = 0; k < PAL_K; k++) {
+                if (!H->claim[k]) continue;
+                const uint32_t d = dist(H->slotCol[k], c);
+                if (d < best) { best = d; hit = k; if (!d) break; }
+            }
+            if (best) {
+                while (freeK < PAL_K && H->claim[freeK]) freeK++;
+                if (freeK < PAL_K) { hit = freeK; own(hit, c); H->sprK[i] = (uint8_t)hit; }
+            }
+        }
+        const uint8_t sl = hit < 0 ? 0 : palSlot(hit);
+        if (H->sprMap[i] != sl) { H->sprMap[i] = sl; moved = true; }
+    }
+    return moved;
+}
+
 // Returns true when an index moved to another slot (the framebuffer needs a full draw).
 static bool paletteProgram(bool all) {
     Hot* H = s_hot;
@@ -1649,23 +1780,30 @@ static bool paletteProgram(bool all) {
     s_palOver = colours > PAL_K;
     if (s_palOver) paletteOverflow(rep, take);
     else {
-    memset(H->claim, 0, sizeof H->claim);
+    // The sprites' own slots (claim 2) stay theirs while the picture has free ones.
+    for (int k = 0; k < PAL_K; k++) if (H->claim[k] != 2) H->claim[k] = 0;
     // An index on its own colour keeps the slot; a second index on that slot shares it if
     // the colours still match, otherwise it moves.
     for (int i = 0; i < 256; i++) {
         const uint8_t k = H->mapK[i];
         if (k == 0xFF || H->approx[i]) { H->mapK[i] = 0xFF; continue; }
         if (!H->claim[k]) take(k, rgb[i]);
-        else if (H->slotCol[k] != rgb[i]) H->mapK[i] = 0xFF;
+        else if (H->claim[k] == 2 || H->slotCol[k] != rgb[i]) H->mapK[i] = 0xFF;
     }
     int freeK = 0;
-    bool folded = false;
+    bool folded = false, stole = false;
     for (int i = 0; i < 256; i++) {
         if (H->mapK[i] != 0xFF) { H->approx[i] = 0; continue; }
         int hit = -1;
-        for (int k = 0; k < PAL_K && hit < 0; k++) if (H->claim[k] && H->slotCol[k] == rgb[i]) hit = k;
+        for (int k = 0; k < PAL_K && hit < 0; k++) if (H->claim[k] == 1 && H->slotCol[k] == rgb[i]) hit = k;
         if (hit < 0) {
             while (freeK < PAL_K && H->claim[freeK]) freeK++;
+            if (freeK == PAL_K && !stole) {      // none left: the sprites give theirs back
+                stole = true;
+                for (int k = 0; k < PAL_K; k++) if (H->claim[k] == 2) H->claim[k] = 0;
+                freeK = 0;
+                while (freeK < PAL_K && H->claim[freeK]) freeK++;
+            }
             // Out of slots: the sticky rule keeps a slot for every index that once had a
             // colour of its own, also after a fade brought them to the same colour, and
             // nothing gave those back (Tetris: 152 colours, up to 126 doubles; the text
@@ -3255,6 +3393,8 @@ ELM_HOT static uint32_t pairSig(const uint8_t* scr, const uint8_t* scr2, bool id
     return h;
 }
 
+static void displayLatch() { memcpy(s_scrollL, s_scroll, sizeof s_scrollL); ElmSprite::latch(); }
+
 static void renderFrame() {
     const int xres = VIDEO::vga.xres, yres = VIDEO::vga.yres, x0 = (xres - WIDTH) / 2, y0 = VIDEO::screenTopRows();
     Hot* H = s_hot;
@@ -3356,8 +3496,16 @@ static void renderFrame() {
         }
         return;
     }
-    const int shown = s_e[REG_VP] & 1;
+    const uint8_t live0 = s_liveShown;
+    int shown = live0 & 0x80 ? live0 & 1 : s_e[REG_VP] & 1;
     const uint8_t* buf = bufN(shown);
+    bool flipped = false;
+    // The program flipped while this draw runs: the rows from here on are the new buffer's.
+    const auto liveFlip = [&]() {
+        const uint8_t l = s_liveShown;
+        if (!(l & 0x80) || (l & 1) == shown) return;
+        shown = l & 1; buf = bufN(shown); flipped = true;
+    };
     const uint8_t feature = s_e[REG_FEATURE];
     if (feature == 2 && s_col) for (int i = 0; i < 64; i++) H->colRgb[i] = tableRgb(s_col + i * 3);   // hamLine's copy
     const bool under = !(s_e20 & 4) && s_w <= 512 && s_h == HEIGHT;
@@ -3387,16 +3535,31 @@ static void renderFrame() {
         return false;
     };
     s_drawnBytes = 0;
+    // The hardware sprites over the picture's rows; a row they sit on (or left) is drawn
+    // when they changed, dirty or not.
+    const bool spr = !s_pair && feature != 2 && ElmSprite::frame(fullScreen ? (xres - 360) / 2 : x0, fullScreen ? (yres - 288) / 2 : y0);
+    // The display scroll (scrollReg), 8 bpp pictures of up to 360 px.
+    int scW = s_scrollL[4] | s_scrollL[5] << 8, scH = s_scrollL[6] | s_scrollL[7] << 8;
+    if (!scW || scW > s_w) scW = s_w;
+    if (!scH || scH > s_h) scH = s_h;
+    const int scX = (s_scrollL[0] | s_scrollL[1] << 8) % scW, scY = (s_scrollL[2] | s_scrollL[3] << 8) % scH;
+    const bool scroll = (scX || scY) && s_bpp == 8 && s_w <= 360 && feature != 1;
     if (fullScreen) {
         // 360x288 and the PAL modes fill the framebuffer; a smaller one shows the middle.
         const int rows = s_h > 300 ? yres : s_h > yres ? yres : s_h;
         const int srcRowStep2 = s_h > 300 ? 2 : 1;
         const int ytop = s_h > 300 ? 0 : (s_h - rows) / 2;
         for (int r = 0; r < rows; r++) {
+            liveFlip();
+            if (flipped) full = true;
             const uint32_t srow = (uint32_t)(ytop + r) * srcRowStep2;
             const uint8_t* p = buf + srow * s_stride;
             if (s_h > 300 && (ytop + r) * 2 >= s_h) break;
-            if (!full && !rowDirty(rowAbs(shown, (int)srow))) continue;
+            const bool scRow = scroll && (int)srow < scH;
+            const uint32_t srow2 = scRow ? (srow + (uint32_t)scY) % (uint32_t)scH : srow;
+            if (!full && !rowDirty(rowAbs(shown, (int)srow)) && !(scRow && rowDirty(rowAbs(shown, (int)srow2))) &&
+                !(spr && ElmSprite::rowNeeds(r))) continue;
+            if (scRow) p = scrollLine(p, buf + srow2 * s_stride, scX, scW, H->line2);
             s_drawnBytes += (uint32_t)s_stride;
             if (s_w == 720) {
                 const int skip = (720 - xres * 2) / 2;
@@ -3405,28 +3568,38 @@ static void renderFrame() {
                     outPair(r, 0, H->line, xres);
                 } else {
                     mapLinePx(p, skip, 2, H->map, H->slots, xres);
+                    if (spr) ElmSprite::row(0, r, H->slots, nullptr, xres, H->sprMap);
                     outDirect(r, 0, H->slots, xres);
                 }
             } else {
                 const int skip = (360 - xres) / 2;
                 if (s_bpp == 8) mapLine8(p + skip, H->map, H->slots, xres);
                 else mapLinePx(p, skip, 1, H->map, H->slots, xres);
+                if (spr) ElmSprite::row(0, r, H->slots, s_bpp == 8 ? p + skip : nullptr, xres, H->sprMap);
                 outDirect(r, 0, H->slots, xres);
             }
         }
+        if (flipped) s_fullDraw = true;  // the rows above are the old buffer's
         return;
     }
     for (int y = 0; y < HEIGHT; y++) {
+        liveFlip();
+        if (flipped) full = true;
         const int sy = s_h > HEIGHT ? y * 2 : y;
-        if (!full && !rowDirty(rowAbs(shown, sy))) continue;
+        const bool scRow = scroll && s_w == WIDTH && sy < scH;
+        const int sy2 = scRow ? (sy + scY) % scH : sy;
+        if (!full && !rowDirty(rowAbs(shown, sy)) && !(scRow && rowDirty(rowAbs(shown, sy2))) &&
+            !(spr && ElmSprite::rowNeeds(y0 + y))) continue;
         s_drawnBytes += (uint32_t)s_stride;
         const uint8_t* p = rowOf(shown, sy);
+        if (scRow) p = scrollLine(p, rowOf(shown, sy2), scX, scW, H->line2);
         if (s_bpp != 8) {                // HGFX 3: 16 colours, every second row of 384
             if (s_pair) {
                 mapLinePx(p, 0, 1, H->pidx, H->line, 512);
                 outPair(y0 + y, x0, H->line, WIDTH);
             } else {
                 mapLinePx(p, 0, 2, H->map, H->slots, WIDTH);
+                if (spr) ElmSprite::row(x0, y0 + y, H->slots, nullptr, WIDTH, H->sprMap);
                 outDirect(y0 + y, x0, H->slots, WIDTH);
             }
             continue;
@@ -3482,8 +3655,10 @@ static void renderFrame() {
         } else {
             mapLine8(q, H->map, H->slots, WIDTH);
         }
+        if (spr) ElmSprite::row(x0, y0 + y, H->slots, q, WIDTH, H->sprMap);
         outDirect(y0 + y, x0, H->slots, WIDTH);
     }
+    if (flipped) s_fullDraw = true;      // the rows above are the old buffer's
 }
 
 // The frame's draw with its accounting, out of the RAM window (core1Pump is in it;
@@ -3644,12 +3819,15 @@ static void frameSetup() {
     if (s_palDirty || !s_palValid) {
         s_palDirty = false; s_palValid = true;
         s_palRecheck = 0;
-        if (mode) { paletteProgram(s_palAll); s_palAll = false; s_fullDraw = true; }
+        if (mode) { paletteProgram(s_palAll); s_palAll = false; s_fullDraw = true; spriteMap(); }
     } else if (mode && s_palOver && ++s_palRecheck >= 25) {
         // Over the slots: the picture decides who has one, and it is drawn after its
         // palette came. Slots move only when the picture's colours moved.
         s_palRecheck = 0;
         if (paletteProgram(false)) s_fullDraw = true;
+        if (spriteMap()) s_fullDraw = true;
+    } else if (mode && s_sprPalGen != ElmSprite::palGen()) {
+        if (spriteMap()) s_fullDraw = true;
     }
 }
 
@@ -3833,7 +4011,7 @@ static void frameEndBody() {
     if (was != s_pair || bp != s_brdPair) { VIDEO::updateBorderBrd(); VIDEO::brdChange = VIDEO::brdnextframe = true; }
     s_brdPair = bp;
     borderFollow();
-    if (!s_q) { renderFrame(); return; }
+    if (!s_q) { displayLatch(); renderFrame(); return; }
     g_elm_c1_live = true;
     gsAhead(true);                          // every frame: the card may have come up after us
     // A lag frame is one core0 actually WAITED on: "core1 not done yet" alone counted the
@@ -3871,6 +4049,7 @@ static void frameEndBody() {
     {
         const bool alone = mode >= 3 && !s_pair && s_r[REG_FEATURE] != 2 &&
                            ((s_w >= 360 && s_w != 512) || (g20 & 4));
+        { static uint32_t sprGen; const uint32_t g = ElmSprite::gen(); if (g != sprGen) { sprGen = g; s_fbDirty = true; } }
         if (alone && !s_fbDirty && s_cleanRun < 9) { s_cleanRun++; runFlush(); return; }
         s_fbDirty = false; s_cleanRun = 0;
     }
@@ -3926,6 +4105,7 @@ static void frameEndBody() {
         }
         s_noDrawRun = 0;
     }
+    displayLatch();
     s_drawPosted = s_drawPosted + 1;
     runFlush();
     s_drawAt = s_qw;
@@ -4093,7 +4273,7 @@ posted:
 #endif
 }
 
-void repaint() { if (s_live) { drain(); s_pairStale = true; s_fullDraw = true; frameSetup(); renderFrame(); } }
+void repaint() { if (s_live) { drain(); s_pairStale = true; s_fullDraw = true; frameSetup(); displayLatch(); renderFrame(); } }
 
 // core1: a bounded batch, then back to the loop for the other pumps.
 // core1: a register entry, single or paired (writeRegFast). In .elmovl: .dmaovl must not grow.

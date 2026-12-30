@@ -192,6 +192,7 @@ CONTENT from DIR; without it the mount answers "no FAT file system".
 * Coverage twin: `cmake -S host -B build-all/host-cov -G Ninja -DCMAKE_C_FLAGS="--coverage -DHOST_COVERAGE"
   -DCMAKE_CXX_FLAGS="--coverage -DHOST_COVERAGE"`; the exit path calls `__gcov_dump()` (it leaves through
   `_exit`), so stop it with SIGTERM (`timeout -s TERM`), not SIGKILL, and read the counts with `gcov -j`.
+* `PICOSPECCY_MOUSE=1` a mouse counts as connected (presence tests; it never moves).
 * `PICOSPECCY_MEMDUMP=file.bin:N` writes the Z80's 64K address space (current paging)
   at the N-th presented frame, on the same clock: for code a ROM unpacks into RAM
   (Karabas ROMain's menu), then `tools/z80disasm.py file.bin --raw --org 0`.

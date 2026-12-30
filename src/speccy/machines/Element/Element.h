@@ -200,7 +200,7 @@ static inline bool isPort(uint16_t address) {
     const uint8_t lo = (uint8_t)address;
     return lo == 0x3B || (lo & 0x9F) == 0x07 || (lo & 0xDF) == 0x53 ||
            (lo & 0x8F) == 0x0F || lo == 0x2B || (address & 0xF0FF) == 0x0003 ||
-           (address & 0xFEFF) == 0x9EFD || address == 0xEFF7 ||
+           (address & 0xFEFF) == 0x9EFD || address == 0xEFF7 || (address & 0x3FFF) == 0x3EDF ||   // #FEDF / #3EDF: K-Mouse detection
            (lo == 0xFD && ((address >> 8) == 0x7F || (address >> 8) == 0x1F || (address >> 8) == 0xDF || (address >> 8) == 0xFD));
 }
 #endif // ELEMENT_ZX

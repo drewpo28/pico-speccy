@@ -27,6 +27,8 @@ root (the card has them). The owner's software: `~/pico-speccy/E/<DIR>` (a copy 
 | AWORLD | launcher | FRAM byte 0 = 08, byte #38 bit 0, `elm_aasram=true`; restore the FRAM after | access-code screen |
 | LIMSHOWM | launcher | NeoGS on | pictures change, GS found |
 | TETRIS, HOLYTOW2, MAGMAGIC, SLAMTRIS, HE2025 | launcher | - | reach the menu / play |
+| SCION (`Games/SCION`) | launcher, `SCION.BAS`, a link to the folder in the root | - | title at frame ~1600; `Return` / `Space` from 2500 start a game: playfield scrolls, ship + enemies + HUD are sprites |
+| WOLF2026 (`Games/WOLF2026`) | launcher, `WOLF.BAS`; a link to the folder in the root (`GO TO "/!4TEST/..."` answers Invalid PATH) | owner's FRAM as is; ~45 emulated FPS headless, so the title is at frame ~2500, menu ~3000: `Return` at 3000 / 3300 / 3600 = New Game, episode, difficulty | test screen, menu, the level (3D view moves on Q / O); sprites (digits, weapon) are not drawn yet; frame numbers drift between runs |
 
 The 46-entry sweep and its results: `docs/notes/other-machines.md`, "Demos + Games sweep".
 
@@ -35,10 +37,14 @@ The 46-entry sweep and its results: `docs/notes/other-machines.md`, "Demos + Gam
 `[ELM] boot settings from FRAM: e_002=.. e_010=..` in the log is what the machine really
 runs with (SAA, Timex, GS, TSFM), not `storage.nvs`. To change it for a run, copy
 `pico-speccy/roms/element/` into the private root (mkroot.sh links the folder: replace the
-link with a copy first, the original is the owner's card) and patch `fram.bin`.
+link with a copy first, the original is the owner's card) and patch `fram.bin`. The link is
+`<root>/pico-speccy/roms`, one level ABOVE `element`: a patch written through it lands in the owner's
+`fram.bin` (it happened 2026-12-30). Check with `ls -la` that `roms/element` is a real directory before writing.
 
 ## Meters
 
+- `PICOSPECCY_FDDUMP=<file>` the Z80's 64K at the first zero-length 24-bit FastDMA; `PICOSPECCY_ELM_STRIDECHK=1` checks the strided FastDMA path against the per-byte one (`[STRIDECHK]`); `PICOSPECCY_SPRDUMP=<frame>`
+  the sprite registers and table.
 - `PICOSPECCY_ELMLOG=1` every eLeMeNt port write; `PICOSPECCY_ELM_CHECK=1` byte runs
   against the per-byte engine (`[ELMCHK]`); `PICOSPECCY_ELMPAL=1` slot counts.
 - HAM: `PICOSPECCY_HAMLOG=1`, `PICOSPECCY_HAMDUMP=<dir>`, `PICOSPECCY_HAM_K=<n>`,

@@ -2001,7 +2001,21 @@ ELM_OVL_CODE __attribute__((noinline)) uint32_t elmPeek16Slow(uint32_t t, uint32
     CPU::tstates = t;
     return Z80Ops::peek16((uint16_t)address);
 }
+// The HGFX chunky window (W_CHUNKY): poke8 -> poke8_cold -> Elm::memWrite ->
+// Hgfx::chunkyWrite with three gates before it, ~12 % of core0 around the store itself on
+// WOLF2026, which draws its walls a pixel at a time (hw PC profile 2026-12-30, wolf5). The
+// same result: +3 T, chunkyWrite, nothing in the RAM below (memWrite returns true). Not
+// across a line tick, not under the COW capture; below #4000 the generic chain (divMMC).
+static inline bool elmChunkWrOk(uint32_t t, uint32_t a) {
+    return a >= 0x4000 && Elm::wrKind && Elm::wrKind[a >> 8] == Elm::WK_CHUNKY
+        && t + 3 < VIDEO::ts_line_t && !Hgfx::g_cowOn;
+}
 ELM_OVL_CODE __attribute__((noinline)) void elmPoke8Slow(uint32_t t, uint32_t pc, uint32_t address, uint32_t value) {
+    if (elmChunkWrOk(t, address)) {
+        CPU::tstates = t + 3;
+        Hgfx::chunkyWrite(Elm::slotPage[address >> 13] * 0x2000u + (address & 0x1FFF), (uint8_t)value);
+        return;
+    }
     if (elmLcuWrOk(t, address)) {
         CPU::tstates = t + 3;
         elmLcuStore(address, value);
