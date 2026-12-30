@@ -2509,8 +2509,28 @@ bottom) is the test title; what it needed:
      page equal to the block). Bench: PF2027's frame 2200 identical to the build before. hw-run 2026-12-30
      (UVp2w `ezx1203i`, the same profile again): `lcu2Publish` 8.3 % -> gone, `memWriteCold` 5.6 -> 8.9 % (the
      copy is inlined there now), so the pair 13.9 -> 8.9 %; idle (`loop` + timer) 1.8 -> 4.2 %,
-     `exec_nocheck_elm` 36.9 -> 38.7 %; the rest of the chain unchanged. Still no spare time in a frame. Left: the store chain itself (an LCU2 route in the `.elmovl` loop as the
-     LCU1 has - the window has 64 B free), the divide per byte.
+     `exec_nocheck_elm` 36.9 -> 38.7 %; the rest of the chain unchanged. Still no spare time in a frame. Left then: the store chain itself, the divide per byte.
+  18. **LCU2 store route in the eLeMeNt loop (2026-12-30, `ezx1203j`, hw-run on PF2027).** `elmLcu2WrOk` +
+     `elmLcu2Store` (Z80_JLS.cpp, both in `.elmovl`) beside the LCU1 route, in `elmPoke8Slow` and `elmPoke16Slow`:
+     a member or M byte (offset < h18) of the W_LCU2 window over a plain store (wrSlot's rules; below #4000 only
+     URAM Zone 0 as RAM with no divMMC page - WOLF2026's window is #2900, PF2027's #6300) takes +3 T,
+     `ElmLcu::write` on the block (`Elm::lcu2Regs`, was the static `s_lcu2`), then the byte + M Q R + CPLZ SUB into
+     the page; CMD, offsets >= h18, a line tick, COW, write breakpoints keep the generic chain. `elmLcuStore`'s
+     body became `elmLcuCalc(r, off, v)`, shared by both blocks. Host: a self-check after every fast store (page
+     == block over all 64 bytes) - 18.8 M stores on PF2027 and ~70 K on WOLF2026, 0 bad; PF2027 24 frames (every
+     200th to 4800) byte-identical with the route switched off in the same binary; WOLF2026 identical to the
+     level, then the known run-to-run drift (it differs between two runs without the route as well). Cost:
+     `.elmovl` content +304 B (window term +320, 120 B free), shared RAM +0 (the gate left out of line by GCC was
+     140 B of `.data`: it is `ELM_OVL_CODE` for that reason), no flash call in either routine.
+     hw-run 2026-12-30 (UVp2w `ezx1203j`, PF2027, the same profile): `memWriteCold` 8.9 -> 0.6 %, `poke8_cold`
+     and `Elm::memWrite` (4.6 %) gone; in their place `elmLcu2Store` 4.4 % + `elmLcuCalc` 4.6 % + `elmLcu2WrOk`
+     3.0 %; idle (`loop` + the timer reads) 4.2 -> 10.3 %, `exec_nocheck_elm` 38.3 %. Left: `__udivmoddi4`
+     3.3 % (M outside 32 bits takes the 64-bit divide on every byte) and the gate chain of the slow stores
+     (`elmPoke16Slow` 3.8, `elmPoke8Slow` 2.5, `elmLcuWrOk` 2.0, `elmPlainWrOk` 1.6 %).
+     The LCU2 gate is an out-of-line call in front of the register and plain routes: one more failed call per
+     such store on PLANETOS / NETHER, not measured; the owner ran both on `ezx1203j` 2026-12-30: fine, FPS / IDL
+     of PF2027 fine. A switch on the window kind instead of the chain (est. 3-5 % of core0 on PF2027) was not
+     done: no title needs it.
   Measured on the bench for the board's "FPS a little under 48.8, IDL to -1000" on PF2027: no HALT (28 MHz, busy the
   whole frame), ~4.5 window-table rebuilds and ~1 window read a frame (the windows are opened for a few stores),
   so the read path is not it; the palette passes above were the avoidable part. RAM of the round (`nm -S`, UVp2w

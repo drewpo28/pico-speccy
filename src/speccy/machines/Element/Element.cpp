@@ -270,9 +270,11 @@ enum { W_NONE, W_VRAM, W_REG, W_COL, W_PROTECT, W_LCU, W_CHUNKY, W_FDMA, W_LCU2,
        W_EINT,                                         // the eINT register page: ElmEint.h (the store lands in RAM too)
        W_SPR_REG, W_SPR_SDT, W_SPR_PAT, W_SPR_PAL };   // hardware sprites: ElmSprite.h
 static_assert(W_COW == WK_COW, "Element.h WK_COW");   // memWriteCold: no case - the store lands (false)
+static_assert(W_LCU2 == WK_LCU2, "Element.h WK_LCU2");
 static_assert(W_CHUNKY == WK_CHUNKY && W_VRAM == WK_VRAM && W_LCU == WK_LCU && W_REG == WK_REG, "Element.h WK_*");
 static uint8_t* s_lcu;                // 8K, the registers at its start (reads are plain)
 uint8_t* lcuRegs;                     // s_lcu for the eLeMeNt loop's LCU write (Z80_JLS.cpp elmPoke8Slow); never freed
+uint8_t lcu2Regs[ElmLcu::SIZE];       // the LCU2 block (published into the page under its window); the loop's store: elmLcu2Store
 
 static void readHookUpdate();
 // Everything windowsRebuild reads. remap runs on every URAM page / zone write and on the
@@ -1172,7 +1174,6 @@ static void fdmaWrite(uint8_t off, uint8_t v) {
 }
 
 // LCU2: the block over RAM at g_zxi_061. Reads are plain, so the results go to memory.
-static uint8_t s_lcu2[ElmLcu::SIZE];
 static void lcu2Publish() {
     const uint16_t base = (uint16_t)s_r->g[0x061] << 8;
     // Straight into the page under the window when the slot is a plain store (wrSlot): the
@@ -1180,11 +1181,11 @@ static void lcu2Publish() {
     // WOLF2026 does its ray maths on LCU2 - 8.4 % + 1.3 % of core0 (hw PC profile
     // 2026-12-30, wolf6).
     if (uint8_t* p = wrSlot(base)) {
-        cpy(p + (base & 0x1FFF), s_lcu2, ElmLcu::SIZE);
+        cpy(p + (base & 0x1FFF), lcu2Regs, ElmLcu::SIZE);
         *mem_desc_t::bank_dirty[base >> 13] = true;
         return;
     }
-    for (int i = 0; i < ElmLcu::SIZE; i++) MemESP::writebyte((uint16_t)(base + i), s_lcu2[i]);
+    for (int i = 0; i < ElmLcu::SIZE; i++) MemESP::writebyte((uint16_t)(base + i), lcu2Regs[i]);
 }
 
 static uint32_t poolIndex(uint16_t page) {   // Protect: the pool wraps like the board's page decode
@@ -1570,14 +1571,14 @@ bool memWriteCold(uint16_t a, uint8_t v) {
         // CPLZ and SUB at h28-h33) - 29 bytes into the page, not the block's 64 (PF2027's
         // ray maths: lcu2Publish 8.3 % of core0, hw PC profile 2026-12-30, ezx1203h).
         const uint8_t off = (uint8_t)a;
-        ElmLcu::write(s_lcu2, off, v);
+        ElmLcu::write(lcu2Regs, off, v);
         if (off < ElmLcu::Q) {
             const uint16_t base = (uint16_t)s_r->g[0x061] << 8;
             if (uint8_t* p = wrSlot(base)) {
                 p += base & 0x1FFF;
-                p[off] = s_lcu2[off];
-                cpy(p + ElmLcu::M, s_lcu2 + ElmLcu::M, 16);
-                cpy(p + ElmLcu::CPLZ, s_lcu2 + ElmLcu::CPLZ, 12);
+                p[off] = lcu2Regs[off];
+                cpy(p + ElmLcu::M, lcu2Regs + ElmLcu::M, 16);
+                cpy(p + ElmLcu::CPLZ, lcu2Regs + ElmLcu::CPLZ, 12);
                 *mem_desc_t::bank_dirty[base >> 13] = true;
                 return true;
             }
@@ -2025,7 +2026,7 @@ void reset() {
     Hgfx::direct(false, true);
     g_atm_ro = 0;
     if (s_lcu) ElmLcu::reset(s_lcu);
-    ElmLcu::reset(s_lcu2);
+    ElmLcu::reset(lcu2Regs);
     memset(s_fd, 0, sizeof(s_fd));
     if (!ElmSdma::init(sdPage, ESPectrum::Audio_freq)) Debug::log("[ELM] no heap for SoundDMA");
     if (!ElmSid::init(ESPectrum::Audio_freq)) Debug::log("[ELM] no heap for the SID");
