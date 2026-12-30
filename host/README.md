@@ -83,7 +83,9 @@ desktop's and the machine sees none.
 ### Windows
 
 On Windows itself: `build_all.bat HOST` -> `build-all\host\pico-speccy.exe`, log in
-`build-all\logs\HOST.log`. It needs cmake and ninja (the Pico SDK copies in `.pico-sdk` do) and two
+`build-all\logs\HOST.log`, and the release archive
+`firmware\pico-speccy-host-win-x86_64-<ver>.zip` (the packing step added 2026-12-30 is
+NOT run-tested on Windows). It needs cmake and ninja (the Pico SDK copies in `.pico-sdk` do) and two
 archives unpacked under `%USERPROFILE%\.pico-speccy-tools`:
 
 - `mingw\mingw64`: winlibs x86_64 **posix** seh UCRT (built with GCC 16.2.0, mingw-w64 14.0.0 r3);

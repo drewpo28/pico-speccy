@@ -326,8 +326,48 @@ if !errorlevel! neq 0 (
     findstr /i /c:"error" /c:"undefined reference" "%HOST_LOG%"
     exit /b 1
 )
+
+:: The release archive, the one build_all.sh HOST_WIN makes: pico-speccy.exe without
+:: its debug info (the build dir keeps the full one), SDL2.dll, SDL's README and
+:: LICENSE in firmware\pico-speccy-host-win-x86_64-<version>.zip. This platform's
+:: older archives go first, whatever their version.
+set "HOST_VER="
+for /f tokens^=2^ delims^=^" %%V in ('findstr /b /c:"set (PORT_VERSION " "%SCRIPT_DIR%\CMakeLists.txt"') do set "HOST_VER=%%V"
+if not defined HOST_VER goto host_pkg_fail
+set "PKG=pico-speccy-host-win-x86_64-!HOST_VER!"
+set "STAGE=%HOST_DIR%\package"
+set "FW_DIR=%SCRIPT_DIR%\firmware"
+if exist "%STAGE%" rmdir /s /q "%STAGE%"
+mkdir "%STAGE%\!PKG!"
+if not exist "%FW_DIR%" mkdir "%FW_DIR%"
+echo PACKAGE: !PKG!.zip >>"%HOST_LOG%"
+strip -o "%STAGE%\!PKG!\pico-speccy.exe" "%HOST_DIR%\pico-speccy.exe" >>"%HOST_LOG%" 2>&1
+if !errorlevel! neq 0 goto host_pkg_fail
+copy /y "%HOST_DIR%\SDL2.dll" "%STAGE%\!PKG!\" >>"%HOST_LOG%" 2>&1
+if !errorlevel! neq 0 goto host_pkg_fail
+copy /y "%SCRIPT_DIR%\LICENSE" "%STAGE%\!PKG!\" >>"%HOST_LOG%" 2>&1
+if !errorlevel! neq 0 goto host_pkg_fail
+set "SDL_README=!SDL2_DIR!\..\..\..\..\README-SDL.txt"
+if exist "!SDL_README!" copy /y "!SDL_README!" "%STAGE%\!PKG!\" >>"%HOST_LOG%" 2>&1
+del /q "%FW_DIR%\pico-speccy-host-win-*" >nul 2>&1
+:: Windows' own bsdtar writes a zip by the extension (-a); a GNU tar that comes first
+:: on PATH with Git or MSYS does not, hence the full path. PowerShell without it.
+set "SYSTAR=%SystemRoot%\System32\tar.exe"
+if exist "%SYSTAR%" (
+    "%SYSTAR%" -a -c -f "%FW_DIR%\!PKG!.zip" -C "%STAGE%" "!PKG!" >>"%HOST_LOG%" 2>&1
+) else (
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "Compress-Archive -LiteralPath '%STAGE%\!PKG!' -DestinationPath '%FW_DIR%\!PKG!.zip' -Force" >>"%HOST_LOG%" 2>&1
+)
+if !errorlevel! neq 0 goto host_pkg_fail
+if not exist "%FW_DIR%\!PKG!.zip" goto host_pkg_fail
+rmdir /s /q "%STAGE%"
 echo [OK]   HOST -^> build-all\host\pico-speccy.exe
+echo        firmware\!PKG!.zip
 exit /b 0
+
+:host_pkg_fail
+echo [FAIL] HOST package    see %HOST_LOG%
+exit /b 1
 
 :count_running
 set /a _CNT=0
@@ -340,7 +380,8 @@ echo Usage: %~nx0 [--clean] [-j JOBS_PER_BUILD] [-p MAX_PARALLEL] [TARGETS...]
 echo.
 echo Env vars: BUILD_TYPE, MAX_PARALLEL, JOBS_PER_BUILD, CMAKE_GENERATOR
 echo Targets:  MURM MURM2 PICO_PC PICO_DV ZERO2 PICO_PC2 FRUIT_JAM MURM_W MURM2_W PICO_DV_W PICO_PC_W MURM_WS MURM2_WS PICO_DV_WS PICO_PC_WS (default: all)
-echo           HOST = the SDL2 PC build in build-all\host ^(not part of "all"^)
+echo           HOST = the SDL2 PC build in build-all\host ^(not part of "all"^), packed with
+echo                  SDL2.dll into firmware\pico-speccy-host-win-x86_64-^<ver^>.zip
 echo           UNIVERSAL = one image for MURM/MURM2/PICO_PC/PICO_DV/ZERO2 (not part of "all")
 exit /b 0
 
