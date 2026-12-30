@@ -4170,6 +4170,23 @@ static void frameEndBody() {
     if (!s_live) { static uint8_t n; if (++n >= 60) { n = 0; ::pcprof_dump(); } }
 #endif
     if (!s_live) { if (s_h1) { h1Off(true, "video off"); Elm::remap(); } if (s_gigaArenaRows) gigaArenaManage(); return; }
+    // Who owns the border band. A full-screen display mode (360 or 720 wide) covers it with
+    // the picture: a border repaint somebody else asked for (a notice that expired, a menu
+    // that closed, a border port write) painted the ZX border over the picture's sides at
+    // this frame end, and nothing put them back before the next full draw - WOLF2026's
+    // title (mode 09) lost its sides when the " CPU: 20 MHz " notice went away (owner on hw
+    // 2026-12-30). There the request becomes a full draw of the picture. Back in a 256 /
+    // 512-wide mode the band is the ZX border's again and still holds the old picture
+    // (the credits after that title, mode 03): one repaint.
+    {
+        static bool s_full;
+        const uint8_t dm = dispWant();
+        const bool full = dm >= 3 && dm < 10 && kGeo[dm].w >= 360 && kGeo[dm].w != 512;
+        if (full) {
+            if (VIDEO::brdChange || VIDEO::brdnextframe) { VIDEO::brdChange = VIDEO::brdnextframe = false; s_fullDraw = true; s_fbDirty = true; }
+        } else if (s_full) VIDEO::brdChange = VIDEO::brdnextframe = true;
+        s_full = full;
+    }
     // A pair frame given up for the NeoGS: the card owes more than half its 24 ms backlog
     // (GS::behind). A picture change draws the whole picture every frame (17-21 ms on core1)
     // and stages a new palette for nearly every one; the row pumps are withheld while the

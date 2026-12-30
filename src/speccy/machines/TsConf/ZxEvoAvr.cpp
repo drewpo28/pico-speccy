@@ -203,6 +203,9 @@ void cfgifWrite(uint8_t i, uint8_t v) {
 
 // eLeMeNt ZX: the same log, read through its scancode ports.
 uint8_t ZxEvoAvr::scanPop() { notePoll(); return logPop(); }
+bool ZxEvoAvr::scanAvail() {
+    return s_log_start != 0xFF && (s_log_end == 0xFF || (s_log_end < sizeof s_log && s_log_end != s_log_start));
+}
 
 bool ZxEvoAvr::guestPollsKeys() {
     if (!s_kbd_poll_ms) return false;

@@ -38,6 +38,7 @@ visit https://zxespectrum.speccy.org/contacto
 #include "speccy/machines/Sam/Sam.h"
 #include "speccy/machines/Element/ElmHgfx.h"
 #include "speccy/machines/Element/Element.h"
+#include "speccy/machines/Element/ElmEint.h"
 #include "speccy/machines/Enterprise/Ep.h"
 #include "speccy/machines/Lynx/Lynx.h"
 #include "speccy/machines/Enterprise/EpFast.h"   // the EP accessor fast path (MEMGATES_EP)
@@ -971,6 +972,9 @@ IRAM_ATTR void CPU::loop() {
 #if LYNX_ROM
     if (__builtin_expect(Z80Ops::isLynx, 0)) { lynxFrameLoop(_loop_t0, pbbp, nbp); return; }
 #endif
+#if ELEMENT_ZX
+    if (__builtin_expect(ElmEint::on, 0)) { elmEintFrameLoop(_loop_t0, pbbp, nbp); return; }
+#endif
     frameRest<false>(_loop_t0, pbbp, nbp, zifi_pump_due);
 }
 
@@ -1286,6 +1290,56 @@ __attribute__((noinline)) void CPU::lynxFrameLoop(uint64_t _loop_t0, bool pbbp, 
         endframe_us = (uint32_t)(time_us_64() - _ef_t0);
     }
     CPU::tstates_diff += CPU::tstates - CPU::prev_tstates;
+    CPU::tstates_diff = CPU::tstates_diff % WD177XSTEPSTATES;
+    cpu_frame_us += (uint32_t)(time_us_64() - _loop_t0);
+    global_tstates += statesInFrame;
+    tstates_frame = tstates;
+    if (!halted) tstates_active = tstates_frame;
+    tstates -= statesInFrame;
+    CPU::prev_tstates = tstates;
+}
+#endif
+
+#if ELEMENT_ZX
+// eLeMeNt ZX with Enhanced Interrupts on (g_zxi_050 bit 0): the sources of ElmEint decide
+// when an interrupt comes, the classic INT window does not exist (it is source #01 of the
+// table). Unchecked slices to the next source event; a waiting interrupt is taken at the
+// instruction boundary a slice ends on. One that cannot be taken yet (DI, the instruction
+// after EI) is looked at again a quarter of a line later: the shared decoder has no hook
+// on EI for this machine, and that is the cost of leaving it alone. FLASH, as the Lynx's.
+__attribute__((noinline)) void CPU::elmEintFrameLoop(uint64_t _loop_t0, bool pbbp, int nbp) {
+    bool halted = false;
+    ElmEint::frameStart();
+    while (tstates < statesInFrame) {
+        uint32_t next = ElmEint::poll(tstates);
+        if (ElmEint::pending()) {
+            if (ElmEint::deliver()) { BREAKPOINTS }
+            if (ElmEint::pending()) {
+                const uint32_t again = tstates + (((uint32_t)VIDEO::tStatesPerLine << ESPectrum::multiplicator) >> 2);
+                if (again < next) next = again;
+            }
+        }
+        if (next > statesInFrame) next = statesInFrame;
+        if (next <= tstates) next = tstates + 1;
+        if (!Z80::isHalted()) {
+            stFrame = next;
+            Z80::exec_nocheck();
+        }
+        if (Z80::isHalted() && tstates < next) {
+            if (!halted) { tstates_active = tstates; halted = true; }
+            haltAdvanceTo(next);
+        }
+        if (Config::dma_mode) Z80DMA::handleDMA();
+        BREAKPOINTS
+    }
+    {
+        uint64_t _ef_t0 = time_us_64();
+        VIDEO::EndFrame();
+        endframe_us = (uint32_t)(time_us_64() - _ef_t0);
+    }
+    CPU::tstates_diff += CPU::tstates - CPU::prev_tstates;
+    if ((ESPectrum::fdd.control & (kRVMWD177XHLD | kRVMWD177XHLT)) != 0)
+        rvmWD1793Step(&ESPectrum::fdd, CPU::tstates_diff / WD177XSTEPSTATES);
     CPU::tstates_diff = CPU::tstates_diff % WD177XSTEPSTATES;
     cpu_frame_us += (uint32_t)(time_us_64() - _loop_t0);
     global_tstates += statesInFrame;

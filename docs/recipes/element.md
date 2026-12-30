@@ -51,7 +51,12 @@ link with a copy first, the original is the owner's card) and patch `fram.bin`. 
   the program setting it). `PICOSPECCY_HAMLOG=1`: every HAM palette pass, and `picture stands ... passes skipped`.
   Beam-synchronised sprite test from BASIC: POKE a loop `HALT / LD (sdt+4),y1 / wait g_zxi_01E >= line / LD (sdt+4),y2 / JR`
   (ports #7C3B select, #7D3B data) and `RANDOMIZE USR` it.
-- `PICOSPECCY_ELMLOG=1` every eLeMeNt port write; `PICOSPECCY_ELM_CHECK=1` byte runs
+- eINT: `PICOSPECCY_SPRDUMP=<frame>` also prints `[EINT]` (table, line T, raised / taken per source and slot),
+  `PICOSPECCY_EINTLOG=1` the register page writes. Test = a code tape (BASIC `CLEAR 39999: LOAD ""CODE: RANDOMIZE USR 40000`):
+  `g_zxi_050 = 01`, `g_zxi_051 = <page>`, table + definitions by LDIR, `IM 2` handlers on #FF / #FD / #FB / #F9 that set the border.
+- F11 from a program: `<frame>:F11` in `PICOSPECCY_KEYS`, then the LOAD keys again 900 frames later (the launcher tape rewinds).
+  Two host instances on one root at a time crash (the folder card): wait for the first.
+- `PICOSPECCY_ELMLOG=1` every eLeMeNt port write (it also shifts the timing: WOLF2026's title lost its sides only with it); `PICOSPECCY_ELM_CHECK=1` byte runs
   against the per-byte engine (`[ELMCHK]`); `PICOSPECCY_ELMPAL=1` slot counts.
 - HAM: `PICOSPECCY_HAMLOG=1`, `PICOSPECCY_HAMDUMP=<dir>`, `PICOSPECCY_HAM_K=<n>`,
   `tools/ham_quant_model.py`.

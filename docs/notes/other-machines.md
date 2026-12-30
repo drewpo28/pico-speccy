@@ -2439,6 +2439,49 @@ bottom) is the test title; what it needed:
      SetUp's exit now takes `e_zxi_001` back from the FRAM's saved byte (`[ELM] reset: e_zxi_001 00 -> 01`, seen on
      the bench: WOLF2026, F11). The other registers are kept as before. What the real board does with a register a
      program changed is not in the Reference. hw-confirmed 2026-12-30 (UVp2w `ezx1203f`, owner: WOLF2026 ok).
+  14. **The ZX border over a full-screen picture** (owner on hw 2026-12-30, WOLF2026's start: the title drawn
+     over the border, then the border black, then the credits with the title's sides around them). With the
+     extra video on the beam draws nothing (`Draw = Blank`), but `EndFrame`'s border repaint still runs on
+     `brdChange` / `brdnextframe`, and anybody can ask for it: the " CPU: 20 MHz " notice expiring did, and the ZX
+     border (black) went over the sides of the mode 09 picture, which nothing redrew before the next full draw.
+     And after the switch to mode 03 nobody asked, so the band kept the mode 09 picture. Pixel compare on the
+     bench: the "cropped" frame equals the full one inside the 256 x 192 paper, black outside. Fix
+     (`frameEndBody`, which runs before that repaint): in a full-screen display mode (360 / 720 wide) a pending
+     border request is taken away and becomes a full draw; on the way back to a 256 / 512-wide mode one border
+     repaint is asked for. The bench shows it only with another timing (`PICOSPECCY_ELMLOG=1`: the notice expires
+     while the title is up); without the log the title was whole. Bench after the fix: title whole, credits on a
+     black border. hw-confirmed 2026-12-30 (UVp2w `ezx1203g`, owner: WOLF2026 ok).
+  15. **eINT (Enhanced Interrupts, `g_zxi_050` / `051`)**: `ElmEint.cpp`. The register page (default #5F00) is
+     window kind `W_EINT` (open with bit 0 set and bit 7 clear, as SoundDMA's; the store lands in RAM too, reads
+     come from RAM; the device's copy is cleared by a reset and is NOT loaded from RAM when eINT is switched on -
+     the Reference's example enables first and writes the table after). Table h00 = NMI, h01-h07 = IM2 slots,
+     priority by slot; a source sets the latch of every slot that names it (the Reference's "backup of lost
+     interrupts": one latch a slot). Vectors: h01 = #FF, h02 = #FD, then two down per slot (#FB, #F9 ... #F3 for
+     h07) - **the Reference says h07 = #F9, which does not fit its own first two entries; the arithmetic reading
+     is what is built, NOT confirmed.** In IM 0 / 1 every slot goes to #0038.
+     Sources: #01 legacy INT (frame start), #02 / #03 video lines (absolute = HDMI line from the first visible
+     one, two to a ZX line, 576-624 before line 0; "mode" = lines of `g_zxi_001`'s picture: top at HDMI 96 and 2
+     lines each for the 192-row modes, 1 each for mode 05, 15 + n for 06, n for 07, 2n for 08 / 09), #04 / #05
+     timers (period in steps of 1 / 114.6875 MHz, 2 293 750 a frame, phase kept across frames, a new period counts
+     from the write, 0 = off; expiries nobody looked at in between are one interrupt), #06 PS/2 (the scancode log
+     went from empty to not empty, sampled once a frame: `ZxEvoAvr::scanAvail`), #07 sprite collision (the frame
+     that ended found one: raised at the next frame start). #08 Copper INT: no Copper, never raised.
+     Delivery: with eINT on `CPU::loop` hands the frame to `CPU::elmEintFrameLoop` (flash, the Lynx loop's
+     shape; the one line added to `CPU::loop` is the dispatch): unchecked slices to the next source event, the
+     interrupt taken at the instruction boundary a slice ends on (`Z80::doNMI`, or `Z80::takeINT` + the slot's
+     vector read from `I:vec`). The classic INT window does not exist then: no legacy source in the table = no
+     frame interrupt. A latch that cannot be taken yet (DI, the instruction after EI) is looked at again a quarter
+     of a line later (no EI hook in the shared decoder), so the latency after EI is up to 56 T at 3.5 MHz.
+     Not modelled: the NMI through eINT goes to #0066 like the button's (divSD traps it if it is on); ZiFi's
+     mid-frame pump is not in this loop.
+     Bench (`PICOSPECCY_SPRDUMP=<frame>` prints `[EINT]` table, line T and raised / taken counters;
+     `PICOSPECCY_EINTLOG=1` the register writes): a code tape with the page moved to #BD00, table 00 01 02 03 04,
+     line 1 absolute 200, line 2 mode line 150, timer 1 = 1 146 875 (100 Hz), four IM 2 handlers on #FF / #FD /
+     #FB / #F9 that set the border: black to HDMI line 200, red to 396, green below; 745 frames = 745 / 745 /
+     745 / 1490 raised and taken; the same with a busy loop instead of HALT; with DI nothing is taken; without
+     source #01 in the table slot h01 is never taken. RAM (`nm -S`, UVp2w 16 MB, against `ezx1203f`): +211 B, of
+     them `ElmEint` data 170, `CPU::loop` +32 and an 8 B veneer (the dispatch). NOT hw-tested
+     (`debug/UVp2w-ezx1203g-1.1.9`); no released program that uses eINT is known to us.
   Measured on the bench for the board's "FPS a little under 48.8, IDL to -1000" on PF2027: no HALT (28 MHz, busy the
   whole frame), ~4.5 window-table rebuilds and ~1 window read a frame (the windows are opened for a few stores),
   so the read path is not it; the palette passes above were the avoidable part. RAM of the round (`nm -S`, UVp2w
@@ -2448,8 +2491,7 @@ bottom) is the test title; what it needed:
   = the build before it): not from items 8-10; whether the board shows it is NOT checked.
   **Not done:** the Copper (`g_zxi_078-07A`: the Reference lists the instructions but NOT their operand bit
   layout - only "opcode in bits 31:28" and MOVE's bit 27; nothing to implement from, no program uses it yet),
-  eINT delivery (#07 collision, #08 Copper INT, video lines, timers: needs mid-frame interrupts with a vector, a
-  sliced loop like TS-Conf's), DISPLAY_MODE "from the next line", sprite colours in the pair palette of HRXC / HGFX 2
+  eINT's #08 Copper INT with it, DISPLAY_MODE "from the next line", sprite colours in the pair palette of HRXC / HGFX 2
   (dealt from the picture alone).
 
 

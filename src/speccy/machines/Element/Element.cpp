@@ -8,6 +8,7 @@
 #include "app/TryAlloc.h"
 #include "app/Buffer.h"
 #include "ElmSprite.h"
+#include "ElmEint.h"
 #include "speccy/core/MemESP.h"
 #include "speccy/machines/Element/ElmLcu.h"
 #include "speccy/machines/Element/ElmHgfx.h"
@@ -266,6 +267,7 @@ const uint8_t* vramHi = &s_vramHi0;
 // What a store to a 256-byte page of the Z80 space means. Regions overlap in RAM
 // terms: the store also lands in the memory under a device window.
 enum { W_NONE, W_VRAM, W_REG, W_COL, W_PROTECT, W_LCU, W_CHUNKY, W_FDMA, W_LCU2, W_SDMA, W_HRXC, W_FLASH, W_FRAM, W_COW,
+       W_EINT,                                         // the eINT register page: ElmEint.h (the store lands in RAM too)
        W_SPR_REG, W_SPR_SDT, W_SPR_PAT, W_SPR_PAL };   // hardware sprites: ElmSprite.h
 static_assert(W_COW == WK_COW, "Element.h WK_COW");   // memWriteCold: no case - the store lands (false)
 static_assert(W_CHUNKY == WK_CHUNKY && W_VRAM == WK_VRAM && W_LCU == WK_LCU && W_REG == WK_REG, "Element.h WK_*");
@@ -319,6 +321,7 @@ static void windowsRebuildNow() {
     if (s_r->g[0x040] & 1) w[s_r->g[0x041]] = W_FDMA;
     if ((s_r->g[0x060] & 0x81) == 1) w[s_r->g[0x061]] = W_LCU2;
     if ((s_r->g[0x048] & 0x81) == 1) w[s_r->g[0x049]] = W_SDMA;
+    if ((s_r->g[0x050] & 0x81) == 1) w[s_r->g[0x051]] = W_EINT;
     for (int s = 0; s < 8; s++) {
         const uint8_t k = (s_lcuSlots >> s) & 1 ? W_LCU : (s_hgfxSlots >> s) & 1 ? W_CHUNKY
                         : (s_wpSlots >> s) & 1 ? W_PROTECT
@@ -1422,6 +1425,7 @@ void frameEnd() {
             ElmSprite::dump(s_r->g[0x070]);
             fprintf(stderr, "[SPR] window reads %u, beside a window %u, window rebuilds %u, g71-74 %02X %02X %02X %02X\n",
                     s_winStat[0], s_winStat[1], s_winStat[2], s_r->g[0x071], s_r->g[0x072], s_r->g[0x073], s_r->g[0x074]);
+            ElmEint::dump();
         }
     }
 #endif
@@ -1522,6 +1526,7 @@ bool memWriteCold(uint16_t a, uint8_t v) {
         return true;
     case W_SPR_PAT: ElmSprite::write(ElmSprite::K_PAT, (uint16_t)(a - ((uint16_t)s_r->g[0x073] << 8)), v); return true;
     case W_SPR_PAL: ElmSprite::write(ElmSprite::K_PAL, (uint16_t)(a - ((uint16_t)s_r->g[0x074] << 8)), v); return true;
+    case W_EINT: ElmEint::write((uint8_t)a, v); return false;
     case W_SDMA:
 #if HOST_BUILD
         if (getenv("PICOSPECCY_ELMLOG")) Debug::log("[SDMA] %02X=%02X pc=%04X", (uint8_t)a, v, Z80::getRegPC());
@@ -2007,6 +2012,7 @@ void reset() {
     s_r->g[0x074] = 0x8A;
     ElmSprite::reset();
     ElmSprite::control(0);
+    ElmEint::reset();
     // The SetUp's own "Load defaults" table (setup-20260406, D3ED), one of ours on top:
     // e_000 = Pentagon 1024 (the owner's base personality, the table says 128/+2).
     // e_02D bit 0 = 0 like the table: esxDOS is our built-in one (the "FPGA copy", the
@@ -2171,6 +2177,11 @@ static void gWrite(uint8_t r, uint8_t v) {
         if (!(v & 1)) { sdCatch(); ElmSdma::reset(); }
         windowsRebuild();
         return;
+    case 0x050: case 0x051:          // eINT: the switch, the register page
+        s_r->g[r] = v;
+        if (r == 0x050) ElmEint::control(v);
+        windowsRebuild();
+        return;
     case 0x040: case 0x041: case 0x049:
     case 0x070: case 0x071: case 0x072: case 0x073: case 0x074:   // the sprite windows
         s_r->g[r] = v;
@@ -2291,6 +2302,7 @@ static void cpuSpeed(uint8_t sel, bool quiet) {
 }
 
 void leave() {
+    ElmEint::reset();
     Hgfx::arenaFree();
     g_elm_split = s_chunkSplit = s_romWaitSlots = s_winRd = 0;
     g_elm_chunkSplit = 0;
