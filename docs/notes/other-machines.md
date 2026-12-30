@@ -2497,6 +2497,20 @@ bottom) is the test title; what it needed:
      the remap family is gone from the list (`memWriteCold` 1.2 %, `writeReg` 0.5 %), idle
      (`ESPectrum::loop` + `timer_time_us_64` + `time_us_64`) 1.6 % -> ~21 %, `exec_nocheck_elm` 35.2 %,
      `chunkyWrite` 9.8 %, `chunkyStride` 5.9 %. The two profiles are not of the same game second.
+  17. **PF2027 on the board, PC profile (2026-12-30, UVp2w `ezx1203h`, 30 000 samples a core).** core0 has no
+     idle (`ESPectrum::loop` 1.3 %): `exec_nocheck_elm` 36.9 %, **`Elm::lcu2Publish` 8.3 %**, `memWriteCold`
+     5.6 %, `check_trdos` 4.1 %, `elmPoke16Slow` 3.2 %, `__udivmoddi4` 3.0 % (the LCU's 64-bit divide),
+     `poke8_cold` 2.8 %, `elmPoke8Slow` 2.7 %, `elmPlainWrOk` 2.5 %, `elmLcuWrOk` 2.0 %, `remap` 1.9 %, `poke8`
+     1.9 %, `Elm::memWrite` 1.8 %, `elmRegWrOk` 1.6 %, `wrSlot` 1.4 %, `NextIdle::noteNew` 1.2 %. The ray tracer
+     does its maths on LCU2: every operand byte goes poke -> `memWrite` -> `memWriteCold` -> `ElmLcu::write`
+     (multiply + divide) -> the whole 64-byte block copied into the page, about a third of core0 together.
+     core1 is idle half the time (`hamLine` 8.0 %). Done: a write of a member or M copies that byte and the
+     results only (M Q R h10-h1F, CPLZ + SUB h28-h33: 29 bytes, not 64; a host test of 2 M random writes keeps the
+     page equal to the block). Bench: PF2027's frame 2200 identical to the build before. hw-run 2026-12-30
+     (UVp2w `ezx1203i`, the same profile again): `lcu2Publish` 8.3 % -> gone, `memWriteCold` 5.6 -> 8.9 % (the
+     copy is inlined there now), so the pair 13.9 -> 8.9 %; idle (`loop` + timer) 1.8 -> 4.2 %,
+     `exec_nocheck_elm` 36.9 -> 38.7 %; the rest of the chain unchanged. Still no spare time in a frame. Left: the store chain itself (an LCU2 route in the `.elmovl` loop as the
+     LCU1 has - the window has 64 B free), the divide per byte.
   Measured on the bench for the board's "FPS a little under 48.8, IDL to -1000" on PF2027: no HALT (28 MHz, busy the
   whole frame), ~4.5 window-table rebuilds and ~1 window read a frame (the windows are opened for a few stores),
   so the read path is not it; the palette passes above were the avoidable part. RAM of the round (`nm -S`, UVp2w

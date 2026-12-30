@@ -1565,10 +1565,26 @@ bool memWriteCold(uint16_t a, uint8_t v) {
         }
         return false;
     }
-    case W_LCU2:
-        ElmLcu::write(s_lcu2, (uint8_t)a, v);
+    case W_LCU2: {
+        // A member or M: that byte and the results are all that moves (M Q R at h10-h1F,
+        // CPLZ and SUB at h28-h33) - 29 bytes into the page, not the block's 64 (PF2027's
+        // ray maths: lcu2Publish 8.3 % of core0, hw PC profile 2026-12-30, ezx1203h).
+        const uint8_t off = (uint8_t)a;
+        ElmLcu::write(s_lcu2, off, v);
+        if (off < ElmLcu::Q) {
+            const uint16_t base = (uint16_t)s_r->g[0x061] << 8;
+            if (uint8_t* p = wrSlot(base)) {
+                p += base & 0x1FFF;
+                p[off] = s_lcu2[off];
+                cpy(p + ElmLcu::M, s_lcu2 + ElmLcu::M, 16);
+                cpy(p + ElmLcu::CPLZ, s_lcu2 + ElmLcu::CPLZ, 12);
+                *mem_desc_t::bank_dirty[base >> 13] = true;
+                return true;
+            }
+        }
         lcu2Publish();
         return true;
+    }
     case W_CHUNKY:
         Hgfx::chunkyWrite(slotPage[a >> 13] * 0x2000u + (a & 0x1FFF), v);
         return true;
