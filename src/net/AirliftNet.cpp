@@ -22,6 +22,7 @@ AirliftNet::LogCb s_log = nullptr;
 char     s_ssid[33] = {0};
 uint8_t  s_ip[4]    = {0};
 bool     s_conn     = false;
+uint32_t s_nextLinkCheck = 0;   // nowMs() of the next background link check
 
 void wlog(const char* fmt, ...) {
     char b[128];
@@ -278,9 +279,19 @@ void autoBegin(const char* ssid_, const char* pass, int tz, bool sntp) {
 bool autoBusy() { return a_state == A_JOIN || a_state == A_SNTP; }
 
 void autoPoll() {
-    if (!autoBusy()) return;
     if (AirliftSpi::pending()) return;   // don't force pendFinish() while AtEmu connect is in flight
     const uint32_t now = nowMs();
+    if (!autoBusy()) {
+        // ipString() / isConnected() are RAM reads, so a lost AP would go unseen:
+        // ask the ESP every few seconds while the link is believed up. A failed
+        // answer drops s_conn, which also stops these checks (a hung ESP costs one
+        // timeout, not one per period); the open paths re-check live on demand.
+        if (s_conn && (int32_t)(now - s_nextLinkCheck) >= 0) {
+            s_nextLinkCheck = now + 3000;
+            if (!refreshLink()) wlog("WiFi: link lost");
+        }
+        return;
+    }
     if ((int32_t)(now - a_nextPoll) < 0) return;
 
     if (a_state == A_JOIN) {

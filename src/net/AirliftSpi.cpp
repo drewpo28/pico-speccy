@@ -625,7 +625,10 @@ int startClientTcpPoll() {
 }
 
 bool parseIp(const char* s, uint8_t ip[4]) { return parseIpv4(s, ip); }
-bool pending() { return s_pend.active; }
+// Past its deadline the command no longer holds anyone back: a link closed in
+// the middle of a lookup never polls it again, and the next transaction's
+// pendFinish() clears it (100 ms at most).
+bool pending() { return s_pend.active && !time_reached(s_pend.dl); }
 
 bool getTime(uint32_t& unix_secs) {
     if (!s_ready) return false;

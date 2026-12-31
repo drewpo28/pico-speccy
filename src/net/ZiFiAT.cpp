@@ -418,6 +418,8 @@ void ZiFiAT::autoSyncPoll() {
         if (AirliftNet::isConnected()) {
             char ip[20];
             if (AirliftNet::ipString(ip, sizeof(ip))) { connected = true; current_ip = ip; }
+        } else if (connected && !AirliftNet::autoBusy()) {
+            connected = false; current_ip.clear();   // autoPoll() saw the link go
         }
         return;
     }
