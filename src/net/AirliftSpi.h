@@ -89,6 +89,7 @@ bool    getTime(uint32_t& unix_secs);
 // returns 0 = still working, 1 = done, -1 = failed. One such command at a time;
 // any other call here first waits for its answer.
 bool    parseIp(const char* s, uint8_t ip[4]);     // dotted quad, no lookup
+bool    pending();                                 // async Begin command currently in flight
 bool    resolveHostBegin(const char* host);
 int     resolveHostPoll(uint8_t ip[4]);
 bool    startClientTcpBegin(const uint8_t ip[4], uint16_t port, uint8_t sock);

@@ -609,7 +609,7 @@ bool ZiFiAT::getStatus(string& ssid_out, string& ip_out) {
 #if PICOSPECCY_AIRLIFT
     if (AirliftNet::selected()) {
         char ip[20];
-        if (AirliftNet::ipString(ip, sizeof(ip))) {
+        if (AirliftNet::ipString(ip, sizeof(ip), true)) {
             connected = true; current_ip = ip;
             if (current_ssid.empty()) current_ssid = AirliftNet::ssid();
             ssid_out = current_ssid; ip_out = current_ip;

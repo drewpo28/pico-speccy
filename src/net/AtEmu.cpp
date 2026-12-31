@@ -305,7 +305,7 @@ struct AirliftTransport : AtTransport {
         close(id);
         if (!AirliftNet::isConnected()) {
             char tmp[20];
-            if (!AirliftNet::ipString(tmp, sizeof(tmp))) return false;
+            if (!AirliftNet::ipString(tmp, sizeof(tmp), true)) return false;
         }
         Link& l = L[id];
         l.port         = port;
