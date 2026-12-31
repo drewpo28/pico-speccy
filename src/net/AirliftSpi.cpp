@@ -621,6 +621,7 @@ int startClientTcpPoll() {
 }
 
 bool parseIp(const char* s, uint8_t ip[4]) { return parseIpv4(s, ip); }
+bool pending() { return s_pend.active; }
 
 bool getTime(uint32_t& unix_secs) {
     if (!s_ready) return false;

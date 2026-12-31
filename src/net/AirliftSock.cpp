@@ -86,7 +86,7 @@ int sock_open(const char* host, uint16_t port, bool tls, uint32_t timeout_ms) {
     if (!AirliftNet::isConnected()) {
         // Re-check live link state once in case auto-join completed
         char ip[20];
-        if (!AirliftNet::ipString(ip, sizeof(ip))) {
+        if (!AirliftNet::ipString(ip, sizeof(ip), true)) {
             Debug::log("AirliftSock: open %s: no link", host ? host : "");
             return -1;
         }
@@ -307,7 +307,7 @@ void end() {
 bool server_listen(uint16_t port) {
     if (!AirliftNet::isConnected()) {
         char ip[20];
-        if (!AirliftNet::ipString(ip, sizeof(ip))) return false;
+        if (!AirliftNet::ipString(ip, sizeof(ip), true)) return false;
     }
     if (!s_ready && !begin(true)) return false;
     s_mux = true;

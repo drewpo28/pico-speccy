@@ -23,7 +23,8 @@ bool radioDead();
 int  connect(const char* ssid, const char* pass, uint32_t timeout_ms);
 void disconnect();
 bool isConnected();
-bool ipString(char* out, size_t cap);
+// Cached IP from RAM (zero SPI traffic) unless refresh=true queries the ESP live.
+bool ipString(char* out, size_t cap, bool refresh = false);
 const char* ssid();
 int  scan(std::string* out, int maxn, uint32_t timeout_ms);
 

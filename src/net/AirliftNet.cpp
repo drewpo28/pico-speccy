@@ -119,8 +119,12 @@ bool isConnected() {
     return s_conn && AirliftSpi::ready();
 }
 
-bool ipString(char* out, size_t cap) {
-    if (!refreshLink()) return false;
+bool ipString(char* out, size_t cap, bool refresh) {
+    if (refresh) {
+        if (!refreshLink()) return false;
+    } else {
+        if (!s_conn || !AirliftSpi::ready()) return false;
+    }
     snprintf(out, cap, "%u.%u.%u.%u",
              (unsigned)s_ip[0], (unsigned)s_ip[1], (unsigned)s_ip[2], (unsigned)s_ip[3]);
     return true;
@@ -275,6 +279,7 @@ bool autoBusy() { return a_state == A_JOIN || a_state == A_SNTP; }
 
 void autoPoll() {
     if (!autoBusy()) return;
+    if (AirliftSpi::pending()) return;   // don't force pendFinish() while AtEmu connect is in flight
     const uint32_t now = nowMs();
     if ((int32_t)(now - a_nextPoll) < 0) return;
 
