@@ -38,12 +38,19 @@ static void mhzNow(char (&buf)[20], unsigned mhz) { snprintf(buf, sizeof(buf), "
 // CPU >= minMhz, against the STAGED Overclock pick, so the block follows an edit made
 // in this session before it is applied.
 static int needCpu(DescLine* out, int n, int max, unsigned minMhz) {
+#if HOST_BUILD
+    // The PC build has no RP2350 clock (and no Overclock menu to raise it in): a red
+    // "CPU now 252 MHz, >=504 MHz" beside NeoGS read as a fault (client, 2026-12-31).
+    (void)out; (void)max; (void)minMhz; (void)mhzNow;
+    return n;
+#else
     const unsigned mhz = (unsigned)Stage::get(SET_CPU_MHZ);
     char now[20], req[24];
     mhzNow(now, mhz);
     snprintf(req, sizeof(req), ">=%u MHz", minMhz);
     n = sub(out, n, max, "CPU", now, mhz >= minMhz ? DESC_OK : DESC_BAD);
     return rule(out, n, max, req, "");
+#endif
 }
 
 // What picking a machine turns on and off by itself: the same rules as
@@ -159,7 +166,11 @@ static int gsClockRules(DescLine* out, int n, int max) {
 
 static int describeGs(int32_t v, DescLine* out, int max) {
     switch (v) {
+#if HOST_BUILD   // the card runs in lockstep with the guest there: no CPU-clock rule
+        case 1:  (void)gsClockRules; return 0;
+#else
         case 1:  return gsClockRules(out, 0, max);   // classic General Sound
+#endif
         case 2:  return needCpu(out, 0, max, 504);   // NeoGS (clock is always Auto)
         default: return 0;
     }

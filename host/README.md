@@ -248,6 +248,10 @@ CONTENT from DIR; without it the mount answers "no FAT file system".
   PC keyboard / mouse grab state and the two pads; Speed test = CPU (the PC's name and
   clock), RAM R/W, SD card, Network - no Video, PSRAM, USB rows. Linux bench
   2026-12-31 (All tests not shot); the Windows half is built, NOT run-tested.
+* No chip-clock rules in the menu's description pane: NeoGS showed a red "CPU now 252 MHz,
+  >=504 MHz" and General Sound its CPU <504 / >=504 rows, with no Overclock menu to act
+  on (client, Windows 7, 2026-12-31). `UiDesc.cpp` `needCpu` / `describeGs`. Built, not
+  looked at on the screen. The big video modes are not offered on the host (owner).
 * Letters follow the key caps (SDL keycode a..z), everything else the key's position
   (scancode): QWERTZ had Y and Z swapped (client, 2026-12-31). Cyrillic layouts give no
   a..z and stay positional. Owner: "работает", 2026-12-31.
