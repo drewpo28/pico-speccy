@@ -109,7 +109,7 @@ bool spiSelect(uint32_t idle_timeout_ms = 5000) {
         if (NetCancel::abortIo()) return false;
     }
     csLow();
-    if (!waitBusyLevel(true, 1000)) {
+    if (!waitBusyLevel(true, idle_timeout_ms < 1000 ? idle_timeout_ms : 1000)) {
         csHigh();
         return false;
     }
@@ -376,18 +376,22 @@ bool init() {
     periphResetOnce();
     setupSpiPins();
 
-    // Probe GET_FW_VERSION; the ESP32-C6 takes ~500-750 ms after GP22 rises.
+    // Probe GET_FW_VERSION; the ESP32-C6 takes ~500-750 ms after GP22 rises
+    // (periphResetOnce() already ran before ESPectrum::setup()). Cap total wait
+    // at ~2.5 s so a missing/non-nina-fw ESP doesn't stall boot for ~10 s.
     uint8_t ver[16] = {0};
     bool ok = false;
-    for (int attempt = 0; attempt < 8; attempt++) {
+    const absolute_time_t dl = make_timeout_time_ms(2500);
+    do {
         RxParam rx = { ver, sizeof(ver) - 1, 0 };
-        if (transact(CMD_GET_FW_VERSION, nullptr, 0, &rx, 1, nullptr, false, false, 600) && rx.got > 0) {
+        if (transact(CMD_GET_FW_VERSION, nullptr, 0, &rx, 1, nullptr, false, false, 250) && rx.got > 0) {
             ver[rx.got] = '\0';
             ok = true;
             break;
         }
-        sleep_ms(200);
-    }
+        if (time_reached(dl)) break;
+        sleep_ms(150);
+    } while (!time_reached(dl));
 
     if (!ok) {
         s_dead = true;
