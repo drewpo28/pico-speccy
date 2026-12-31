@@ -523,8 +523,13 @@
 // ── Hardware info ──────────────────────────────────────────────────────────────
 // Alt+F1 live page (no menu row of its own — hotkey only, Esc closes).
 #define TXT_INFO_SYSTEM     "Hardware Info"
+#if HOST_BUILD   // the PC build has no chip and no board: the PC and its devices
+#define TXT_INFO_CHIP       "PC info"
+#define TXT_INFO_BOARD      "PC devices"
+#else
 #define TXT_INFO_CHIP       "Chip info"
 #define TXT_INFO_BOARD      "Board info"
+#endif
 #define TXT_INFO_MEMORY     "Memory info"
 #define TXT_INFO_EMU        "Emulator info"
 #define TXT_INFO_HID        "HID devices"

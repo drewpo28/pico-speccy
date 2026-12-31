@@ -82,6 +82,8 @@ static constexpr uint32_t LOOSE_MS = 40;          // no frame for two frame time
 volatile uint32_t host_au_in = 0, host_au_out = 0, host_au_fmin = 0xFFFFFFFF, host_au_fmax = 0, host_au_stall = 0;
 static SDL_AudioDeviceID s_dev = 0;
 static int s_hz = 31250;
+static int s_dev_hz = 0;                          // the device's own rate, 0 = no device
+int host_audio_hz(void) { return s_dev ? s_dev_hz : 0; }   // host_hwinfo.cpp
 
 // General Sound / NeoGS. On the host the card runs in lockstep with the guest
 // (GS::pumpGuest), so its output belongs to the frame like the AY's: pwm_audio_write
@@ -211,6 +213,7 @@ void pcm_setup(int hz) {
     want.callback = audio_cb;
     s_dev = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
     if (s_dev) {
+        s_dev_hz = have.freq;
         SDL_PauseAudioDevice(s_dev, 0);
         fprintf(stderr, "host: audio %s, %d Hz, %u-frame buffer\n",
                 SDL_GetCurrentAudioDriver(), have.freq, (unsigned)have.samples);

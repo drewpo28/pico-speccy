@@ -6475,6 +6475,17 @@ static void buildHWInfoText() {
     // build: one image drives both outputs and vga.c's graphics_init() picks between
     // them from linkVGA01 / Config::video_driver. Reporting the build's own "VGAHDMI"
     // would say nothing about which one is on the cable, so name the live output.
+#if HOST_BUILD
+    // The PC build has no chip, flash, PSRAM or output detect to report: the PC's
+    // own CPU, memory, video and audio stand there (host/host_hwinfo.cpp).
+    {
+        extern int host_hwinfo(char* buf, int size, unsigned parts);
+        pos += host_hwinfo(hwtext + pos, OSD_INFO_BUF_SZ - pos, 7);
+        pos += snprintf(hwtext + pos, OSD_INFO_BUF_SZ - pos,
+            " Emulator heap  : %d KB free\n", (int)(free_heap / 1024));
+        (void)cpu_hz;
+    }
+#else
 #ifdef VGA_HDMI
     {
         extern bool SELECT_VGA;   // vga.c
@@ -6590,6 +6601,7 @@ static void buildHWInfoText() {
 #ifdef VGA_HDMI
     pos += snprintf(hwtext + pos, OSD_INFO_BUF_SZ - pos, " VGA/HDMI detect: %02Xh\n", linkVGA01);
 #endif
+#endif // HOST_BUILD
 
     if (!psram_pages)
         pos += snprintf(hwtext + pos, OSD_INFO_BUF_SZ - pos, " 16K RAM pages  : %d[s%d:b%d:v%d]\n",
@@ -6672,6 +6684,16 @@ void OSD::ChipInfo() {
     char* const buf = osdInfoBuf();
     if (!buf) return;
     int pos = 0;
+#if HOST_BUILD
+    {   // the PC build: the PC itself (host/host_hwinfo.cpp), Help > PC info
+        extern int host_hwinfo(char* buf, int size, unsigned parts);
+        pos += host_hwinfo(buf + pos, OSD_INFO_BUF_SZ - pos, 2);
+        pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos,
+            " Emulator heap  : %d KB free\n", (int)(getFreeHeap() / 1024));
+        showTextDialog(TXT_INFO_CHIP, buf);
+        return;
+    }
+#endif
     uint32_t cpu_hz = clock_get_hz(clk_sys) / MHZ;
     uint32_t free_heap = getFreeHeap();
 
@@ -6831,6 +6853,12 @@ void OSD::BoardInfo() {
         pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos, " SD Card        : not mounted\n");
     }
 
+#if HOST_BUILD
+    {   // the PC build: SDL's video and audio and the folder behind the card
+        extern int host_hwinfo(char* buf, int size, unsigned parts);
+        pos += host_hwinfo(buf + pos, OSD_INFO_BUF_SZ - pos, 4);
+    }
+#else
     // Audio
     if (Config::audio_driver == 4)
         pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos, " Audio          : HDMI\n");
@@ -6844,6 +6872,8 @@ void OSD::BoardInfo() {
 #ifdef VGA_HDMI
     pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos, " VGA/HDMI detect: %02Xh\n", linkVGA01);
 #endif
+
+#endif // HOST_BUILD
 
     // RAM pages
     if (!psram_pages)
@@ -6866,6 +6896,7 @@ void OSD::BoardInfo() {
             mode_names[Config::esxdos], mem_type);
     }
 
+#if !HOST_BUILD   // no pins on a PC
     // GPIO pins (all labels 16 chars after "  " prefix, colon at col 18)
     pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos, "\n GPIO pins:\n");
     pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos,
@@ -6953,6 +6984,8 @@ void OSD::BoardInfo() {
         "  LED           : %d\n", g_board.led);
 #endif
 
+#endif // !HOST_BUILD
+
     // Build info
     pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos,
         "\n %s\n"
@@ -6961,7 +6994,11 @@ void OSD::BoardInfo() {
         " commit [%s]\n",
         PICO_BUILD_NAME, __DATE__, __TIME__, PICO_GIT_BRANCH, PICO_GIT_COMMIT);
 
+    #if HOST_BUILD
+    showTextDialog(TXT_INFO_BOARD, buf);
+#else
     showTextDialog("Board Info", buf);
+#endif
 }
 
 // Memory Info — overall FLASH/SRAM/PSRAM occupancy plus the Buffer tier pools and the
@@ -7013,6 +7050,18 @@ void OSD::MemoryInfo() {
     int pos = 0;
     const int KB = 1024;
 
+#if HOST_BUILD
+    {   // The PC build has no 520 KB of SRAM and no flash chip to account for (the
+        // linker symbols behind those rows mean nothing here): the PC's memory, what
+        // the process holds of it, and the emulator's own heap.
+        extern int host_meminfo(char* buf, int size);
+        pos += host_meminfo(buf + pos, OSD_INFO_BUF_SZ - pos);
+        pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos, " Emulator heap:\n");
+        pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos, "  Free           : %d KB\n", (int)(getFreeHeap() / KB));
+        pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos, "  Largest block  : %d KB\n", (int)(getLargestAllocatable() / KB));
+        (void)__flash_binary_start; (void)__flash_binary_end; (void)end; (void)__HeapLimit;
+    }
+#else
     // ── SRAM ───────────────────────────────────────────────────────────────────
     // Ceiling, not &__HeapLimit: while the TS-Conf overlay window is reserved the
     // arena really does end 16 KB lower (src/app/CodeOverlay.h).
@@ -7036,6 +7085,7 @@ void OSD::MemoryInfo() {
     uint32_t flash_total = (1u << rx[3]);
     pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos, " FLASH (%d MB):\n", (int)(flash_total >> 20));
     pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos, "  Firmware       : %d KB\n", (int)(fw / KB));
+#endif // HOST_BUILD
 
     // ── PSRAM ──────────────────────────────────────────────────────────────────
     // A chip that was found but is switched off (Debug > PSRAM) would otherwise just
@@ -7291,7 +7341,7 @@ static void buildEmulatorInfoText() {
             default:                    vmname = "unknown";    break;
         }
         pos += infoAppend(buf, pos, bufsz, "\n --- Video ---\n");
-#ifdef VGA_HDMI
+#if defined(VGA_HDMI) && !HOST_BUILD   // a PC window is neither VGA nor HDMI
         extern bool SELECT_VGA;
         pos += infoAppend(buf, pos, bufsz,
             " Video output   : %s %s\n",
@@ -7454,6 +7504,14 @@ static void buildEmulatorInfoText() {
         }
 
         // Audio driver
+#if HOST_BUILD
+        {
+            extern const char* host_audio_name(void);   // host_hwinfo.cpp: SDL's driver
+            pos += infoAppend(buf, pos, bufsz, " Audio driver   : %s\n", host_audio_name());
+        }
+        if (false) {}
+        else
+#endif
         if (Config::audio_driver == 4)
             pos += infoAppend(buf, pos, bufsz, " Audio driver   : HDMI\n");
         else if (Config::audio_driver == 3)
@@ -8304,6 +8362,11 @@ static bool benchNetSpeed(NetBenchCtx& ctx, const char* title) {
 
 // One benchmark run for a picked row (1=CPU 2=SRAM 3=PSRAM 4=SD 5=USB [6=NET]
 // 6/7=All) — one row of the menu's Speed test submenu.
+#if HOST_BUILD   // the PC build has plain RAM where the board has SRAM
+#define TXT_ST_RAM "RAM"
+#else
+#define TXT_ST_RAM "SRAM"
+#endif
 void OSD::SpeedTestRun(uint8_t st_opt) {
     char* const info_buf = osdInfoBuf();   // scratch for the whole run (see osdInfoBuf)
     if (!info_buf) return;
@@ -8317,10 +8380,17 @@ void OSD::SpeedTestRun(uint8_t st_opt) {
 #endif
         const bool do_cpu   = (st_opt == 1 || st_opt == all_opt);
         const bool do_sram  = (st_opt == 2 || st_opt == all_opt);
+#if HOST_BUILD
+        // The PC build: no PSRAM chip, USB stick or scan-out to time (their rows are
+        // not in the menu either, UiTree.cpp kSpeedTest); "All tests" leaves them out.
+        const bool do_psram = false, do_usb = false, do_video = false;
+        const bool do_sd    = (st_opt == 4 || st_opt == all_opt);
+#else
         const bool do_psram = (st_opt == 3 || st_opt == all_opt);
         const bool do_sd    = (st_opt == 4 || st_opt == all_opt);
         const bool do_usb   = (st_opt == 5 || st_opt == all_opt);
         const bool do_video = (st_opt == 8 || st_opt == all_opt);   // Video path (VGA_HDMI builds)
+#endif
 #ifndef VGA_HDMI
         (void)do_video;
 #endif
@@ -8371,7 +8441,7 @@ void OSD::SpeedTestRun(uint8_t st_opt) {
 
             typedef uint32_t __attribute__((may_alias)) u32a;
 
-            progressDialog(title, "SRAM write...", 0, 0);
+            progressDialog(title, TXT_ST_RAM " write...", 0, 0);
             total = 0;
             t0 = time_us_64();
             do {
@@ -8383,7 +8453,7 @@ void OSD::SpeedTestRun(uint8_t st_opt) {
             elapsed = time_us_64() - t0;
             sram_wr = (float)total / (float)elapsed;
 
-            progressDialog(title, "SRAM read...", 50, 1);
+            progressDialog(title, TXT_ST_RAM " read...", 50, 1);
             uint32_t acc = 0;
             total = 0;
             t0 = time_us_64();
@@ -8607,16 +8677,34 @@ void OSD::SpeedTestRun(uint8_t st_opt) {
         int pos = 0;
 
         if (do_cpu) {
+#if HOST_BUILD
+            // The PC's processor, not the 252 MHz the clock stub answers.
+            extern void host_cpu_name(char* out, unsigned n);
+            extern int host_cpu_mhz(void);
+            char cn[40];
+            host_cpu_name(cn, sizeof cn);
+            pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos,
+                " CPU     : %s\n"
+                " Clock   : %d MHz (one core)\n"
+                " MIPS    : %.0f\n\n",
+                cn, host_cpu_mhz(), cpu_mips);
+#else
             uint32_t cpu_mhz = clock_get_hz(clk_sys) / 1000000u;
             pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos,
                 " CPU     : %u MHz\n"
                 " MIPS    : %.1f\n\n",
                 (unsigned)cpu_mhz, cpu_mips);
+#endif
         }
         if (do_sram) {
             pos += snprintf(buf + pos, OSD_INFO_BUF_SZ - pos,
+#if HOST_BUILD
+                " RAM rd  : %.0f MB/s\n"
+                " RAM wr  : %.0f MB/s\n\n",
+#else
                 " SRAM rd : %.1f MB/s\n"
                 " SRAM wr : %.1f MB/s\n\n",
+#endif
                 sram_rd, sram_wr);
         }
         if (do_video && vid_backend[0]) {

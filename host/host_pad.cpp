@@ -28,6 +28,9 @@ enum : uint32_t {
 };
 
 SDL_GameController* s_pad[2] = {nullptr, nullptr};
+// The pads' names for Help > HID devices, copied on the SDL thread: the page is
+// built on the emulator's.
+char s_padName[2][40] = {{0}, {0}};
 std::atomic<uint32_t> s_state[2] = {{0}, {0}};
 uint32_t s_applied[2] = {0, 0};
 
@@ -62,11 +65,14 @@ uint32_t sample(SDL_GameController* c) {
 
 void reopen() {
     for (int i = 0; i < 2; i++) { if (s_pad[i]) SDL_GameControllerClose(s_pad[i]); s_pad[i] = nullptr; }
+    s_padName[0][0] = s_padName[1][0] = 0;
     int n = 0;
     for (int j = 0; j < SDL_NumJoysticks() && n < 2; j++) {
         if (!SDL_IsGameController(j)) continue;
         if ((s_pad[n] = SDL_GameControllerOpen(j))) {
             fprintf(stderr, "host: pad %d = %s\n", n + 1, SDL_GameControllerName(s_pad[n]));
+            const char* nm = SDL_GameControllerName(s_pad[n]);
+            snprintf(s_padName[n], sizeof s_padName[n], "%s", nm ? nm : "game controller");
             n++;
         }
     }
@@ -152,6 +158,9 @@ void parse_script() {
 }
 
 }  // namespace
+
+// Help > HID devices (host_hwinfo.cpp): pad n's name, "" = none.
+const char* host_pad_name(int n) { return n >= 0 && n < 2 ? s_padName[n] : ""; }
 
 // SDL thread: hot-plug events and one sample per presented frame.
 void host_pads_event(const SDL_Event& e) {

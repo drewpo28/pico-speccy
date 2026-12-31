@@ -1262,6 +1262,10 @@ static const Node kSpeedTest[] = {
     NM_ACTION_ARG("All tests", act_speedTestOne, 6, nullptr),
 #endif
     NM_ACTION_ARG("CPU MIPS",  act_speedTestOne, 1, nullptr),
+#if HOST_BUILD   // the PC build: its RAM and the card folder; no scan-out, PSRAM chip or USB stick
+    NM_ACTION_ARG("RAM R/W",   act_speedTestOne, 2, nullptr),
+    NM_ACTION_ARG("SD card",   act_speedTestOne, 4, nullptr),
+#else
     NM_ACTION_ARG("SRAM R/W",  act_speedTestOne, 2, nullptr),
 #ifdef VGA_HDMI
     NM_ACTION_ARG("Video", act_speedTestOne, 8, nullptr),
@@ -1269,6 +1273,7 @@ static const Node kSpeedTest[] = {
     NM_ACTION_ARG("PSRAM",     act_speedTestOne, 3, nullptr),
     NM_ACTION_ARG("SD card",   act_speedTestOne, 4, nullptr),
     NM_ACTION_ARG("USB drive", act_speedTestOne, 5, nullptr),
+#endif
 #if ZIFI_NET_CLIENT
     NM_ACTION_ARG("Network",   act_speedTestOne, 6, nullptr),
 #endif
