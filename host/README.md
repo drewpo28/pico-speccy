@@ -239,6 +239,12 @@ CONTENT from DIR; without it the mount answers "no FAT file system".
 * F5 browser: a `.tap` loads and runs on 48K and Pentagon; a `.trd` mounts into
   drive A: and boots from the 128 menu's TR-DOS entry (WD1793 over the image).
 * Sound: the beeper reaches the SDL device (a `BEEP` loop peaks at ~±6k).
+* Menu click / game beeps: written into the ring with the machine stopped, so the
+  cushion never fills. `host_audio.cpp` plays such a piece once nothing has followed
+  it for 40 ms (`LOOSE_MS`); before that ~30 clicks piled up silently and came out in
+  one burst (owner, Windows, 2026-12-31). Check: `SDL_AUDIODRIVER=disk
+  SDL_DISKAUDIOFILE=au.raw` + `PICOSPECCY_KEYS` with F1 and 12 x Down = 12 separate
+  bursts (Linux bench 2026-12-31; Windows: owner "работает", 2026-12-31).
 
 Headless key injection: hold each key ~100 ms (`xdotool keydown`, sleep, `keyup`).
 An instantaneous tap can press and release inside one emulated frame, and the

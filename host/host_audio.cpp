@@ -74,6 +74,10 @@ static int64_t s_dcL = 0, s_dcR = 0;              // Q16; int64: ZX + GS exceeds
 static int32_t s_lastL = 0, s_lastR = 0;          // last output (before DC removal)
 static uint32_t s_frac = 0;                       // resampler phase, Q16
 static bool s_primed = false;
+// Primed without a cushion, to play a short piece written while the machine stands
+// still (the menu click, a game beep): running dry after it is expected.
+static bool s_loose = false;
+static constexpr uint32_t LOOSE_MS = 40;          // no frame for two frame times
 // Diagnostics for host_main's 5 s report: samples in/out and the fill extremes.
 volatile uint32_t host_au_in = 0, host_au_out = 0, host_au_fmin = 0xFFFFFFFF, host_au_fmax = 0, host_au_stall = 0;
 static SDL_AudioDeviceID s_dev = 0;
@@ -92,7 +96,17 @@ static void audio_cb(void*, Uint8* out, int bytes) {
     const uint32_t TARGET = s_target.load(std::memory_order_relaxed);
     if (!pring) {
         const uint32_t fill = s_w.load(std::memory_order_acquire) - s_r.load(std::memory_order_relaxed);
-        if (!s_primed && fill >= TARGET) s_primed = true;
+        if (!s_primed && fill >= TARGET) { s_primed = true; s_loose = false; }
+        // The OSD menu stops the machine and then writes its click (12 or 116
+        // samples) straight into the ring. Waiting for the cushion there kept the
+        // clicks silent until ~30 of them had piled up, and then played them all in
+        // one burst. Nothing has followed a piece for LOOSE_MS = no frame stream is
+        // coming: play what there is.
+        else if (!s_primed && fill >= 2 &&
+                 SDL_GetTicks() - s_lastWriteMs.load(std::memory_order_relaxed) > LOOSE_MS) {
+            s_primed = true;
+            s_loose = true;
+        }
         if (fill < host_au_fmin) host_au_fmin = fill;
         if (fill > host_au_fmax) host_au_fmax = fill;
         host_au_out += frames;
@@ -145,7 +159,8 @@ static void audio_cb(void*, Uint8* out, int bytes) {
                     g_pcm_hold_ct++;
                     const uint32_t now = SDL_GetTicks();
                     const uint32_t age = now - s_lastWriteMs.load(std::memory_order_relaxed);
-                    const bool stalled = age > 60;
+                    const bool stalled = age > 60 || s_loose;
+                    s_loose = false;
                     if (stalled) host_au_stall++;
                     else if (TARGET < TARGET_MAX) s_target.store(TARGET + TARGET_STEP, std::memory_order_relaxed);
                 }
@@ -183,6 +198,7 @@ void pcm_setup(int hz) {
     s_hz = hz;
     s_dcL = s_dcR = 0;
     s_primed = false;
+    s_loose = false;
     s_frac = 0;
     if (s_dev) SDL_CloseAudioDevice(s_dev);
     SDL_AudioSpec want = {}, have = {};
