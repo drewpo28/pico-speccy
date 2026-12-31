@@ -1273,7 +1273,23 @@ int main(int argc, char** argv) {
                 // Alt+Enter toggles full screen; that Enter (down and up) never reaches
                 // the emulator. The Alt itself has already gone through as usual.
                 static bool enterEaten = false, gEaten = false, mEaten = false;
-                const SDL_Scancode sc = e.key.keysym.scancode;
+                // Letters go by what the key cap says, not by where the key sits: a
+                // scancode is a position on a US board, so QWERTZ swapped Y and Z and
+                // AZERTY moved A, Q, W, Z and M (client report, 2026-12-31). A layout
+                // without Latin letters (Russian) gives no a..z here and keeps the
+                // positions. The release goes to the key the press went to, whatever
+                // the layout has become in between.
+                static SDL_Scancode pressedAs[SDL_NUM_SCANCODES];
+                const SDL_Scancode phys = e.key.keysym.scancode;
+                SDL_Scancode sc = phys;
+                if (e.type == SDL_KEYDOWN) {
+                    const SDL_Keycode sym = e.key.keysym.sym;
+                    if (sym >= SDLK_a && sym <= SDLK_z) sc = (SDL_Scancode)(SDL_SCANCODE_A + (sym - SDLK_a));
+                    if (phys < SDL_NUM_SCANCODES) pressedAs[phys] = sc;
+                } else if (phys < SDL_NUM_SCANCODES && pressedAs[phys] != SDL_SCANCODE_UNKNOWN) {
+                    sc = pressedAs[phys];
+                    pressedAs[phys] = SDL_SCANCODE_UNKNOWN;
+                }
                 const bool enter = sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER;
                 if (enter && e.type == SDL_KEYDOWN && (e.key.keysym.mod & KMOD_ALT)) {
                     setFullscreen(win, !(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN_DESKTOP));

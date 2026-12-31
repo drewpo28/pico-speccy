@@ -239,6 +239,18 @@ CONTENT from DIR; without it the mount answers "no FAT file system".
 * F5 browser: a `.tap` loads and runs on 48K and Pentagon; a `.trd` mounts into
   drive A: and boots from the 128 menu's TR-DOS entry (WD1793 over the image).
 * Sound: the beeper reaches the SDL device (a `BEEP` loop peaks at ~±6k).
+* Help pages show the PC, not a board (`host_hwinfo.cpp`, called from `OSDMain.cpp`
+  under `HOST_BUILD`): Alt+F1 and **PC info** (ex Chip info) = OS, CPU (cores, MHz,
+  temperature on Linux only), RAM, the process's own memory; **PC devices** (ex Board
+  info) = the card, SDL video / audio driver, the SD card folder, no pins; Memory info
+  = PC RAM + the emulator heap in place of the SRAM / FLASH rows (those printed negative
+  numbers from linker symbols); Emulator info names SDL's audio driver; HID devices =
+  PC keyboard / mouse grab state and the two pads; Speed test = CPU (the PC's name and
+  clock), RAM R/W, SD card, Network - no Video, PSRAM, USB rows. Linux bench
+  2026-12-31 (All tests not shot); the Windows half is built, NOT run-tested.
+* Letters follow the key caps (SDL keycode a..z), everything else the key's position
+  (scancode): QWERTZ had Y and Z swapped (client, 2026-12-31). Cyrillic layouts give no
+  a..z and stay positional. Owner: "работает", 2026-12-31.
 * Menu click / game beeps: written into the ring with the machine stopped, so the
   cushion never fills. `host_audio.cpp` plays such a piece once nothing has followed
   it for 40 ms (`LOOSE_MS`); before that ~30 clicks piled up silently and came out in
